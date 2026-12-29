@@ -1,0 +1,159 @@
+dslVersion: 0.2.8
+profile: qm-source-v1
+kind: Endpoint
+id: op.http.pause
+method: GET
+routes:
+  - /quartz-manager/scheduler/pause
+scope: CORE
+entry: HANDLER
+purpose: 进入待机，不断言已执行任务被中止。使用有副作用的 GET。
+source:
+  path: src/quartz-manager-starter-api/src/main/java/it/fabioformosa/quartzmanager/api/controllers/SchedulerController.java
+  handler: it.fabioformosa.quartzmanager.api.controllers.SchedulerController#pause
+  lines:
+    start: 54
+    end: 63
+  baselineRef: source-manifest.yaml
+  treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+availability:
+  sourceSet: MAIN
+  conditions:
+    - Web Showcase 默认装配，管理 API 和安全模块生效
+  evidence:
+    - boot
+    - modules
+    - paths
+    - pause
+inputs:
+  - id: Authorization
+    type: BearerHeader
+    location: HEADER
+    name: Authorization
+    required: false
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 服务要求认证，可由其他启用的载体提供。本版固定用 Authorization 头，凭据来自受信夹具。
+    validation:
+      - 默认 Bearer 头，当前主体已认证
+    evidence:
+      - chain
+      - headerDefault
+      - bearer
+      - auth
+    requiredForProfile: true
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    nullable: false
+    evidence:
+      - pause
+flow:
+  - id: authenticated
+    kind: DECISION
+    condition:
+      predicate: principalAccepted
+      args:
+        - ref: $endpoint.inputs.Authorization
+      evidence:
+        - chain
+        - auth
+        - bearer
+        - loginChoice
+    then: []
+    else:
+      - id: denied
+        kind: END
+        result:
+          http:
+            status: 401
+            bodyPresent: UNKNOWN
+          business:
+            status: NOT_EVALUATED
+            meaning: 默认过滤链拒绝未认证请求，不进入业务处理器
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: TECHNICAL
+              step: denied
+              reason: 默认过滤链拒绝未认证请求，不进入业务处理器
+              evidence:
+                - chain
+                - loginChoice
+                - emUnauthorized
+          effectDisposition: []
+        evidence:
+          - chain
+          - loginChoice
+          - emUnauthorized
+  - kind: ACTION
+    id: command
+    action: SYNC_CALL
+    target: quartzManagerScheduler.standby()
+    with: {}
+    result: {}
+    evidence:
+      - pause
+      - control
+    localEffects:
+      - id: lifecycle
+        target: quartzManagerScheduler
+        action: standby()
+        when: Quartz 实际执行调用
+        transaction: 无跨请求事务
+        evidence:
+          - pause
+          - control
+  - id: ack
+    kind: END
+    result:
+      http:
+        status: 204
+        bodyPresent: false
+      business:
+        status: SUCCESS
+        meaning: 命令正常返回，无响应体，须另查状态。
+      effectDisposition:
+        - effectRef:
+            definitionRef: op.http.pause
+            effectId: lifecycle
+          state: UNKNOWN
+          when: 等待独立观察
+          reason: 204 不携带状态快照
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+    evidence:
+      - pause
+      - httpPauseTest
+exceptions:
+  - when: SchedulerException、并发删除导致 DTO 投影失败或转换异常
+    status: UNKNOWN
+    semantics: 未见统一 HTTP 映射；收到错误时保留响应，不能反推未写入。
+    evidence:
+      - conflict
+      - notFound
+      - emRunError
+effects:
+  - 进入待机，不断言已执行任务被中止
+continuations: []
+tests:
+  - httpPauseTest
+  - controlTest
+  - activeTest
+  - closedTest
+unresolved:
+  - INSTANCE
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null

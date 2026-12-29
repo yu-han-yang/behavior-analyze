@@ -1,0 +1,571 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED
+scope: StønadsstatistikkService.hentVedtakV2 complete mapper and producer
+sourceFlow:
+- id: mapInitial
+  kind: ACTION
+  action: READ
+  target: Read optionalactiveVedtak; treatment=vedtak.behandling else loadbyID; activebasis ?:Feil; dato=activevedtak.date
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+    handler: StønadsstatistikkService
+    lines:
+      start: 55
+      end: 61
+  result:
+    date: LocalDateTime?
+  extraEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakRepository.kt
+    handler: VedtakRepository
+    lines:
+      start: 9
+      end: 13
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakService.kt
+    handler: VedtakService
+    lines:
+      start: 20
+      end: 22
+- id: mapNoDate
+  kind: DECISION
+  condition:
+    predicate: activevedtak date==null
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 63
+        end: 66
+  then:
+  - id: mapFallbackDate
+    kind: ACTION
+    action: READ
+    target: Allvedtak for treatment.singleOrNull()?.date ?:error; zero/multiple rowsfail evenifonehasdate
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 63
+        end: 66
+  else: []
+  merge: Next sibling when selected branch completes normally
+- id: mapApplicantCitizenship
+  kind: DECISION
+  condition:
+    predicate: person.statsborgerskap.isNotEmpty()
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 193
+        end: 209
+  then:
+  - id: mapApplicantStoredCitizenship
+    kind: ACTION
+    action: COMPUTE
+    target: Filter stored citizenship current(nullperiod=true else includes today); maplandcodes; mayyield [] with
+      no fallback whenstorednonempty
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 203
+        end: 209
+  else:
+  - id: mapApplicantPdlCitizenship
+    kind: ACTION
+    action: SYNC_CALL
+    target: GraphQL statsborgerskap-uten-historikk PDL POST; errors/missingperson propagate; firstOrNull ?:UKJENT_STATSBORGERSKAP
+      (XUK), use .land
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+      handler: PdlRestClient
+      lines:
+        start: 135
+        end: 151
+    sourceTraceRef: reviews/stage-1-shared-personident.yaml
+  merge: Next sibling when selected branch completes normally
+- id: mapApplicantDomestic
+  kind: DECISION
+  condition:
+    predicate: stored bostedsadresser.isNotEmpty()
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 211
+        end: 223
+  then:
+  - id: mapApplicantNO
+    kind: ACTION
+    action: COMPUTE
+    target: Country NO without extraPDL
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 211
+        end: 223
+  else:
+  - id: mapApplicantSimplePerson
+    kind: ACTION
+    action: SYNC_CALL
+    target: Cached ENKEL PDL; full field/date/status mapper, no relationcallbacks
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 211
+        end: 223
+    result:
+      domesticAddresses: List<address>
+    sourceTraceRef: reviews/stage-1-shared-person-basis.yaml
+  - id: mapApplicantPdlDomestic
+    kind: DECISION
+    condition:
+      predicate: ENKEL domesticaddresses nonempty
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+        handler: StønadsstatistikkService
+        lines:
+          start: 211
+          end: 223
+    then:
+    - id: mapApplicantPdlNO
+      kind: ACTION
+      action: COMPUTE
+      target: Country NO
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+        handler: StønadsstatistikkService
+        lines:
+          start: 211
+          end: 223
+    else:
+    - id: mapApplicantForeign
+      kind: ACTION
+      action: SYNC_CALL
+      target: PDL GraphQL bostedsadresse-utenlandsk, first foreignaddress; absent/emptycode ->ZZ; 3chars XUK->ZZ
+        else CountryCode.getByAlpha3Code(uppercase).alpha2 (missinglookupmaythrow); otherlength pass unchanged
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+        handler: PersonopplysningerService
+        lines:
+          start: 100
+          end: 114
+      extraEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+        handler: PdlRestClient
+        lines:
+          start: 175
+          end: 195
+    merge: Next sibling when selected branch completes normally
+  merge: Next sibling when selected branch completes normally
+- id: mapApplicantPerson
+  kind: ACTION
+  action: COMPUTE
+  target: Construct PersonDVHV2(role=person.type.name, calculatedcitizenship/country, delingsprosent=50 only exact50
+    else0, activeFNR.single())
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+    handler: StønadsstatistikkService
+    lines:
+      start: 193
+      end: 201
+- id: mapSingleParent
+  kind: ACTION
+  action: READ
+  target: Query combinedshares/endringer via injected @Transactional service; ifemptyfalse else any UTVIDET type;
+    combinator actor equality, nonnulldates and change.periode getter guards. No DBwrite/reset
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+    handler: StønadsstatistikkService
+    lines:
+      start: 150
+      end: 158
+  sourceTraceRef: reviews/stage-1-shared-payment-response.yaml
+- id: mapShares
+  kind: ACTION
+  action: READ
+  target: Query combinedshares/endringer AGAIN for paymentperiods; samepairjoin gettervalidation; no blanketcache
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+    handler: StønadsstatistikkService
+    lines:
+      start: 118
+      end: 127
+  result:
+    shares: List<combinedShare>
+  sourceTraceRef: reviews/stage-1-shared-payment-response.yaml
+- id: mapNonempty
+  kind: DECISION
+  condition:
+    predicate: combinedshares.isNotEmpty()
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 125
+        end: 147
+  then:
+  - id: mapTimeline
+    kind: ACTION
+    action: COMPUTE
+    target: Per share create monthstart/monthend amounttimeline, reduce sum CROSS_JOIN (calls disjoint but ignores
+      returnedvalue); sorted segments fom/value/tom
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/Beregning.kt
+      handler: Beregning
+      lines:
+        start: 10
+        end: 37
+    result:
+      segments: List<LocalDateSegment<Int>>
+  - id: mapSegments
+    kind: LOOP
+    over:
+      ref: $steps.mapTimeline.result.segments
+    item: segment
+    index: index
+    mode: SEQUENTIAL
+    evaluation: Source collection evaluated at this point; no implicit parallelism
+    body:
+    - id: mapOverlaps
+      kind: ACTION
+      action: COMPUTE
+      target: Filter shares whose source monthinterval overlapssegment, then nonzero calculatedamount (!=0 includesnegative)
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+        handler: StønadsstatistikkService
+        lines:
+          start: 129
+          end: 147
+      result:
+        details: List<share>
+      extraEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+        handler: AndelTilkjentYtelse
+        lines:
+          start: 189
+          end: 191
+    - id: mapDetails
+      kind: LOOP
+      over:
+        ref: $steps.mapOverlaps.result.details
+      item: share
+      index: index
+      mode: SEQUENTIAL
+      evaluation: Source collection evaluated at this point; no implicit parallelism
+      body:
+      - id: mapPersonMatch
+        kind: ACTION
+        action: COMPUTE
+        target: Find first søkerOgBarn where actor==share.actor ?:IllegalStateException; no membershipguess; prosent.intValueExact()
+          maythrow
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+          handler: StønadsstatistikkService
+          lines:
+            start: 171
+            end: 179
+      - id: mapDetailCitizenship
+        kind: DECISION
+        condition:
+          predicate: person.statsborgerskap.isNotEmpty()
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+            handler: StønadsstatistikkService
+            lines:
+              start: 193
+              end: 209
+        then:
+        - id: mapDetailStoredCitizenship
+          kind: ACTION
+          action: COMPUTE
+          target: Filter stored citizenship current(nullperiod=true else includes today); maplandcodes; mayyield
+            [] with no fallback whenstorednonempty
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+            handler: StønadsstatistikkService
+            lines:
+              start: 203
+              end: 209
+        else:
+        - id: mapDetailPdlCitizenship
+          kind: ACTION
+          action: SYNC_CALL
+          target: GraphQL statsborgerskap-uten-historikk PDL POST; errors/missingperson propagate; firstOrNull ?:UKJENT_STATSBORGERSKAP
+            (XUK), use .land
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+            handler: PdlRestClient
+            lines:
+              start: 135
+              end: 151
+          sourceTraceRef: reviews/stage-1-shared-personident.yaml
+        merge: Next sibling when selected branch completes normally
+      - id: mapDetailDomestic
+        kind: DECISION
+        condition:
+          predicate: stored bostedsadresser.isNotEmpty()
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+            handler: StønadsstatistikkService
+            lines:
+              start: 211
+              end: 223
+        then:
+        - id: mapDetailNO
+          kind: ACTION
+          action: COMPUTE
+          target: Country NO without extraPDL
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+            handler: StønadsstatistikkService
+            lines:
+              start: 211
+              end: 223
+        else:
+        - id: mapDetailSimplePerson
+          kind: ACTION
+          action: SYNC_CALL
+          target: Cached ENKEL PDL; full field/date/status mapper, no relationcallbacks
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+            handler: StønadsstatistikkService
+            lines:
+              start: 211
+              end: 223
+          result:
+            domesticAddresses: List<address>
+          sourceTraceRef: reviews/stage-1-shared-person-basis.yaml
+        - id: mapDetailPdlDomestic
+          kind: DECISION
+          condition:
+            predicate: ENKEL domesticaddresses nonempty
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+              handler: StønadsstatistikkService
+              lines:
+                start: 211
+                end: 223
+          then:
+          - id: mapDetailPdlNO
+            kind: ACTION
+            action: COMPUTE
+            target: Country NO
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+              handler: StønadsstatistikkService
+              lines:
+                start: 211
+                end: 223
+          else:
+          - id: mapDetailForeign
+            kind: ACTION
+            action: SYNC_CALL
+            target: PDL GraphQL bostedsadresse-utenlandsk, first foreignaddress; absent/emptycode ->ZZ; 3chars XUK->ZZ
+              else CountryCode.getByAlpha3Code(uppercase).alpha2 (missinglookupmaythrow); otherlength pass unchanged
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+              handler: PersonopplysningerService
+              lines:
+                start: 100
+                end: 114
+            extraEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+              handler: PdlRestClient
+              lines:
+                start: 175
+                end: 195
+          merge: Next sibling when selected branch completes normally
+        merge: Next sibling when selected branch completes normally
+      - id: mapDetailPerson
+        kind: ACTION
+        action: COMPUTE
+        target: Construct PersonDVHV2(role=person.type.name, calculatedcitizenship/country, delingsprosent=50 only
+          exact50 else0, activeFNR.single())
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+          handler: StønadsstatistikkService
+          lines:
+            start: 193
+            end: 201
+      - id: mapDetailDTO
+        kind: ACTION
+        action: COMPUTE
+        target: Map person, type.klassifisering, enum3cases, amount, delytelseId=case.id.toString()+periodeOffset
+          (no delimiter)
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+          handler: StønadsstatistikkService
+          lines:
+            start: 175
+            end: 188
+      onEmpty:
+        flow: []
+        meaning: No item action
+      exit:
+        normal: Exhaust collection then next sibling
+        early: Only explicitly modeled break/return
+      onItemFailure:
+        handling: PROPAGATE
+        remaining: Not executed after failing item
+        completed: Propagate first item exception; later items not executed; already completed effects follow actual
+          transaction/remote boundaries
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+        handler: StønadsstatistikkService
+        lines:
+          start: 171
+          end: 189
+    - id: mapPeriodDTO
+      kind: ACTION
+      action: COMPUTE
+      target: hjemmel='Ikke implementert', stønadFom/Tom segmentdate, utbetaltPerMnd segmentsum, detail list
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+        handler: StønadsstatistikkService
+        lines:
+          start: 160
+          end: 190
+    onEmpty:
+      flow: []
+      meaning: No item action
+    exit:
+      normal: Exhaust collection then next sibling
+      early: Only explicitly modeled break/return
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: Not executed after failing item
+      completed: Propagate first item exception; later items not executed; already completed effects follow actual
+        transaction/remote boundaries
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 129
+        end: 147
+  else:
+  - id: mapEmptyPayments
+    kind: ACTION
+    action: COMPUTE
+    target: Empty paymentperiodlist, skip reduce
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+      handler: StønadsstatistikkService
+      lines:
+        start: 125
+        end: 127
+  merge: Next sibling when selected branch completes normally
+- id: mapUUID
+  kind: ACTION
+  action: COMPUTE
+  target: UUID.randomUUID() functionalID eachmapperinvocation; not persistentversion/idreuse
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+    handler: StønadsstatistikkService
+    lines:
+      start: 69
+      end: 86
+  result:
+    functionalId: String UUID
+- id: mapCompetence
+  kind: ACTION
+  action: READ
+  target: KompetanseService ->skjemaService.hentMedBehandlingId repositoryread; filterresultnonnull; eachchild activeFNR;
+    fom!! canthrow; nullableactivities enumvalueOf, nullabletom passthrough
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+    handler: StønadsstatistikkService
+    lines:
+      start: 89
+      end: 111
+  result:
+    periods: List<Kompetanse>
+  sourceTraceRef: reviews/stage-1-shared-eos-schema-callbacks.yaml
+- id: mapDTO
+  kind: ACTION
+  action: COMPUTE
+  target: 'Construct VedtakDVHV2: caseidString, caseType enumvalueOf, requestedtreatmentIDString, date.atZone(Europe/Paris),
+    applicant, singleparent, categoryenum, undercategory2cases, typeenum, paymentperiods, UUID, competence, causeenumvalueOf;
+    pinnedexternaldefaults UNKNOWN'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+    handler: StønadsstatistikkService
+    lines:
+      start: 69
+      end: 86
+  result:
+    vedtak: VedtakDVHV2
+    personIdent: Applicant.activeFNR
+    functionalId: Fresh UUID
+  sourceTraceRef: reviews/stage-1-shared-benefit-statistics.yaml
+sourceRefs:
+- reviews/stage-1-shared-payment-response.yaml
+- reviews/stage-1-shared-personident.yaml
+- reviews/stage-1-shared-person-basis.yaml
+- reviews/stage-1-shared-eos-schema-callbacks.yaml
+fieldMapping:
+  root:
+  - fagsakId:String<-treatment.case.id
+  - fagsakType<-case.type enum
+  - behandlingsId:String<-requestedID
+  - tidspunktVedtak<-sourceDate Europe/Paris
+  - personV2<-applicant mapping
+  - ensligForsørger<-anyextendedshare
+  - kategoriV2
+  - underkategoriV2
+  - behandlingTypeV2
+  - utbetalingsperioderV2
+  - funksjonellId<-newUUID
+  - kompetanseperioder
+  - behandlingÅrsakV2
+  caveat: External constructor mayadd defaults; observed fields don't prove full externalwire shape; JSON serializer/nullomission/YearMonth
+    versions UNKNOWN
+checks:
+- No outputversion invented
+- Empty shares avoidreduce; unmatched shareactor aborts; exactIntpercentage mayfail
+- Stored nonempty citizenship with no current rows doesnotfallback
+- DefaultKafka enabled&profile ->ackwait, Mock otherwise memorynotKafka
+- Mapper generates newUUID on preflight and worker AGAIN
+transaction: Mapper itself no tx. Injected combinedshare reads REQUIRED methods own boundary unlessoutertx; no explicitwrite.
+  Task framework transaction UNKNOWN; acknowledgedKafka cannot rollback withlocaltaskmetadata.
+runtimeUnknowns:
+- Pinned externalDTO defaults/serializers
+- Taskrunner transaction/retrycount
+- PDL/cache/framework runtimes

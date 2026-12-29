@@ -1,0 +1,967 @@
+dslVersion: 0.2.4
+kind: Endpoint
+id: op.http.fagsak-controller.oppgi-fagsakdeltagere
+method: POST
+routes:
+- /api/fagsaker/sok/fagsakdeltagere
+purpose: Resolve requested adult and child actors; return adult default-NORMAL case and each child's active-person-basis
+  cases as FORELDER/BARN; handler catches Throwable and builds failure wrapper.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+  handler: FagsakController.oppgiFagsakdeltagere
+  lines:
+    start: 171
+    end: 195
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: request
+  location: BODY
+  name: request
+  pointer: ''
+  type:
+    kotlin: RestSøkParam
+    fields:
+    - name: personIdent
+      type: String
+      required: true
+      nullable: false
+      default: NONE
+    - name: barnasIdenter
+      type: List<String>
+      required: false
+      nullable: false
+      default: []
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: request
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestFagsakSøk.kt
+    handler: RestFagsakSøk
+    lines:
+      start: 1
+      end: 34
+- id: personIdent
+  location: BODY
+  name: personIdent
+  pointer: /personIdent
+  type: String
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: personIdent
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 171
+      end: 195
+- id: barnasIdenter
+  location: BODY
+  name: barnasIdenter
+  pointer: /barnasIdenter
+  type: List<String>
+  required: false
+  nullable: false
+  default:
+    kind: LITERAL
+    value: []
+  validation: []
+  semantics: barnasIdenter
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 171
+      end: 195
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+      handler: oppgiFagsakdeltagere
+      lines:
+        start: 171
+        end: 195
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 171
+      end: 195
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 171
+      end: 195
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: ResponseEntity<Ressurs<List<RestFagsakDeltager>>>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Resolve requested adult and child actors; return adult default-NORMAL case and each child's active-person-basis
+    cases as FORELDER/BARN; handler catches Throwable and builds failure wrapper.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 171
+      end: 195
+- id: participants
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type:
+    kotlin: List<RestFagsakDeltager>
+    declaration:
+      path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestFagsakSøk.kt
+      handler: RestFagsakSøk
+      lines:
+        start: 1
+        end: 34
+    populated:
+    - ident
+    - fagsakId
+    - fagsakStatus
+    - rolle
+    defaults:
+      navn: null
+      fagsakType: null
+      kjønn: UKJENT
+      adressebeskyttelseGradering: null
+      harTilgang: true
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Only populated fields above; DTO defaults supply rest. No inferred permission proof from default harTilgang=true.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 491
+      end: 525
+flow:
+- id: entry
+  kind: ACTION
+  action: READ
+  target: azuread validation and body/path binding; role interceptor accepts SYSTEM or >=VEILEDER, rejects UKJENT
+    with sendError403 before handler
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 171
+      end: 195
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: preHandle
+    lines:
+      start: 17
+      end: 31
+  details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+    UNKNOWN
+- id: beginSourceTry
+  kind: ACTION
+  action: COMPUTE
+  target: Result.runCatching begins before actor resolution; catches Throwable, including Error
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 171
+      end: 195
+  onFailure:
+  - when: Any Throwable inside runCatching body
+    handling: SOURCE_CATCH
+    catchType: Throwable via Result.runCatching, including Error; fold callback executes after the runCatching body
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+      handler: oppgiFagsakdeltagere
+      lines:
+        start: 171
+        end: 195
+    flow:
+    - id: logCaughtFailureSummary
+      kind: ACTION
+      action: COMPUTE
+      target: logger.info("Henting av fagsakdeltagere feilet.") runs first in fold.onFailure, before response construction
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+        handler: fold.onFailure
+        lines:
+          start: 180
+          end: 181
+    - id: logCaughtFailureDetails
+      kind: ACTION
+      action: COMPUTE
+      target: secureLogger.info interpolates the caught throwable.message and records the original throwable; this callback is outside runCatching
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+        handler: fold.onFailure
+        lines:
+          start: 181
+          end: 189
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Ressurs.failure(error=throwable,errorMessage=...)
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: UNKNOWN
+        step: beginSourceTry
+        reason: Result.runCatching catches Throwable, including custom Feil and Error, without classifying the captured failure as business versus technical; the fold callback logs before returning Ressurs.failure.
+        exception: Throwable
+        propagation: SOURCE_CATCH followed by fold callback; Feil selects its httpStatus, other throwables use HTTP 200
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveAdult_resolveAdultManagedIdentityChange
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at resolveAdult and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: &id001
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 76
+              end: 127
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 135
+              end: 193
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+            handler: Aktør
+            lines:
+              start: 41
+              end: 64
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Personident.kt
+            handler: Personident
+            lines:
+              start: 40
+              end: 45
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentRepository.kt
+            handler: PersonidentRepository
+            lines:
+              start: 6
+              end: 9
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/AktørIdRepository.kt
+            handler: AktørIdRepository
+            lines:
+              start: 6
+              end: 9
+        reason: Local/task write belongs to repository/engine boundary UNKNOWN; source ordering retained. No commit
+          or rollback assumed at this boundary.
+        evidence: *id001
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveAdult_resolveAdultManagedIdentityChange
+          iterations: []
+        state: 'NOT_EXECUTED'
+        when:
+          predicate: 'The resolver failed before taking its identity graph mutation branch; only local/cache lookup or a pre-mutation failure occurred.'
+          args: []
+          evidence: *id001
+        reason: 'No identity mutation was reached on this failure prefix.'
+        evidence: *id001
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveAdult_resolveAdultPdlRead
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at resolveAdult and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: &id002
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+            handler: PdlIdentRestClient
+            lines:
+              start: 31
+              end: 73
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+            handler: PdlUtil
+            lines:
+              start: 12
+              end: 40
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id002
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveAdult_resolveAdultPdlRead
+          iterations: []
+        state: 'NOT_EXECUTED'
+        when:
+          predicate: 'Both local actor lookups or the identer cache resolved this identity before the caught failure; no PDL request was issued.'
+          args: []
+          evidence: *id002
+        reason: 'A local/cache resolution path leaves no PDL request occurrence.'
+        evidence: *id002
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveAdult_resolveAdultPdlRead
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at resolveAdult was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id003
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+            handler: PdlIdentRestClient
+            lines:
+              start: 31
+              end: 73
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+            handler: PdlUtil
+            lines:
+              start: 12
+              end: 40
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id003
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveChild_resolveChildManagedIdentityChange
+          iterations:
+          - loopId: children
+            index:
+              ref: $quantifiers.i0
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at resolveChild and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: &id004
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 76
+              end: 127
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 135
+              end: 193
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+            handler: Aktør
+            lines:
+              start: 41
+              end: 64
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Personident.kt
+            handler: Personident
+            lines:
+              start: 40
+              end: 45
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentRepository.kt
+            handler: PersonidentRepository
+            lines:
+              start: 6
+              end: 9
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/AktørIdRepository.kt
+            handler: AktørIdRepository
+            lines:
+              start: 6
+              end: 9
+        reason: Local/task write belongs to repository/engine boundary UNKNOWN; source ordering retained. No commit
+          or rollback assumed at this boundary.
+        evidence: *id004
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: children
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveChild_resolveChildManagedIdentityChange
+          iterations:
+          - loopId: children
+            index:
+              ref: $quantifiers.i0
+        state: 'NOT_EXECUTED'
+        when:
+          predicate: 'The resolver failed before taking its identity graph mutation branch; only local/cache lookup or a pre-mutation failure occurred.'
+          args: []
+          evidence: *id004
+        reason: 'No identity mutation was reached on this failure prefix.'
+        evidence: *id004
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: children
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveChild_resolveChildPdlRead
+          iterations:
+          - loopId: children
+            index:
+              ref: $quantifiers.i0
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at resolveChild and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: &id005
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+            handler: PdlIdentRestClient
+            lines:
+              start: 31
+              end: 73
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+            handler: PdlUtil
+            lines:
+              start: 12
+              end: 40
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id005
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: children
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveChild_resolveChildPdlRead
+          iterations:
+          - loopId: children
+            index:
+              ref: $quantifiers.i0
+        state: 'NOT_EXECUTED'
+        when:
+          predicate: 'Both local actor lookups or the identer cache resolved this identity before the caught failure; no PDL request was issued.'
+          args: []
+          evidence: *id005
+        reason: 'A local/cache resolution path leaves no PDL request occurrence.'
+        evidence: *id005
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: children
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+          effectId: resolveChild_resolveChildPdlRead
+          iterations:
+          - loopId: children
+            index:
+              ref: $quantifiers.i0
+        state: RETAINED
+        when:
+          predicate: This real effect request at resolveChild was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id006
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+            handler: PdlIdentRestClient
+            lines:
+              start: 31
+              end: 73
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+            handler: PdlUtil
+            lines:
+              start: 12
+              end: 40
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id006
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: children
+            domain: REACHED_ITERATIONS
+    control:
+      kind: END
+    httpSelection: if throwable is Feil -> throwable.httpStatus; all other Throwable ->200
+- id: resolveAdult
+  kind: ACTION
+  action: READ
+  target: PersonidentService.hentAktør(personIdent); lagre=false is explicitly bound below
+  with:
+    ident:
+      ref: $endpoint.inputs.personIdent
+    lagre:
+      literal: false
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+    handler: PersonidentService
+    lines:
+      start: 76
+      end: 127
+  result:
+    actor:
+      type: Aktør
+      availableWhen: Resolution completes; hentAktør requires at least one active ident
+  branches:
+  - when: personidentRepository.findByFødselsnummerOrNull(input) != null
+    then: Return its actor even if historical/inactive identifier
+    else: Lookup actor ID by input
+  - when: actorIdRepository.findByAktørIdOrNull(input) != null
+    then: Return actor
+    else: PDL public hentIdenter(input,false) through identer shortCache; GraphQL query historikk:true then filter
+      !historisk
+  - when: PDL path
+    then: Require single FOLKEREGISTERIDENT and single nonhistorical AKTORID; violation throws Error (outside generic
+      Exception advice); local active-FNR lookup first, then active actor lookup, then new graph
+    else: No PDL request on local hit
+  - when: Existing actor lacks same fnr&&active
+    then: Deactivate ALL old active identifiers/set gjelderTil; when lagre flush; construct 11-digit new Personident
+      and add; when lagre flush
+    else: Return without mutation
+  - when: New actor
+    then: 13-digit Aktør and 11-digit Personident constructors; persist only when lagre
+    else: Existing graph may be managed even lagre=false
+  localEffects:
+  - id: resolveAdult_resolveAdultManagedIdentityChange
+    target: AKTOER/PERSONIDENT graph
+    action: Deactivate old active IDs/add active new ID on resolution branch; explicit flush only when lagre=true
+    when: PDL resolution reaches existing actor without same active FNR, or new graph with lagre=true
+    phase: UNKNOWN
+    evidence: *id001
+    transaction: Actual caller/session; lagre=false can still mutate managed graph
+  externalEffects:
+  - id: resolveAdult_resolveAdultPdlRead
+    target: PDL_URL/graphql
+    action: Identifier query; JSON Tema BAR/behandlingsnummer, nonhistorical result filtering
+    when: Both initial local lookups miss and identer cache miss
+    evidence: *id002
+  failure: Source Exception wrappers do not catch Error; controller-specific runCatching may catch Throwable. Constructor
+    failure can follow old-ID mutations.
+  evidenceRef: reviews/stage-1-shared-personident.yaml
+- id: childInput
+  kind: ACTION
+  action: READ
+  target: Input barnasIdenter (default emptyList); source hentAktørIder maps list to actors in order
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 171
+      end: 195
+  result:
+    ids:
+      type: List<String>
+- id: children
+  kind: LOOP
+  over:
+    ref: $steps.childInput.result.ids
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: resolveChild
+    kind: ACTION
+    action: READ
+    target: PersonidentService.hentAktør(current child identifier); lagre=false is explicitly bound below
+    with:
+      ident:
+        ref: $loop.children.item
+      lagre:
+        literal: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: PersonidentService
+      lines:
+        start: 76
+        end: 127
+    result:
+      actor:
+        type: Aktør
+        availableWhen: Resolution completes; hentAktør requires at least one active ident
+    branches:
+    - when: personidentRepository.findByFødselsnummerOrNull(input) != null
+      then: Return its actor even if historical/inactive identifier
+      else: Lookup actor ID by input
+    - when: actorIdRepository.findByAktørIdOrNull(input) != null
+      then: Return actor
+      else: PDL public hentIdenter(input,false) through identer shortCache; GraphQL query historikk:true then filter
+        !historisk
+    - when: PDL path
+      then: Require single FOLKEREGISTERIDENT and single nonhistorical AKTORID; violation throws Error (outside
+        generic Exception advice); local active-FNR lookup first, then active actor lookup, then new graph
+      else: No PDL request on local hit
+    - when: Existing actor lacks same fnr&&active
+      then: Deactivate ALL old active identifiers/set gjelderTil; when lagre flush; construct 11-digit new Personident
+        and add; when lagre flush
+      else: Return without mutation
+    - when: New actor
+      then: 13-digit Aktør and 11-digit Personident constructors; persist only when lagre
+      else: Existing graph may be managed even lagre=false
+    localEffects:
+    - id: resolveChild_resolveChildManagedIdentityChange
+      target: AKTOER/PERSONIDENT graph
+      action: Deactivate old active IDs/add active new ID on resolution branch; explicit flush only when lagre=true
+      when: PDL resolution reaches existing actor without same active FNR, or new graph with lagre=true
+      phase: UNKNOWN
+      evidence: *id004
+      transaction: Actual caller/session; lagre=false can still mutate managed graph
+    externalEffects:
+    - id: resolveChild_resolveChildPdlRead
+      target: PDL_URL/graphql
+      action: Identifier query; JSON Tema BAR/behandlingsnummer, nonhistorical result filtering
+      when: Both initial local lookups miss and identer cache miss
+      evidence: *id005
+    failure: Source Exception wrappers do not catch Error; controller-specific runCatching may catch Throwable.
+      Constructor failure can follow old-ID mutations.
+    evidenceRef: reviews/stage-1-shared-personident.yaml
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 491
+      end: 525
+  collect:
+    name: actors
+    value:
+      ref: $steps.resolveChild.result.actor
+    ordering: SOURCE
+- id: adultNormalCase
+  kind: ACTION
+  action: READ
+  target: hentFagsakPåPerson(actor, NORMAL) -> finnFagsakForAktør with archived=false; if present add canonical
+    active FNR/id/status/FORELDER
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 491
+      end: 525
+  result:
+    cases:
+      type: List<RestFagsakDeltager>
+- id: childCases
+  kind: LOOP
+  over:
+    ref: $steps.children.result.actors
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: queryChildCases
+    kind: ACTION
+    action: READ
+    target: 'PersonRepository.findFagsakerByAktør: distinct case via Person -> active person basis -> treatment;
+      SQL has no active-treatment or archived-case filter'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonRepository.kt
+      handler: findFagsakerByAktør
+      lines:
+        start: 23
+        end: 24
+    result:
+      cases:
+        type: Set<Fagsak>
+  - id: eachChildCase
+    kind: LOOP
+    over:
+      ref: $steps.queryChildCases.result.cases
+    item: item
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: addChildCase
+      kind: ACTION
+      action: COMPUTE
+      target: Add child activeFNR,case.id/status,role BARN; duplicates across input children retained
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: oppgiFagsakdeltagere
+        lines:
+          start: 491
+          end: 525
+    onEmpty:
+      flow: []
+      meaning: No items evaluated; continue to next sibling
+    exit:
+      normal: After last item, continue
+      early: No source break unless explicit body control
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: Not evaluated
+      completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: oppgiFagsakdeltagere
+      lines:
+        start: 491
+        end: 525
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: oppgiFagsakdeltagere
+    lines:
+      start: 491
+      end: 525
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return gathered participant list; empty allowed
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition:
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+        effectId: resolveAdult_resolveAdultManagedIdentityChange
+        iterations: []
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at resolveAdult and its source condition held; commit/rollback
+          or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id001
+      reason: Local/task write belongs to repository/engine boundary UNKNOWN; source ordering retained. No commit
+        or rollback assumed at this boundary.
+      evidence: *id001
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+        effectId: resolveAdult_resolveAdultManagedIdentityChange
+        iterations: []
+      state: 'NOT_EXECUTED'
+      when:
+        predicate: 'The resolver returned without taking the identity graph mutation branch; local lookup/cache hit, already-active identity, or new graph with lagre=false.'
+        args: []
+        evidence: *id001
+      reason: 'No persisted identity change is claimed when the mutating source branch did not run.'
+      evidence: *id001
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+        effectId: resolveAdult_resolveAdultPdlRead
+        iterations: []
+      state: 'NOT_EXECUTED'
+      when:
+        predicate: 'Both local actor lookups or the identer cache satisfy resolution; the PDL query action is skipped.'
+        args: []
+        evidence: *id002
+      reason: 'No PDL request instance exists on the local/cache-hit path.'
+      evidence: *id002
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+        effectId: resolveAdult_resolveAdultPdlRead
+        iterations: []
+      state: RETAINED
+      when:
+        predicate: 'The PDL query returned and the selected identity plus subsequent resolver guard completed normally.'
+        args: []
+        evidence: &id007
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+          handler: PdlIdentRestClient
+          lines:
+            start: 31
+            end: 73
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+          handler: PdlUtil
+          lines:
+            start: 12
+            end: 40
+      reason: 'A completed PDL read is retained; a normal END cannot describe an unconfirmed in-flight request.'
+      evidence: *id007
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+        effectId: resolveChild_resolveChildManagedIdentityChange
+        iterations:
+        - loopId: children
+          index:
+            ref: $quantifiers.i0
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at resolveChild and its source condition held; commit/rollback
+          or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id004
+      reason: Local/task write belongs to repository/engine boundary UNKNOWN; source ordering retained. No commit
+        or rollback assumed at this boundary.
+      evidence: *id004
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: children
+          domain: REACHED_ITERATIONS
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+        effectId: resolveChild_resolveChildManagedIdentityChange
+        iterations:
+        - loopId: children
+          index:
+            ref: $quantifiers.i0
+      state: 'NOT_EXECUTED'
+      when:
+        predicate: 'The resolver returned without taking the identity graph mutation branch; local lookup/cache hit, already-active identity, or new graph with lagre=false.'
+        args: []
+        evidence: *id004
+      reason: 'No persisted identity change is claimed when the mutating source branch did not run.'
+      evidence: *id004
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: children
+          domain: REACHED_ITERATIONS
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+        effectId: resolveChild_resolveChildPdlRead
+        iterations:
+        - loopId: children
+          index:
+            ref: $quantifiers.i0
+      state: 'NOT_EXECUTED'
+      when:
+        predicate: 'Both local actor lookups or the identer cache satisfy resolution; the PDL query action is skipped.'
+        args: []
+        evidence: *id005
+      reason: 'No PDL request instance exists on the local/cache-hit path.'
+      evidence: *id005
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: children
+          domain: REACHED_ITERATIONS
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.oppgi-fagsakdeltagere
+        effectId: resolveChild_resolveChildPdlRead
+        iterations:
+        - loopId: children
+          index:
+            ref: $quantifiers.i0
+      state: RETAINED
+      when:
+        predicate: 'The PDL query returned and the selected identity plus subsequent resolver guard completed normally.'
+        args: []
+        evidence: &id008
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+          handler: PdlIdentRestClient
+          lines:
+            start: 31
+            end: 73
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+          handler: PdlUtil
+          lines:
+            start: 12
+            end: 40
+      reason: 'A completed PDL read is retained; a normal END cannot describe an unconfirmed in-flight request.'
+      evidence: *id008
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: children
+          domain: REACHED_ITERATIONS
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-A-fagsak-search.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-A-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: External Ressurs/DTO declaration, JSON wrapper fields and exact wire serialization, framework binding/proxy/cache
+    ordering depend on missing pinned dependencies.
+  evidenceBoundary: Repository sources and call sites traced; build metadata/dependency sources unavailable
+  blocking: true
+  scope: Downstream JSON field binding and runtime library guarantees
+  allowed: Source-declared request/response types and explicit repository control flow
+  forbidden: Assume /data or dependency fields; infer transaction activation from annotation alone
+  next: Supply pinned dependencies or actual wire/proxy configuration evidence
+  status: OPEN
+failureBoundary:
+  mapping: JwtTokenUnauthorizedException401; RolleTilgangskontrollFeil403; Feil/FunksjonellFeil use their httpStatus
+    (default200); RessursException passes remote status/body; Forbidden403; uncaught generic Exception500
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 1
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 1
+      end: 99
+objectIdentity:
+  target: Adult default NORMAL case and cases linked to input child actor active basis
+  ownership: No explicit handler people/case permission/masking call on this endpoint; global authentication/role
+    interceptor only
+  requiredRecords: No case required; none found -> empty

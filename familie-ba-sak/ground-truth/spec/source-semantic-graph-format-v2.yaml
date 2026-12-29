@@ -1,0 +1,1240 @@
+schemaVersion: "2.0"
+artifactKind: SOURCE_SEMANTIC_GRAPH_SCHEMA_REGISTRY_V2
+jsonSchemaDialect: "https://json-schema.org/draft/2020-12/schema"
+description: Executable closed-world schemas for every Source Semantic Graph V2 YAML artifact.
+
+$defs:
+  sha256:
+    type: string
+    pattern: "^[0-9a-f]{64}$"
+
+  nonEmptyString:
+    type: string
+    minLength: 1
+
+  stringList:
+    type: array
+    items:
+      type: string
+
+  sourcePosition:
+    type: object
+    additionalProperties: false
+    required: [line, column]
+    properties:
+      line:
+        type: integer
+        minimum: 1
+      column:
+        type: integer
+        minimum: 1
+
+  sourceRange:
+    type: object
+    additionalProperties: false
+    required: [start, end]
+    properties:
+      start:
+        $ref: "#/$defs/sourcePosition"
+      end:
+        $ref: "#/$defs/sourcePosition"
+
+  sourceIdentity:
+    type: object
+    additionalProperties: false
+    required: [sourcePath, sourceRange, enclosingSymbol, snippetHash]
+    properties:
+      sourcePath:
+        $ref: "#/$defs/nonEmptyString"
+      sourceRange:
+        $ref: "#/$defs/sourceRange"
+      enclosingSymbol:
+        $ref: "#/$defs/nonEmptyString"
+      snippetHash:
+        $ref: "#/$defs/sha256"
+
+  snapshot:
+    type: object
+    additionalProperties: false
+    required: [algorithm, treeHash, fileCount]
+    properties:
+      algorithm:
+        const: "sha256(sorted(relativePath + NUL + fileSha256 + newline))"
+      treeHash:
+        $ref: "#/$defs/sha256"
+      fileCount:
+        type: integer
+        minimum: 1
+
+  root:
+    type: object
+    additionalProperties: false
+    required: [operationRef, kind, rootSymbol, rootLocation]
+    properties:
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      kind:
+        enum: [HTTP, TASK_DO, TASK_COMPLETION, SCHEDULED, MESSAGE_CONSUMER, EVENT_LISTENER, COMMAND]
+      rootSymbol:
+        $ref: "#/$defs/nonEmptyString"
+      rootLocation:
+        type: object
+        additionalProperties: false
+        required: [sourcePath, line]
+        properties:
+          sourcePath:
+            $ref: "#/$defs/nonEmptyString"
+          line:
+            type: integer
+            minimum: 1
+
+  frontendCandidate:
+    type: object
+    additionalProperties: false
+    required:
+      - stableId
+      - operationRef
+      - sourcePath
+      - sourceRange
+      - enclosingSymbol
+      - syntacticKind
+      - snippetHash
+      - rawDependencies
+      - discoveryProvenance
+      - resolutionStatus
+      - sourceSnippet
+    properties:
+      stableId:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      sourcePath:
+        $ref: "#/$defs/nonEmptyString"
+      sourceRange:
+        $ref: "#/$defs/sourceRange"
+      enclosingSymbol:
+        $ref: "#/$defs/nonEmptyString"
+      syntacticKind:
+        enum:
+          - DECLARATION
+          - ANNOTATION
+          - CALL
+          - AMBIGUOUS_CALL
+          - DYNAMIC_DISPATCH
+          - UNRESOLVED_TARGET
+          - BRANCH
+          - ELVIS
+          - SAFE_CALL
+          - RETURN
+          - THROW
+          - TRY
+          - CATCH
+          - FINALLY
+          - LOOP
+          - HIGHER_ORDER_LOOP
+          - REPOSITORY_READ
+          - REPOSITORY_WRITE
+          - ASSIGNMENT
+          - COPY_APPLY
+          - COLLECTION_MUTATION
+          - HTTP_RPC
+          - MESSAGE_PRODUCER
+          - TASK_EVENT
+          - TRANSACTION_BOUNDARY
+          - ENUM_OR_DEFAULT
+      snippetHash:
+        $ref: "#/$defs/sha256"
+      rawDependencies:
+        $ref: "#/$defs/stringList"
+      discoveryProvenance:
+        const: FRONTEND
+      resolutionStatus:
+        enum: [RESOLVED, AMBIGUOUS, UNRESOLVED]
+      sourceSnippet:
+        type: string
+
+  auditCandidate:
+    type: object
+    additionalProperties: false
+    required:
+      - auditId
+      - operationRef
+      - sourcePath
+      - sourceRange
+      - enclosingSymbol
+      - surfaceKind
+      - snippetHash
+      - discoveryProvenance
+      - sourceSnippet
+    properties:
+      auditId:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      sourcePath:
+        $ref: "#/$defs/nonEmptyString"
+      sourceRange:
+        $ref: "#/$defs/sourceRange"
+      enclosingSymbol:
+        $ref: "#/$defs/nonEmptyString"
+      surfaceKind:
+        enum:
+          - DECLARATION
+          - ANNOTATION
+          - BRANCH
+          - EXIT
+          - EXCEPTION
+          - LOOP
+          - CALL
+          - UNRESOLVED_RECEIVER
+          - REPOSITORY
+          - CLIENT
+          - PRODUCER
+          - TASK_EVENT
+          - WRITE
+      snippetHash:
+        $ref: "#/$defs/sha256"
+      discoveryProvenance:
+        const: AUDIT
+      sourceSnippet:
+        type: string
+
+  graphNode:
+    type: object
+    additionalProperties: false
+    required:
+      - nodeRef
+      - operationRef
+      - kind
+      - sourceIdentity
+      - inputValueRefs
+      - outputValueRefs
+      - proofStatus
+      - reviewQueueRefs
+    properties:
+      nodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      kind:
+        enum:
+          - ENTRY
+          - DECLARATION
+          - GUARD
+          - READ
+          - WRITE
+          - CALL
+          - INTERACTION
+          - LOOP_START
+          - LOOP_END
+          - TRANSACTION_START
+          - TRANSACTION_END
+          - CATCH
+          - RETURN
+          - THROW
+          - RETHROW
+          - POST_COMMIT
+      sourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+      inputValueRefs:
+        $ref: "#/$defs/stringList"
+      outputValueRefs:
+        $ref: "#/$defs/stringList"
+      proofStatus:
+        enum: [SOURCE_PROVEN, FRAMEWORK_CONTRACT_PROVEN, UNRESOLVED]
+      reviewQueueRefs:
+        $ref: "#/$defs/stringList"
+
+  graphEdge:
+    type: object
+    additionalProperties: false
+    required: [edgeRef, operationRef, fromNodeRef, toNodeRef, kind]
+    properties:
+      edgeRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      fromNodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      toNodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      kind:
+        enum: [CONTROL, TRUE_BRANCH, FALSE_BRANCH, EXCEPTION, DATA, CALL, RETURN_CONTINUATION]
+      conditionRef:
+        type: string
+      callerCallsite:
+        $ref: "#/$defs/sourceIdentity"
+      calleeDeclaration:
+        $ref: "#/$defs/sourceIdentity"
+      dispatchStatus:
+        enum: [EXACT, POSSIBLE_TARGETS, UNRESOLVED]
+      returnContinuationRef:
+        type: string
+      reviewQueueRefs:
+        $ref: "#/$defs/stringList"
+
+  value:
+    type: object
+    additionalProperties: false
+    required: [valueRef, operationRef, role, expression, sourceIdentity, proofStatus]
+    properties:
+      valueRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      role:
+        $ref: "#/$defs/nonEmptyString"
+      expression:
+        $ref: "#/$defs/nonEmptyString"
+      sourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+      proofStatus:
+        enum: [SOURCE_PROVEN, UNRESOLVED]
+
+  condition:
+    type: object
+    additionalProperties: false
+    required:
+      - conditionRef
+      - operationRef
+      - expression
+      - sourceIdentity
+      - valueRefs
+      - parentConditionRefs
+      - proofStatus
+      - reviewQueueRefs
+    properties:
+      conditionRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      expression:
+        $ref: "#/$defs/nonEmptyString"
+      sourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+      valueRefs:
+        $ref: "#/$defs/stringList"
+      parentConditionRefs:
+        $ref: "#/$defs/stringList"
+      proofStatus:
+        enum: [SOURCE_PROVEN, UNRESOLVED]
+      reviewQueueRefs:
+        $ref: "#/$defs/stringList"
+
+  read:
+    type: object
+    additionalProperties: false
+    required:
+      - readRef
+      - operationRef
+      - nodeRef
+      - valueRef
+      - instanceRole
+      - identityExpression
+      - nullability
+      - cardinality
+      - providesPreStateFor
+      - sourceIdentity
+    properties:
+      readRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      nodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      valueRef:
+        $ref: "#/$defs/nonEmptyString"
+      instanceRole:
+        $ref: "#/$defs/nonEmptyString"
+      identityExpression:
+        $ref: "#/$defs/nonEmptyString"
+      nullability:
+        enum: [NON_NULL, NULLABLE, PLATFORM, UNKNOWN]
+      cardinality:
+        enum: [ONE, ZERO_OR_ONE, MANY, ZERO_OR_MORE, EXACTLY_ONE]
+      providesPreStateFor:
+        $ref: "#/$defs/stringList"
+      sourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+
+  write:
+    type: object
+    additionalProperties: false
+    required:
+      - writeRef
+      - operationRef
+      - nodeRef
+      - mechanism
+      - aggregateRef
+      - instanceRole
+      - stateDimension
+      - fromValueRef
+      - toValueRef
+      - visibility
+      - rollbackScope
+      - sourceIdentity
+      - preStateProofRefs
+    properties:
+      writeRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      nodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      mechanism:
+        enum: [REPOSITORY_SAVE, ENTITY_MUTATION, COLLECTION_MUTATION, IN_MEMORY_MAP, REMOTE_EFFECT]
+      aggregateRef:
+        $ref: "#/$defs/nonEmptyString"
+      instanceRole:
+        $ref: "#/$defs/nonEmptyString"
+      stateDimension:
+        $ref: "#/$defs/nonEmptyString"
+      fromValueRef:
+        type: string
+      toValueRef:
+        $ref: "#/$defs/nonEmptyString"
+      visibility:
+        enum: [LOCAL_TRANSACTIONAL, IN_MEMORY_ONLY, REMOTE, UNKNOWN]
+      rollbackScope:
+        type: array
+        items:
+          enum: [LOCAL_TRANSACTION, REMOTE_SYSTEM, IN_MEMORY_TASK_STATE, UNKNOWN]
+      sourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+      preStateProofRefs:
+        $ref: "#/$defs/stringList"
+      valueFlowRef:
+        type: string
+
+  preStateProof:
+    type: object
+    additionalProperties: false
+    required: [preStateProofRef, operationRef, sourceKind, sourceRef, valueRef]
+    properties:
+      preStateProofRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      sourceKind:
+        enum: [READ, GUARD, SOURCE_DEFAULT, PREVIOUS_WRITE]
+      sourceRef:
+        $ref: "#/$defs/nonEmptyString"
+      valueRef:
+        $ref: "#/$defs/nonEmptyString"
+
+  transformStep:
+    type: object
+    additionalProperties: false
+    required: [nodeRef, expression]
+    properties:
+      nodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      expression:
+        $ref: "#/$defs/nonEmptyString"
+
+  valueFlow:
+    type: object
+    additionalProperties: false
+    required:
+      - valueFlowRef
+      - operationRef
+      - sourceValueRef
+      - transformSteps
+      - sinkValueRef
+      - evidenceRefs
+      - proofStatus
+      - reviewQueueRefs
+    properties:
+      valueFlowRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      sourceValueRef:
+        $ref: "#/$defs/nonEmptyString"
+      transformSteps:
+        type: array
+        items:
+          $ref: "#/$defs/transformStep"
+      sinkValueRef:
+        $ref: "#/$defs/nonEmptyString"
+      evidenceRefs:
+        type: array
+        minItems: 2
+        items:
+          $ref: "#/$defs/nonEmptyString"
+      proofStatus:
+        enum: [SOURCE_PROVEN, UNRESOLVED]
+      reviewQueueRefs:
+        $ref: "#/$defs/stringList"
+
+  interaction:
+    type: object
+    additionalProperties: false
+    required:
+      - interactionRef
+      - operationRef
+      - nodeRef
+      - transport
+      - target
+      - method
+      - endpoint
+      - purpose
+      - requestValueFlowRefs
+      - responseValueFlowRefs
+      - correlationValueFlowRefs
+      - sourceIdentity
+      - proofStatus
+      - reviewQueueRefs
+    properties:
+      interactionRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      nodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      transport:
+        enum: [HTTP, RPC, KAFKA, DATABASE, IN_PROCESS, TASK_FRAMEWORK]
+      target:
+        $ref: "#/$defs/nonEmptyString"
+      method:
+        $ref: "#/$defs/nonEmptyString"
+      endpoint:
+        $ref: "#/$defs/nonEmptyString"
+      purpose:
+        $ref: "#/$defs/nonEmptyString"
+      requestValueFlowRefs:
+        $ref: "#/$defs/stringList"
+      responseValueFlowRefs:
+        $ref: "#/$defs/stringList"
+      correlationValueFlowRefs:
+        $ref: "#/$defs/stringList"
+      sourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+      proofStatus:
+        enum: [SOURCE_PROVEN, FRAMEWORK_CONTRACT_PROVEN, UNRESOLVED]
+      reviewQueueRefs:
+        $ref: "#/$defs/stringList"
+
+  transactionRegion:
+    type: object
+    additionalProperties: false
+    required:
+      - transactionRef
+      - operationRef
+      - methodBoundary
+      - entryNodeRef
+      - exitNodeRefs
+      - nodeRefs
+      - propagation
+      - evidenceLevel
+      - proofStatus
+      - reviewQueueRefs
+    properties:
+      transactionRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      methodBoundary:
+        $ref: "#/$defs/sourceIdentity"
+      entryNodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      exitNodeRefs:
+        $ref: "#/$defs/stringList"
+      nodeRefs:
+        $ref: "#/$defs/stringList"
+      propagation:
+        enum: [REQUIRED, REQUIRES_NEW, SUPPORTS, NOT_SUPPORTED, UNKNOWN]
+      evidenceLevel:
+        enum:
+          - SOURCE_ANNOTATION_PROVEN
+          - SOURCE_CALL_BOUNDARY_PROVEN
+          - FRAMEWORK_CONTRACT_PROVEN
+          - UNRESOLVED
+      proofStatus:
+        enum: [SOURCE_PROVEN, FRAMEWORK_CONTRACT_PROVEN, UNRESOLVED]
+      reviewQueueRefs:
+        $ref: "#/$defs/stringList"
+
+  loop:
+    type: object
+    additionalProperties: false
+    required:
+      - loopRef
+      - operationRef
+      - startNodeRef
+      - endNodeRef
+      - collectionValueRef
+      - itemValueRef
+      - sourceIdentity
+    properties:
+      loopRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      startNodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      endNodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      collectionValueRef:
+        $ref: "#/$defs/nonEmptyString"
+      itemValueRef:
+        $ref: "#/$defs/nonEmptyString"
+      sourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+
+  exit:
+    type: object
+    additionalProperties: false
+    required:
+      - exitRef
+      - operationRef
+      - nodeRef
+      - kind
+      - localDisposition
+      - externalEffectRefs
+      - sourceIdentity
+      - proofStatus
+      - reviewQueueRefs
+    properties:
+      exitRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      nodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      kind:
+        enum:
+          - NORMAL_RETURN
+          - BUSINESS_REJECTION
+          - TECHNICAL_FAILURE
+          - CAUGHT_FAILURE
+          - RETHROW
+          - IN_TRANSACTION_FAILURE
+          - POST_COMMIT_FAILURE
+          - REMOTE_EFFECT_LOCAL_FAILURE
+      localDisposition:
+        enum: [COMMITTED, ROLLED_BACK, PARTIAL_COMMIT, NO_LOCAL_CHANGE, UNKNOWN]
+      externalEffectRefs:
+        $ref: "#/$defs/stringList"
+      transactionRef:
+        type: string
+      sourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+      proofStatus:
+        enum: [SOURCE_PROVEN, FRAMEWORK_CONTRACT_PROVEN, UNRESOLVED]
+      reviewQueueRefs:
+        $ref: "#/$defs/stringList"
+
+  operation:
+    type: object
+    additionalProperties: false
+    required: [operationRef, kind, rootSourceIdentity, entryNodeRef, nodeRefs, edgeRefs]
+    properties:
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      kind:
+        enum: [HTTP, TASK_DO, TASK_COMPLETION, SCHEDULED, MESSAGE_CONSUMER, EVENT_LISTENER, COMMAND]
+      rootSourceIdentity:
+        $ref: "#/$defs/sourceIdentity"
+      entryNodeRef:
+        $ref: "#/$defs/nonEmptyString"
+      nodeRefs:
+        type: array
+        minItems: 1
+        items:
+          $ref: "#/$defs/nonEmptyString"
+      edgeRefs:
+        $ref: "#/$defs/stringList"
+
+  graphPayload:
+    type: object
+    additionalProperties: false
+    required:
+      - operations
+      - nodes
+      - edges
+      - values
+      - conditions
+      - reads
+      - writes
+      - preStateProofs
+      - valueFlows
+      - interactions
+      - transactionRegions
+      - loops
+      - exits
+      - candidateCoverage
+    properties:
+      operations:
+        type: array
+        minItems: 3
+        items:
+          $ref: "#/$defs/operation"
+      nodes:
+        type: array
+        items:
+          $ref: "#/$defs/graphNode"
+      edges:
+        type: array
+        items:
+          $ref: "#/$defs/graphEdge"
+      values:
+        type: array
+        items:
+          $ref: "#/$defs/value"
+      conditions:
+        type: array
+        items:
+          $ref: "#/$defs/condition"
+      reads:
+        type: array
+        items:
+          $ref: "#/$defs/read"
+      writes:
+        type: array
+        items:
+          $ref: "#/$defs/write"
+      preStateProofs:
+        type: array
+        items:
+          $ref: "#/$defs/preStateProof"
+      valueFlows:
+        type: array
+        items:
+          $ref: "#/$defs/valueFlow"
+      interactions:
+        type: array
+        items:
+          $ref: "#/$defs/interaction"
+      transactionRegions:
+        type: array
+        items:
+          $ref: "#/$defs/transactionRegion"
+      loops:
+        type: array
+        items:
+          $ref: "#/$defs/loop"
+      exits:
+        type: array
+        items:
+          $ref: "#/$defs/exit"
+      candidateCoverage:
+        type: object
+        additionalProperties: false
+        required: [includedCandidateRefs, excludedCandidateRefs, queuedCandidateRefs]
+        properties:
+          includedCandidateRefs:
+            $ref: "#/$defs/stringList"
+          excludedCandidateRefs:
+            $ref: "#/$defs/stringList"
+          queuedCandidateRefs:
+            $ref: "#/$defs/stringList"
+
+  conditionAssignment:
+    type: object
+    additionalProperties: false
+    required: [conditionRef, value]
+    properties:
+      conditionRef:
+        $ref: "#/$defs/nonEmptyString"
+      value:
+        enum: [TRUE, FALSE, EXCEPTION, ZERO_ITERATIONS, FIRST, MIDDLE, LAST]
+
+  path:
+    type: object
+    additionalProperties: false
+    required:
+      - pathRef
+      - operationRef
+      - nodeRefs
+      - edgeRefs
+      - conditionAssignments
+      - readRefs
+      - writeRefs
+      - interactionRefs
+      - valueFlowRefs
+      - transactionRefs
+      - loopBindings
+      - exitRef
+      - outcome
+      - transactionDisposition
+      - effectSignature
+      - reviewQueueRefs
+    properties:
+      pathRef:
+        $ref: "#/$defs/nonEmptyString"
+      operationRef:
+        $ref: "#/$defs/nonEmptyString"
+      nodeRefs:
+        type: array
+        minItems: 1
+        items:
+          $ref: "#/$defs/nonEmptyString"
+      edgeRefs:
+        $ref: "#/$defs/stringList"
+      conditionAssignments:
+        type: array
+        items:
+          $ref: "#/$defs/conditionAssignment"
+      readRefs:
+        $ref: "#/$defs/stringList"
+      writeRefs:
+        $ref: "#/$defs/stringList"
+      interactionRefs:
+        $ref: "#/$defs/stringList"
+      valueFlowRefs:
+        $ref: "#/$defs/stringList"
+      transactionRefs:
+        $ref: "#/$defs/stringList"
+      loopBindings:
+        type: object
+        additionalProperties:
+          enum: [ZERO_ITERATIONS, FIRST, MIDDLE, LAST, ALL]
+      exitRef:
+        $ref: "#/$defs/nonEmptyString"
+      outcome:
+        enum:
+          - SUCCESS
+          - BUSINESS_REJECTION
+          - VALIDATION_FAILURE
+          - TECHNICAL_FAILURE
+          - POST_COMMIT_FAILURE
+          - REMOTE_EFFECT_LOCAL_FAILURE
+          - UNRESOLVED
+      transactionDisposition:
+        enum: [COMMITTED, ROLLED_BACK, PARTIAL_COMMIT, NO_LOCAL_CHANGE, UNKNOWN]
+      effectSignature:
+        $ref: "#/$defs/nonEmptyString"
+      reviewQueueRefs:
+        $ref: "#/$defs/stringList"
+
+artifactSchemas:
+  SOURCE_SEMANTIC_SCOPE_V2:
+    type: object
+    additionalProperties: false
+    required:
+      - schemaVersion
+      - artifactKind
+      - projectRef
+      - lifecycleStatus
+      - sourceSnapshot
+      - allowedSourceSuffixes
+      - scanBoundary
+      - roots
+      - protectedBaseline
+      - constructionIsolation
+    properties:
+      schemaVersion:
+        const: "2.0"
+      artifactKind:
+        const: SOURCE_SEMANTIC_SCOPE_V2
+      projectRef:
+        $ref: "#/$defs/nonEmptyString"
+      lifecycleStatus:
+        const: PENDING_INDEPENDENT_REVIEW
+      sourceSnapshot:
+        $ref: "#/$defs/snapshot"
+      allowedSourceSuffixes:
+        type: array
+        minItems: 1
+        items:
+          enum: [.kt, .java]
+      scanBoundary:
+        type: object
+        additionalProperties: false
+        required: [includePrefixes, excludePrefixes, packagePrefixes, maxCallDepth]
+        properties:
+          includePrefixes:
+            type: array
+            minItems: 1
+            items:
+              $ref: "#/$defs/nonEmptyString"
+          excludePrefixes:
+            $ref: "#/$defs/stringList"
+          packagePrefixes:
+            type: array
+            minItems: 1
+            items:
+              $ref: "#/$defs/nonEmptyString"
+          maxCallDepth:
+            type: integer
+            minimum: 1
+            maximum: 12
+      roots:
+        type: array
+        minItems: 3
+        items:
+          $ref: "#/$defs/root"
+      protectedBaseline:
+        type: object
+        additionalProperties: false
+        required: [sourceTree, v1PilotTree, calibrationV2Tree, annotationsTree, v1SemanticImplementationTree, sourceFactImplementationTree]
+        properties:
+          sourceTree:
+            $ref: "#/$defs/sha256"
+          v1PilotTree:
+            $ref: "#/$defs/sha256"
+          calibrationV2Tree:
+            $ref: "#/$defs/sha256"
+          annotationsTree:
+            $ref: "#/$defs/sha256"
+          v1SemanticImplementationTree:
+            $ref: "#/$defs/sha256"
+          sourceFactImplementationTree:
+            $ref: "#/$defs/sha256"
+      constructionIsolation:
+        type: object
+        additionalProperties: false
+        required: [status, allowedInputs, prohibitedInputs, forbiddenReadAudit]
+        properties:
+          status:
+            const: NOT_CONTAMINATED
+          allowedInputs:
+            $ref: "#/$defs/stringList"
+          prohibitedInputs:
+            $ref: "#/$defs/stringList"
+          forbiddenReadAudit:
+            type: array
+            maxItems: 0
+            items:
+              type: string
+
+  EXTRACTED_SOURCE_CANDIDATES_V2:
+    type: object
+    additionalProperties: false
+    required: [schemaVersion, artifactKind, projectRef, lifecycleStatus, scopeRef, sourceSnapshot, candidates, statistics]
+    properties:
+      schemaVersion:
+        const: "2.0"
+      artifactKind:
+        const: EXTRACTED_SOURCE_CANDIDATES_V2
+      projectRef:
+        $ref: "#/$defs/nonEmptyString"
+      lifecycleStatus:
+        const: PENDING_INDEPENDENT_REVIEW
+      scopeRef:
+        const: source-scope.yaml
+      sourceSnapshot:
+        $ref: "#/$defs/snapshot"
+      candidates:
+        type: array
+        items:
+          $ref: "#/$defs/frontendCandidate"
+      statistics:
+        type: object
+        additionalProperties: false
+        required: [candidateCount, resolvedCount, ambiguousCount, unresolvedCount, reachableDeclarationCount]
+        properties:
+          candidateCount:
+            type: integer
+            minimum: 0
+          resolvedCount:
+            type: integer
+            minimum: 0
+          ambiguousCount:
+            type: integer
+            minimum: 0
+          unresolvedCount:
+            type: integer
+            minimum: 0
+          reachableDeclarationCount:
+            type: integer
+            minimum: 0
+
+  AUDIT_SURFACE_CANDIDATES_V2:
+    type: object
+    additionalProperties: false
+    required: [schemaVersion, artifactKind, projectRef, lifecycleStatus, scopeRef, sourceSnapshot, candidates, statistics]
+    properties:
+      schemaVersion:
+        const: "2.0"
+      artifactKind:
+        const: AUDIT_SURFACE_CANDIDATES_V2
+      projectRef:
+        $ref: "#/$defs/nonEmptyString"
+      lifecycleStatus:
+        const: PENDING_INDEPENDENT_REVIEW
+      scopeRef:
+        const: source-scope.yaml
+      sourceSnapshot:
+        $ref: "#/$defs/snapshot"
+      candidates:
+        type: array
+        items:
+          $ref: "#/$defs/auditCandidate"
+      statistics:
+        type: object
+        additionalProperties: false
+        required: [candidateCount, reachableDeclarationCount]
+        properties:
+          candidateCount:
+            type: integer
+            minimum: 0
+          reachableDeclarationCount:
+            type: integer
+            minimum: 0
+
+  CANDIDATE_RECONCILIATION_V2:
+    type: object
+    additionalProperties: false
+    required: [schemaVersion, artifactKind, projectRef, lifecycleStatus, frontendRef, auditRef, adjudicationRef, reviewQueueRef, items, statistics]
+    properties:
+      schemaVersion:
+        const: "2.0"
+      artifactKind:
+        const: CANDIDATE_RECONCILIATION_V2
+      projectRef:
+        $ref: "#/$defs/nonEmptyString"
+      lifecycleStatus:
+        const: PENDING_INDEPENDENT_REVIEW
+      frontendRef:
+        const: extracted-source-candidates.yaml
+      auditRef:
+        const: audit-surface-candidates.yaml
+      adjudicationRef:
+        const: manual-adjudications.yaml
+      reviewQueueRef:
+        const: review-queue.yaml
+      items:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [auditCandidateRef, resolution, frontendCandidateRefs, reason]
+          properties:
+            auditCandidateRef:
+              $ref: "#/$defs/nonEmptyString"
+            resolution:
+              enum: [FRONTEND_MATCH, MANUAL_INCLUDED, MANUAL_EXCLUDED, REVIEW_QUEUE]
+            frontendCandidateRefs:
+              $ref: "#/$defs/stringList"
+            adjudicationRef:
+              type: string
+            reviewQueueRef:
+              type: string
+            reason:
+              $ref: "#/$defs/nonEmptyString"
+      statistics:
+        type: object
+        additionalProperties: false
+        required: [auditCount, frontendMatchedCount, manualIncludedCount, manualExcludedCount, reviewQueueCount]
+        properties:
+          auditCount:
+            type: integer
+            minimum: 0
+          frontendMatchedCount:
+            type: integer
+            minimum: 0
+          manualIncludedCount:
+            type: integer
+            minimum: 0
+          manualExcludedCount:
+            type: integer
+            minimum: 0
+          reviewQueueCount:
+            type: integer
+            minimum: 0
+
+  MANUAL_ADJUDICATIONS_V2:
+    type: object
+    additionalProperties: false
+    required: [schemaVersion, artifactKind, projectRef, lifecycleStatus, sourceReadingMethod, items, graphBlueprint, pathBlueprint]
+    properties:
+      schemaVersion:
+        const: "2.0"
+      artifactKind:
+        const: MANUAL_ADJUDICATIONS_V2
+      projectRef:
+        $ref: "#/$defs/nonEmptyString"
+      lifecycleStatus:
+        const: PENDING_INDEPENDENT_REVIEW
+      sourceReadingMethod:
+        $ref: "#/$defs/nonEmptyString"
+      items:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [adjudicationId, candidateRef, disposition, reason, sourceEvidence, graphFactRefs]
+          properties:
+            adjudicationId:
+              $ref: "#/$defs/nonEmptyString"
+            candidateRef:
+              $ref: "#/$defs/nonEmptyString"
+            disposition:
+              enum: [INCLUDED, EXCLUDED_WITH_SOURCE_REASON, UNRESOLVED_IN_REVIEW_QUEUE]
+            reason:
+              $ref: "#/$defs/nonEmptyString"
+            sourceEvidence:
+              type: array
+              items:
+                $ref: "#/$defs/sourceIdentity"
+            graphFactRefs:
+              $ref: "#/$defs/stringList"
+            reviewQueueRef:
+              type: string
+      graphBlueprint:
+        $ref: "#/$defs/graphPayload"
+      pathBlueprint:
+        type: array
+        items:
+          $ref: "#/$defs/path"
+
+  SOURCE_SEMANTIC_GRAPH_V2:
+    type: object
+    additionalProperties: false
+    required: [schemaVersion, artifactKind, projectRef, lifecycleStatus, scopeRef, sourceSnapshot, reviewQueueRef, operations, nodes, edges, values, conditions, reads, writes, preStateProofs, valueFlows, interactions, transactionRegions, loops, exits, candidateCoverage]
+    properties:
+      schemaVersion:
+        const: "2.0"
+      artifactKind:
+        const: SOURCE_SEMANTIC_GRAPH_V2
+      projectRef:
+        $ref: "#/$defs/nonEmptyString"
+      lifecycleStatus:
+        const: PENDING_INDEPENDENT_REVIEW
+      scopeRef:
+        const: source-scope.yaml
+      sourceSnapshot:
+        $ref: "#/$defs/snapshot"
+      reviewQueueRef:
+        const: review-queue.yaml
+      operations:
+        type: array
+        minItems: 3
+        items:
+          $ref: "#/$defs/operation"
+      nodes:
+        type: array
+        items:
+          $ref: "#/$defs/graphNode"
+      edges:
+        type: array
+        items:
+          $ref: "#/$defs/graphEdge"
+      values:
+        type: array
+        items:
+          $ref: "#/$defs/value"
+      conditions:
+        type: array
+        items:
+          $ref: "#/$defs/condition"
+      reads:
+        type: array
+        items:
+          $ref: "#/$defs/read"
+      writes:
+        type: array
+        items:
+          $ref: "#/$defs/write"
+      preStateProofs:
+        type: array
+        items:
+          $ref: "#/$defs/preStateProof"
+      valueFlows:
+        type: array
+        items:
+          $ref: "#/$defs/valueFlow"
+      interactions:
+        type: array
+        items:
+          $ref: "#/$defs/interaction"
+      transactionRegions:
+        type: array
+        items:
+          $ref: "#/$defs/transactionRegion"
+      loops:
+        type: array
+        items:
+          $ref: "#/$defs/loop"
+      exits:
+        type: array
+        items:
+          $ref: "#/$defs/exit"
+      candidateCoverage:
+        type: object
+        additionalProperties: false
+        required: [includedCandidateRefs, excludedCandidateRefs, queuedCandidateRefs]
+        properties:
+          includedCandidateRefs:
+            $ref: "#/$defs/stringList"
+          excludedCandidateRefs:
+            $ref: "#/$defs/stringList"
+          queuedCandidateRefs:
+            $ref: "#/$defs/stringList"
+
+  SCENARIO_PATHS_V2:
+    type: object
+    additionalProperties: false
+    required: [schemaVersion, artifactKind, projectRef, lifecycleStatus, graphRef, paths, statistics]
+    properties:
+      schemaVersion:
+        const: "2.0"
+      artifactKind:
+        const: SCENARIO_PATHS_V2
+      projectRef:
+        $ref: "#/$defs/nonEmptyString"
+      lifecycleStatus:
+        const: PENDING_INDEPENDENT_REVIEW
+      graphRef:
+        const: source-semantic-graph.yaml
+      paths:
+        type: array
+        items:
+          $ref: "#/$defs/path"
+      statistics:
+        type: object
+        additionalProperties: false
+        required: [pathCount, operationPathCounts]
+        properties:
+          pathCount:
+            type: integer
+            minimum: 1
+          operationPathCounts:
+            type: object
+            additionalProperties:
+              type: integer
+              minimum: 1
+
+  REVIEW_QUEUE_V2:
+    type: object
+    additionalProperties: false
+    required: [schemaVersion, artifactKind, projectRef, lifecycleStatus, policy, items]
+    properties:
+      schemaVersion:
+        const: "2.0"
+      artifactKind:
+        const: REVIEW_QUEUE_V2
+      projectRef:
+        $ref: "#/$defs/nonEmptyString"
+      lifecycleStatus:
+        const: PENDING_INDEPENDENT_REVIEW
+      policy:
+        const: SOURCE_OR_FRAMEWORK_CONTRACT_EVIDENCE_REQUIRED
+      items:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required: [reviewRef, operationRef, question, evidenceBoundary, neededEvidence, sourceEvidence, referencedBy, status]
+          properties:
+            reviewRef:
+              $ref: "#/$defs/nonEmptyString"
+            operationRef:
+              $ref: "#/$defs/nonEmptyString"
+            question:
+              $ref: "#/$defs/nonEmptyString"
+            evidenceBoundary:
+              $ref: "#/$defs/nonEmptyString"
+            neededEvidence:
+              $ref: "#/$defs/nonEmptyString"
+            sourceEvidence:
+              type: array
+              items:
+                $ref: "#/$defs/sourceIdentity"
+            referencedBy:
+              $ref: "#/$defs/stringList"
+            status:
+              const: OPEN

@@ -1,0 +1,81 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: IN_PROGRESS
+releaseStatus: ANNOTATOR_A_V7_DRAFT_PENDING_INDEPENDENT_REVIEW
+behavior:
+  id: gt.familie-ba-sak.save-corrected-decision
+  projectRef: familie-ba-sak
+  name: Lagre korrigert vedtak
+  goal: Deaktivere eksisterende korrigering og lagre en ny aktiv korrigering.
+  effectScope: LOCAL_STATE
+  triggers:
+  - operationRef: op.http.korrigert-vedtak-controller.opprett-korrigert-vedtak-pa-behandling
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#opprettKorrigertVedtakPåBehandling
+  scenarios:
+  - id: source-proven-main
+    kind: MAIN
+    stateBindings:
+      state1:
+        aggregateRef: KorrigertVedtak
+        instanceRef: existingCorrection
+        stateDimension: activeStatus
+      state2:
+        aggregateRef: KorrigertVedtak
+        instanceRef: newCorrection
+        stateDimension: activeStatus
+    initialState: &id001
+      state1: ACTIVE
+      state2: NON_EXISTENT
+    steps:
+    - id: transition-1
+      kind: TRANSITION
+      stateRef: state1
+      stateMutationRef: sm-existing-corrected-decision-deactivated
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+    - id: transition-2
+      kind: TRANSITION
+      stateRef: state2
+      stateMutationRef: sm-corrected-decision-created
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+    finalState:
+      state1: INACTIVE
+      state2: ACTIVE
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+  branchCoverage:
+  - id: source-proven-main
+    condition: Kildebevist hovedgren
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: return korrigertVedtakRepository.save(korrigertVedtak)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt:27
+    expectedInitialState: *id001
+    effectRefs:
+      stateMutationRefs:
+      - sm-existing-corrected-decision-deactivated
+      - sm-corrected-decision-created
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - source-proven-main
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#opprettKorrigertVedtakPåBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

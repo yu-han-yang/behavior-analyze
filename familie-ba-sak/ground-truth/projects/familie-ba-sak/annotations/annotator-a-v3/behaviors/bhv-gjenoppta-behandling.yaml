@@ -1,0 +1,356 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-gjenoppta-behandling",
+    "projectRef": "familie-ba-sak",
+    "name": "Gjenoppta behandling",
+    "goal": "Deactivate an active wait, resume the treatment, and reset open task deadlines.",
+    "triggers": [
+      {
+        "operationRef": "op.http.sett-pa-vent-controller.gjenoppta-behandling",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling"
+        ]
+      },
+      {
+        "operationRef": "op.task-handler.ta-behandlinger-etter-ventefrist-av-vent-task.do-task",
+        "role": "ALTERNATIVE_ENTRYPOINT",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-manual-resume",
+        "kind": "MAIN",
+        "stateBindings": {
+          "wait": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "activeWait",
+            "stateDimension": "activeFlag"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "wait": "ACTIVE",
+          "status": "SATT_PÅ_VENT"
+        },
+        "steps": [
+          {
+            "id": "load-active-wait",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "deactivate-wait",
+            "kind": "TRANSITION",
+            "stateRef": "wait",
+            "stateMutationRef": "sm-wait-active-inactive",
+            "from": "ACTIVE",
+            "to": "INACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "reset-task-deadlines",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-reset-open-task-deadlines",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#settFristÅpneOppgaverPåBehandlingTil"
+            ]
+          },
+          {
+            "id": "resume-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-treatment-status-resume",
+            "from": "SATT_PÅ_VENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "return-resumed-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "wait": "INACTIVE",
+          "status": "UTREDES"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      },
+      {
+        "id": "sc-expired-wait-resume",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "wait": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "activeWait",
+            "stateDimension": "activeFlag"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "wait": "ACTIVE",
+          "status": "SATT_PÅ_VENT"
+        },
+        "steps": [
+          {
+            "id": "task-load-active-wait",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "task-deactivate-wait",
+            "kind": "TRANSITION",
+            "stateRef": "wait",
+            "stateMutationRef": "sm-wait-active-inactive",
+            "from": "ACTIVE",
+            "to": "INACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "task-reset-task-deadlines",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-reset-open-task-deadlines",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#settFristÅpneOppgaverPåBehandlingTil"
+            ]
+          },
+          {
+            "id": "task-resume-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-treatment-status-resume",
+            "from": "SATT_PÅ_VENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "task-return-resumed-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "wait": "INACTIVE",
+          "status": "UTREDES"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      },
+      {
+        "id": "sc-not-yet-expired-skip",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "wait": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "activeWait",
+            "stateDimension": "activeFlag"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "wait": "ACTIVE",
+          "status": "SATT_PÅ_VENT"
+        },
+        "steps": [
+          {
+            "id": "compare-deadline",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "return-without-resume",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "wait": "ACTIVE",
+          "status": "SATT_PÅ_VENT"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      },
+      {
+        "id": "sc-resume-validation-failure",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "wait": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "activeWait",
+            "stateDimension": "activeFlag"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "wait": "INACTIVE",
+          "status": "SATT_PÅ_VENT"
+        },
+        "steps": [
+          {
+            "id": "require-active-wait-and-waiting-status",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "return-functional-error",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "wait": "INACTIVE",
+          "status": "SATT_PÅ_VENT"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-http-resume",
+        "condition": "HTTP request finds an active wait on a SATT_PÅ_VENT treatment.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-manual-resume"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      },
+      {
+        "id": "br-task-expired",
+        "condition": "Task iterates an active wait whose deadline is before today.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-expired-wait-resume"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      },
+      {
+        "id": "br-task-not-expired",
+        "condition": "Task iterates an active wait whose deadline has not passed.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-not-yet-expired-skip"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      },
+      {
+        "id": "br-invalid-resume",
+        "condition": "No active wait exists or treatment status is not SATT_PÅ_VENT.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-resume-validation-failure"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.gjenopptaBehandling",
+      "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

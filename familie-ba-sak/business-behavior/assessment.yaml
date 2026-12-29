@@ -1,0 +1,157 @@
+modelAssessment:
+  profileCoverage:
+    - profile: security
+      status: ENABLED
+      reason: 角色层级、人员/案件访问与双人职责分离直接改变操作是否允许。
+      evidenceRefs: [ev.security, ev.approval.service]
+    - profile: contract-evolution
+      status: UNKNOWN
+      reason: src 内存在 V2 事件命名和数据库迁移，但没有权威线契约版本、兼容窗口或消费者兼容策略。
+      evidenceRefs: [ev.kafka.producer, ev.rate.schema]
+    - profile: consistency
+      status: ENABLED
+      reason: 本地事务与外部来文、工作任务和支付效果非原子，且支付 409 具有显式幂等语义。
+      evidenceRefs: [ev.pause.service, ev.journal.service, ev.payment.service]
+    - profile: saga
+      status: UNKNOWN
+      reason: src 证明持久任务编排，但没有显式 saga 身份、补偿策略或独立 saga 状态对象来确认 saga 语义。
+      evidenceRefs: [ev.payment.task, ev.payment-status.task, ev.finish.task]
+    - profile: temporal
+      status: ENABLED
+      reason: 暂停期限、每日恢复、支付状态延迟和对账结束延迟均影响行为终态。
+      evidenceRefs: [ev.pause.validation, ev.pause.scheduler, ev.payment-status.step, ev.reconciliation.finish-task]
+    - profile: messaging
+      status: ENABLED
+      reason: 数据库持久任务通道承担决定执行、对账和费率变更编排，且决定 V2 发布到 Kafka。
+      evidenceRefs: [ev.payment.task, ev.reconciliation.tasks, ev.rate.task, ev.kafka.producer]
+    - profile: resilience
+      status: ENABLED
+      reason: 任务最大错误次数、动态退避与已完成来文恢复分支是源代码中的显式控制流。
+      evidenceRefs: [ev.payment-status.task, ev.payment-status.step, ev.reconciliation.finish-task, ev.journal.service]
+    - profile: deployment
+      status: UNKNOWN
+      reason: src 内只有应用配置，没有可证明环境拓扑、实例数、区域、网关或故障切换的部署描述符。
+      evidenceRefs: [ev.runtime.config]
+    - profile: configuration
+      status: ENABLED
+      reason: 功能开关和定时表达式改变费率变更及案件状态扫描行为。
+      evidenceRefs: [ev.config, ev.runtime.config, ev.rate.service]
+    - profile: human-workflow
+      status: ENABLED
+      reason: BehandleSak 与 GodkjenneVedtak 工作任务、角色候选人与双人审批规则构成人工工作流。
+      evidenceRefs: [ev.submit.service, ev.work-item.service, ev.approval.service]
+    - profile: data-governance
+      status: UNKNOWN
+      reason: src 使用人员标识和安全日志，但没有权威数据分类、处理目的、保留期限或地域政策。
+      evidenceRefs: [ev.security, ev.fagsak.entity]
+    - profile: observability
+      status: ENABLED
+      reason: 处理、费率变更和 Kafka 发布具有业务计数器，访问控制具有安全审计日志。
+      evidenceRefs: [ev.metrics, ev.rate.service, ev.kafka.producer, ev.security]
+    - profile: test-coverage
+      status: ENABLED
+      reason: src/test 中的单元与集成测试明确断言关键迁移、结果与失败判别。
+      evidenceRefs: [ev.pause.test, ev.decision.test, ev.journal.test, ev.reconciliation.test, ev.rate.test]
+    - profile: rules
+      status: ENABLED
+      reason: 持续支付判断、费率开放处理兼容性与决定基础完整性是可复用业务规则。
+      evidenceRefs: [ev.fagsak.service, ev.rate.service, ev.submit.service]
+    - profile: behavior-composition
+      status: NOT_APPLICABLE
+      reason: 当前可读模型展开具体状态链，没有发现由源码显式调用的可复用 BusinessBehavior 单元。
+      evidenceRefs: []
+    - profile: batch
+      status: ENABLED
+      reason: 一致性对账按 DataChunk 处理并以 erSendt 检查点聚合批次完成条件。
+      evidenceRefs: [ev.reconciliation.tasks, ev.reconciliation.finish-task, ev.reconciliation.test]
+    - profile: errors
+      status: ENABLED
+      reason: 功能错误、支付人工跟进、对账延迟和来文远端恢复具有可复用判别与边界映射。
+      evidenceRefs: [ev.error.mapping, ev.payment-status.step, ev.reconciliation.finish-task, ev.journal.service]
+    - profile: projections
+      status: ENABLED
+      reason: 扩展处理与案件搜索是由多个聚合组合的读取视图，而不是独立生命周期聚合。
+      evidenceRefs: [ev.http.entrypoints, ev.behandling.controller, ev.fagsak.service]
+    - profile: evolution
+      status: UNKNOWN
+      reason: 仅允许读取 src，缺少先前 DSL 修订、稳定 ID 迁移记录和模型评审历史。
+      evidenceRefs: []
+    - profile: quality
+      status: UNKNOWN
+      reason: src 内没有可验证的性能、可用性、合规或其他非功能目标及测量阈值。
+      evidenceRefs: []
+    - profile: custom-entrypoints
+      status: NOT_APPLICABLE
+      reason: 已识别入口均可用 HTTP、事件消费者、计划任务或持久任务处理器表达。
+      evidenceRefs: []
+
+  concerns:
+    - id: concern.aggregate-state-chains
+      category: aggregate-state-chains
+      status: REPRESENTED
+      summary: Fagsak、Behandling、暂停、双人控制、决定、来文关联、对账批次/数据块和费率运行的核心迁移均在目录与 12 条行为路径中显式排序。
+      evidenceRefs: [ev.fagsak.entity, ev.behandling.entity, ev.pause.entity, ev.approval.service, ev.batch.entity, ev.rate.entity]
+    - id: concern.cross-service-effects
+      category: cross-service-effects
+      status: REPRESENTED
+      summary: 工作任务、来文与经济系统调用记录了调用方、被调用方、顺序、相关标识、非原子残留状态和恢复分支。
+      evidenceRefs: [ev.work-item.service, ev.journal.service, ev.payment.service]
+    - id: concern.async-terminal-states
+      category: async-terminal-states
+      status: REPRESENTED
+      summary: ACCEPTED、成功、业务失败与部分失败明确区分排队、完成、延迟重试和人工跟进终态。
+      evidenceRefs: [ev.payment-status.step, ev.reconciliation.finish-task, ev.finish.step]
+    - id: concern.src-only-boundary
+      category: source-boundary
+      status: REPRESENTED
+      summary: 所有证据位置均在 src/ 下；外部实现只按当前客户端可观察状态建模。
+      evidenceRefs: [ev.application]
+    - id: concern.secondary-entrypoints
+      category: secondary-entrypoints
+      status: PARTIAL
+      summary: 索引覆盖核心变更入口和相关查询，但未逐项展开 src 中所有辅助管理、EØS、事件和低频任务入口。
+      evidenceRefs: [ev.http.entrypoints, ev.application]
+    - id: concern.secondary-domain-chains
+      category: secondary-domain-chains
+      status: PARTIAL
+      summary: 本次以案件、处理、决定执行、来文、对账和费率变更为核心；资格期间、EØS、出生事件、追偿等次级聚合未生成完整行为链。
+      evidenceRefs: [ev.behandling.step-controller, ev.http.entrypoints]
+    - id: concern.external-internals
+      category: cross-repository-evidence
+      status: UNKNOWN
+      summary: Oppgave、Journal archive 与 Oppdrag 的服务端事务、幂等存储和内部状态机不在允许的 src 范围内。
+      evidenceRefs: [ev.work-item.service, ev.journal.service, ev.payment.service]
+
+  unmodeledContent:
+    - id: gap.secondary-entrypoint-inventory
+      category: secondary-entrypoints
+      observedFact: src 中还存在未逐项录入的辅助控制器、事件入口、任务处理器和计划任务。
+      reason: 本次可读模型聚焦会改变核心聚合生命周期的主干入口；次级入口只在源码扫描层面确认。
+      impact: 生成文档不能作为整个服务每一个端点和任务类型的穷尽式接口清单。
+      recommendedAction: 下一轮按控制器、TaskStepBeskrivelse、Scheduled 和消费者注解生成完整操作目录，再筛选新增状态链。
+      priority: MEDIUM
+      evidenceRefs: [ev.http.entrypoints, ev.application]
+    - id: gap.secondary-domain-behaviors
+      category: secondary-domain-chains
+      observedFact: 资格期间、EØS 计算、出生事件、追偿和多种文档操作含有业务变更代码，但未在本次 12 条主链中逐项展开。
+      reason: 本次按核心案件生命周期、决定执行与三个独立批量/集成流程划定可读主模型。
+      impact: 针对这些次级域生成测试时，仍需回到 src 补提其聚合、迁移和失败结果。
+      recommendedAction: 按次级域分别增加聚合目录和行为文件，并复用当前证据与剖面 ID。
+      priority: HIGH
+      evidenceRefs: [ev.behandling.step-controller, ev.http.entrypoints]
+
+  unsupportedExpectedCapabilities: []
+
+  unresolvedQuestions:
+    - id: question.task-delivery-guarantee
+      question: processering 运行时在数据库提交、工作进程崩溃和重放时能否保证恰好一次效果？
+      affectedDecision: 是否可将任务投递策略从 AT_LEAST_ONCE 提升为 EXACTLY_ONCE_EFFECT，并补充通用去重策略。
+      evidenceNeeded: src 范围外的 processering 库实现或当前服务内等价的去重集成测试。
+    - id: question.personal-data-policy
+      question: 人员标识、来文与安全日志的分类、保留期限和允许目的是什么？
+      affectedDecision: 是否以及如何启用 data-governance 剖面。
+      evidenceNeeded: src 内权威政策、schema 注解或保留清理实现；当前均未发现。
+    - id: question.runtime-topology
+      question: 各环境的实例、区域、数据库、Kafka 与外部路由拓扑是什么？
+      affectedDecision: 是否以及如何启用 deployment 剖面与跨区故障语义。
+      evidenceNeeded: src 内部署描述符或运行时清单；当前仅有应用参数。

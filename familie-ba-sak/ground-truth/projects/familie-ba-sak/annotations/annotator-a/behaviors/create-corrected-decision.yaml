@@ -1,0 +1,65 @@
+---
+behavior:
+  id: gt.familie-ba-sak.create-corrected-decision
+  projectRef: familie-ba-sak
+  name: Create corrected decision information
+  goal: Persist a new active corrected-decision record and deactivate a prior active
+    version when present.
+  trigger:
+    operationRef: op.http.korrigert-vedtak-controller.opprett-korrigert-vedtak-pa-behandling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#opprettKorrigertVedtakPåBehandling
+  scenarios:
+  - id: first-corrected-decision
+    kind: MAIN
+    initialState:
+      KorrigertVedtak: NON_EXISTENT
+    steps:
+    - id: create-active-corrected-decision
+      kind: TRANSITION
+      aggregateRef: KorrigertVedtak
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+    finalState:
+      KorrigertVedtak: ACTIVE
+    outcome:
+      kind: SUCCESS
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+  - id: replace-corrected-decision
+    kind: ALTERNATIVE
+    initialState:
+      ExistingKorrigertVedtak: ACTIVE
+      NewKorrigertVedtak: NON_EXISTENT
+    steps:
+    - id: deactivate-existing-decision
+      kind: TRANSITION
+      aggregateRef: ExistingKorrigertVedtak
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+    - id: create-replacement-decision
+      kind: TRANSITION
+      aggregateRef: NewKorrigertVedtak
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+    finalState:
+      ExistingKorrigertVedtak: INACTIVE
+      NewKorrigertVedtak: ACTIVE
+    outcome:
+      kind: SUCCESS
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#opprettKorrigertVedtakPåBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+  review:
+    status: VERIFIED
+    annotationStatus: ANNOTATOR_A_VERIFIED
+    contaminationStatus: CLEAN
+

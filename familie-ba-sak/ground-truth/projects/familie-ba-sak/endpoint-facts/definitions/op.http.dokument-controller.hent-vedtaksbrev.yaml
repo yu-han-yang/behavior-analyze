@@ -1,0 +1,4881 @@
+dslVersion: 0.2.5
+kind: Endpoint
+id: op.http.dokument-controller.hent-vedtaksbrev
+method: GET
+routes:
+- /api/dokument/vedtaksbrev/{vedtakId}
+purpose: Return already stored decisionPDF; absence never triggers generation
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+  handler: DokumentController.hentVedtaksbrev
+  lines:
+    start: 64
+    end: 77
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: vedtakId
+  location: PATH
+  name: vedtakId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: vedtakId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+    handler: hentVedtaksbrev
+    lines:
+      start: 65
+      end: 79
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+      handler: hentVedtaksbrev
+      lines:
+        start: 65
+        end: 79
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+    handler: hentVedtaksbrev
+    lines:
+      start: 65
+      end: 79
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+    handler: hentVedtaksbrev
+    lines:
+      start: 65
+      end: 79
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Ressurs<ByteArray>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Return already stored decisionPDF; absence never triggers generation
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+    handler: hentVedtaksbrev
+    lines:
+      start: 65
+      end: 79
+- id: pdf
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: ByteArray
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: ActualPDFbytes responsepayload; no decision/treatmentIDreturned; encodedwire representation depends
+    externalwrapper/JSONruntime
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+    handler: hentVedtaksbrev
+    lines:
+      start: 65
+      end: 79
+flow:
+- id: pdfReadRequest
+  kind: ACTION
+  action: READ
+  target: 'Only this stored-decision-PDF GET invocation: caller name/log, VEILEDER, original decision, derived ACCESS,
+    fresh service role and saved bytes.'
+  with:
+    vedtakId:
+      ref: $endpoint.inputs.vedtakId
+  flow:
+  - id: entry
+    kind: ACTION
+    action: READ
+    target: Framework azuread/path binding plus actual registered role interceptor; only successful admission reaches
+      handler. No JWT implementation or default super true is invented.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+      handler: current stored-PDF GET caller
+      lines:
+        start: 64
+        end: 77
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: addInterceptors
+      lines:
+        start: 16
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: preHandle
+      lines:
+        start: 17
+        end: 31
+    - &storedPdf_flow_001
+      path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: preHandle
+      lines:
+        start: 17
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: interceptor registration/exclusions
+      lines:
+        start: 16
+        end: 24
+    details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+      UNKNOWN
+    flow:
+    - id: entryRoleContext
+      kind: ACTION
+      action: READ
+      target: Source internal highest membership used by global hentRolletilgangFraSikkerhetscontext before its
+        nonnull VEILEDER normalization; SYSTEM shortcut preserved.
+      with:
+        rolleConfig:
+          transform: InjectedRolleConfig
+          args: []
+          evidence:
+          - &storedPdf_flow_002
+            path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: name/principal acquisition and role helpers
+            lines:
+              start: 25
+              end: 92
+        minimum:
+          literal: VEILEDER
+      evidence:
+      - &storedPdf_flow_008
+        path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: registered helper highest membership and minimum return
+        lines:
+          start: 48
+          end: 69
+      - *storedPdf_flow_001
+      result:
+        role:
+          type: BehandlerRolle
+          nullable: false
+          normalFrom: $steps.entryRoleSelected.result.value
+      flow:
+      - id: entryRolePrincipalAcquire
+        kind: ACTION
+        action: READ
+        target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+          fallback.
+        with: {}
+        evidence:
+        - *storedPdf_flow_002
+        result:
+          context:
+            type: TokenValidationContext?
+            nullable: true
+            normalFrom: actual acquired context
+            caughtFrom:
+              literal: null
+          acquired:
+            type: Boolean
+            nullable: false
+            normalFrom:
+              literal: true
+            caughtFrom:
+              literal: false
+        onFailure:
+        - when:
+            predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+              selects fallback
+            args: []
+            evidence:
+            - *storedPdf_flow_002
+          handling: SOURCE_CATCH
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: runCatching.fold fallback
+            lines:
+              start: 25
+              end: 30
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: entryRolePrincipalAcquire
+              exception: Actual boundary Throwable
+              reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+                fallback
+              propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+                not emit at a parent wrapper.
+              evidence:
+              - *storedPdf_flow_002
+            failureCollections: &storedPdf_flow_006
+            - ref: $steps.pdfReadRequest.result.requestFailures
+            effectDisposition: &storedPdf_flow_007
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentAuditInvocation
+                iterations:
+                - loopId: documentauditPeople
+                  index:
+                    ref: $quantifiers.q0
+              sourceStep: documentaudit
+              state: NOT_EXECUTED
+              when:
+                predicate: Actual producing documentaudit was not reached or source branch unselected for this current
+                  invocation/started iteration; unstarted loop items produce no instance.
+                args: []
+                evidence: &storedPdf_flow_003
+                - &storedPdf_flow_055
+                  path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+                  handler: log and source context/calculation guards
+                  lines:
+                    start: 33
+                    end: 75
+                - &storedPdf_flow_034
+                  path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                  handler: treatment access callback
+                  lines:
+                    start: 64
+                    end: 87
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_003
+              quantification:
+                forEach:
+                - variable: q0
+                  loopId: documentauditPeople
+                  domain: REACHED_ITERATIONS
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentAuditInvocation
+                iterations:
+                - loopId: documentauditPeople
+                  index:
+                    ref: $quantifiers.q0
+              sourceStep: documentaudit
+              state: UNKNOWN
+              when:
+                predicate: Actual documentaudit operation entered, but request emission/response, audit sink or
+                  volatile put result not confirmed. Do not infer network counts, durable logging/cache state or
+                  commit.
+                args: []
+                evidence: *storedPdf_flow_003
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_003
+              quantification:
+                forEach:
+                - variable: q0
+                  loopId: documentauditPeople
+                  domain: REACHED_ITERATIONS
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentAuditInvocation
+                iterations:
+                - loopId: documentauditPeople
+                  index:
+                    ref: $quantifiers.q0
+              sourceStep: documentaudit
+              state: RETAINED
+              when:
+                predicate: 'Actual documentaudit observation confirmed: HTTP response observed (normal/error), or
+                  actual audit sink/Cache.put returned. Preserve across later audit/put/access/PDF failures; this
+                  is not durable audit/cache proof.'
+                args: []
+                evidence: *storedPdf_flow_003
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_003
+              quantification:
+                forEach:
+                - variable: q0
+                  loopId: documentauditPeople
+                  domain: REACHED_ITERATIONS
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentaccessRemote_documentaccessRequest
+                iterations: []
+              sourceStep: documentaccessRemote
+              state: NOT_EXECUTED
+              when:
+                predicate: Actual producing documentaccessRemote was not reached or source branch unselected for
+                  this current invocation/started iteration; unstarted loop items produce no instance.
+                args: []
+                evidence: &storedPdf_flow_004
+                - &storedPdf_flow_064
+                  path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollClient.kt
+                  handler: sjekkTilgangTilPersoner
+                  lines:
+                    start: 24
+                    end: 41
+                - &storedPdf_flow_065
+                  path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                  handler: kallEksternTjeneste/handleException
+                  lines:
+                    start: 11
+                    end: 31
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_004
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentaccessRemote_documentaccessRequest
+                iterations: []
+              sourceStep: documentaccessRemote
+              state: UNKNOWN
+              when:
+                predicate: Actual documentaccessRemote operation entered, but request emission/response, audit sink
+                  or volatile put result not confirmed. Do not infer network counts, durable logging/cache state
+                  or commit.
+                args: []
+                evidence: *storedPdf_flow_004
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_004
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentaccessRemote_documentaccessRequest
+                iterations: []
+              sourceStep: documentaccessRemote
+              state: RETAINED
+              when:
+                predicate: 'Actual documentaccessRemote observation confirmed: HTTP response observed (normal/error),
+                  or actual audit sink/Cache.put returned. Preserve across later audit/put/access/PDF failures;
+                  this is not durable audit/cache proof.'
+                args: []
+                evidence: *storedPdf_flow_004
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_004
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentPersonCachePutInvocation
+                iterations:
+                - loopId: documentpersonCachePuts
+                  index:
+                    ref: $quantifiers.q0
+              sourceStep: documentpersonCachePut
+              state: NOT_EXECUTED
+              when:
+                predicate: Actual producing documentpersonCachePut was not reached or source branch unselected for
+                  this current invocation/started iteration; unstarted loop items produce no instance.
+                args: []
+                evidence: &storedPdf_flow_005
+                - &storedPdf_flow_056
+                  path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+                  handler: hentCacheForSaksbehandler
+                  lines:
+                    start: 77
+                    end: 96
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_005
+              quantification:
+                forEach:
+                - variable: q0
+                  loopId: documentpersonCachePuts
+                  domain: REACHED_ITERATIONS
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentPersonCachePutInvocation
+                iterations:
+                - loopId: documentpersonCachePuts
+                  index:
+                    ref: $quantifiers.q0
+              sourceStep: documentpersonCachePut
+              state: UNKNOWN
+              when:
+                predicate: Actual documentpersonCachePut operation entered, but request emission/response, audit
+                  sink or volatile put result not confirmed. Do not infer network counts, durable logging/cache
+                  state or commit.
+                args: []
+                evidence: *storedPdf_flow_005
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_005
+              quantification:
+                forEach:
+                - variable: q0
+                  loopId: documentpersonCachePuts
+                  domain: REACHED_ITERATIONS
+            - effectRef:
+                definitionRef: op.http.dokument-controller.hent-vedtaksbrev
+                effectId: documentPersonCachePutInvocation
+                iterations:
+                - loopId: documentpersonCachePuts
+                  index:
+                    ref: $quantifiers.q0
+              sourceStep: documentpersonCachePut
+              state: RETAINED
+              when:
+                predicate: 'Actual documentpersonCachePut observation confirmed: HTTP response observed (normal/error),
+                  or actual audit sink/Cache.put returned. Preserve across later audit/put/access/PDF failures;
+                  this is not durable audit/cache proof.'
+                args: []
+                evidence: *storedPdf_flow_005
+              reason: Current-owner conditional source prefix; no generation, write rollback, transport count, DB
+                commit or delivery inferred.
+              evidence: *storedPdf_flow_005
+              quantification:
+                forEach:
+                - variable: q0
+                  loopId: documentpersonCachePuts
+                  domain: REACHED_ITERATIONS
+          control:
+            kind: NEXT
+      - id: entryRolePrincipalValue
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.entryRolePrincipalAcquire.result.acquired
+          - literal: true
+        then:
+        - id: entryRolePrincipalClaims
+          kind: ACTION
+          action: READ
+          target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL. This
+            is outside the acquisition catch.
+          with:
+            context:
+              ref: $steps.entryRolePrincipalAcquire.result.context
+          evidence:
+          - *storedPdf_flow_002
+          result:
+            value:
+              type: String
+              nullable: false
+          onFailure:
+          - when:
+              predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                for this failure
+              args: []
+              evidence:
+              - *storedPdf_flow_002
+            handling: PROPAGATE
+            handlerEvidence:
+            - *storedPdf_flow_002
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: entryRolePrincipalClaims
+                exception: Actual boundary Throwable
+                reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                  for this failure
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence:
+                - *storedPdf_flow_002
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+        else:
+        - id: entryRolePrincipalFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Use actual source fallback after failed context acquisition
+          with: {}
+          evidence:
+          - *storedPdf_flow_002
+          result:
+            value:
+              type: String
+              nullable: false
+              value:
+                literal: VL
+        evidence:
+        - *storedPdf_flow_002
+        result:
+          value:
+            type: String
+            nullable: false
+            then:
+              ref: $steps.entryRolePrincipalClaims.result.value
+            else:
+              ref: $steps.entryRolePrincipalFallback.result.value
+      - id: entryRoleSelected
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.entryRolePrincipalValue.result.value
+          - literal: VL
+        then:
+        - id: entryRoleSystem
+          kind: ACTION
+          action: COMPUTE
+          target: Source SYSTEM shortcut skips groups
+          with: {}
+          evidence:
+          - *storedPdf_flow_002
+          result:
+            value:
+              type: BehandlerRolle
+              nullable: false
+              value:
+                literal: SYSTEM
+        else:
+        - id: entryRoleGroupsAcquire
+          kind: ACTION
+          action: READ
+          target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+            fallback.
+          with: {}
+          evidence:
+          - *storedPdf_flow_002
+          result:
+            context:
+              type: TokenValidationContext?
+              nullable: true
+              normalFrom: actual acquired context
+              caughtFrom:
+                literal: null
+            acquired:
+              type: Boolean
+              nullable: false
+              normalFrom:
+                literal: true
+              caughtFrom:
+                literal: false
+          onFailure:
+          - when:
+              predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                selects fallback
+              args: []
+              evidence:
+              - *storedPdf_flow_002
+            handling: SOURCE_CATCH
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: runCatching.fold fallback
+              lines:
+                start: 81
+                end: 91
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: entryRoleGroupsAcquire
+                exception: Actual boundary Throwable
+                reason: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                  selects fallback
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence:
+                - *storedPdf_flow_002
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: NEXT
+        - id: entryRoleGroupsValue
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.entryRoleGroupsAcquire.result.acquired
+            - literal: true
+          then:
+          - id: entryRoleGroupsClaims
+            kind: ACTION
+            action: READ
+            target: Read azuread groups and perform source List<String>? cast, else emptyList; this fold success
+              calculation is outside the protected acquisition.
+            with:
+              context:
+                ref: $steps.entryRoleGroupsAcquire.result.context
+            evidence:
+            - *storedPdf_flow_002
+            result:
+              value:
+                type: List<String>
+                nullable: false
+            onFailure:
+            - when:
+                predicate: Actual external claim API/conversion failure or source List cast failure in fold onSuccess;
+                  no acquisition fallback for this failure
+                args: []
+                evidence:
+                - *storedPdf_flow_002
+              handling: PROPAGATE
+              handlerEvidence:
+              - *storedPdf_flow_002
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: entryRoleGroupsClaims
+                  exception: Actual boundary Throwable
+                  reason: Actual external claim API/conversion failure or source List cast failure in fold onSuccess;
+                    no acquisition fallback for this failure
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence:
+                  - *storedPdf_flow_002
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+          else:
+          - id: entryRoleGroupsFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Use actual source fallback after failed context acquisition
+            with: {}
+            evidence:
+            - *storedPdf_flow_002
+            result:
+              value:
+                type: List<String>
+                nullable: false
+                value:
+                  literal: []
+          evidence:
+          - *storedPdf_flow_002
+          result:
+            value:
+              type: List<String>
+              nullable: false
+              then:
+                ref: $steps.entryRoleGroupsClaims.result.value
+              else:
+                ref: $steps.entryRoleGroupsFallback.result.value
+        - id: entryRoleSelectedFromGroups
+          kind: ACTION
+          action: COMPUTE
+          target: Ordered first match BESLUTTER -> SAKSBEHANDLER -> VEILEDER -> UKJENT using injected RolleConfig;
+            source method returns highest actual role.
+          with:
+            groups:
+              ref: $steps.entryRoleGroupsValue.result.value
+            rolleConfig:
+              transform: InjectedRolleConfig
+              args: []
+              evidence:
+              - *storedPdf_flow_002
+          evidence:
+          - *storedPdf_flow_002
+          result:
+            value:
+              type: BehandlerRolle
+              nullable: false
+        evidence:
+        - *storedPdf_flow_002
+        result:
+          value:
+            type: BehandlerRolle
+            nullable: false
+            then:
+              ref: $steps.entryRoleSystem.result.value
+            else:
+              ref: $steps.entryRoleSelectedFromGroups.result.value
+    - id: entryGlobalRole
+      kind: DECISION
+      condition:
+        predicate: Source highest level is below nonnull minimum VEILEDER; otherwise actual helper returns VEILEDER
+          (or SYSTEM shortcut)
+        args:
+        - ref: $steps.entryRoleContext.result.role
+        - literal: VEILEDER
+        evidence:
+        - *storedPdf_flow_008
+        - *storedPdf_flow_001
+      then:
+      - id: entryLogAccessDeniedPrincipalAcquire
+        kind: ACTION
+        action: READ
+        target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+          fallback.
+        with: {}
+        evidence:
+        - &storedPdf_flow_009
+          path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: name/principal acquisition and role helpers
+          lines:
+            start: 25
+            end: 92
+        result:
+          context:
+            type: TokenValidationContext?
+            nullable: true
+            normalFrom: actual acquired context
+            caughtFrom:
+              literal: null
+          acquired:
+            type: Boolean
+            nullable: false
+            normalFrom:
+              literal: true
+            caughtFrom:
+              literal: false
+        onFailure:
+        - when:
+            predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+              selects fallback
+            args: []
+            evidence:
+            - *storedPdf_flow_009
+          handling: SOURCE_CATCH
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: runCatching.fold fallback
+            lines:
+              start: 25
+              end: 30
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: entryLogAccessDeniedPrincipalAcquire
+              exception: Actual boundary Throwable
+              reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+                fallback
+              propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+                not emit at a parent wrapper.
+              evidence:
+              - *storedPdf_flow_009
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: NEXT
+      - id: entryLogAccessDeniedPrincipalValue
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.entryLogAccessDeniedPrincipalAcquire.result.acquired
+          - literal: true
+        then:
+        - id: entryLogAccessDeniedPrincipalClaims
+          kind: ACTION
+          action: READ
+          target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL. This
+            is outside the acquisition catch.
+          with:
+            context:
+              ref: $steps.entryLogAccessDeniedPrincipalAcquire.result.context
+          evidence:
+          - &storedPdf_flow_010
+            path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: name/principal acquisition and role helpers
+            lines:
+              start: 25
+              end: 92
+          result:
+            value:
+              type: String
+              nullable: false
+          onFailure:
+          - when:
+              predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                for this failure
+              args: []
+              evidence:
+              - *storedPdf_flow_010
+            handling: PROPAGATE
+            handlerEvidence:
+            - *storedPdf_flow_010
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: entryLogAccessDeniedPrincipalClaims
+                exception: Actual boundary Throwable
+                reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                  for this failure
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence:
+                - *storedPdf_flow_010
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+        else:
+        - id: entryLogAccessDeniedPrincipalFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Use actual source fallback after failed context acquisition
+          with: {}
+          evidence:
+          - *storedPdf_flow_010
+          result:
+            value:
+              type: String
+              nullable: false
+              value:
+                literal: VL
+        evidence:
+        - *storedPdf_flow_010
+        result:
+          value:
+            type: String
+            nullable: false
+            then:
+              ref: $steps.entryLogAccessDeniedPrincipalClaims.result.value
+            else:
+              ref: $steps.entryLogAccessDeniedPrincipalFallback.result.value
+      - id: entryDeniedInfo
+        kind: ACTION
+        action: COMPUTE
+        target: Actual denied-role info after fresh principal parameter calculation; no default logging fault.
+        with:
+          principal:
+            ref: $steps.entryLogAccessDeniedPrincipalValue.result.value
+        evidence:
+        - *storedPdf_flow_001
+      - id: entrySend403
+        kind: ACTION
+        action: SYNC_CALL
+        target: Actual response.sendError(403) before interceptor false/root exit
+        with:
+          response:
+            transform: CurrentServletResponse
+            args: []
+            evidence:
+            - *storedPdf_flow_001
+          status:
+            literal: 403
+          message:
+            literal: Bruker har ikke tilgang
+        evidence:
+        - *storedPdf_flow_001
+        onFailure:
+        - when:
+            predicate: Actual response.sendError failure at this source call
+            args: []
+            evidence:
+            - *storedPdf_flow_001
+          handling: PROPAGATE
+          handlerEvidence:
+          - *storedPdf_flow_001
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Denied global role, HTTP sendError completion unobserved
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: entrySend403
+              exception: Actual servlet sendError boundary failure
+              reason: Actual sendError fails before interceptor can return false
+              propagation: Preserve this original source boundary occurrence
+              evidence:
+              - *storedPdf_flow_001
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: PROPAGATE_FAILURE
+      - id: entryGlobalDenied
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: UNKNOWN
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Actual interceptor sendError then false; handler/caller-name/stored-PDF service not entered
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        evidence:
+        - *storedPdf_flow_001
+      else:
+      - id: entrySuper
+        kind: ACTION
+        action: SYNC_CALL
+        target: Actual HandlerInterceptor.super.preHandle after admitted role; exact dependency Boolean behavior
+          is unpinned, not assumed true.
+        with:
+          request:
+            transform: CurrentServletRequest
+            args: []
+            evidence:
+            - *storedPdf_flow_001
+          response:
+            transform: CurrentServletResponse
+            args: []
+            evidence:
+            - *storedPdf_flow_001
+          handler:
+            transform: MappedHandlerForThisOperation
+            args: []
+            evidence:
+            - *storedPdf_flow_001
+        result:
+          allowed:
+            type: Boolean
+            nullable: false
+        evidence:
+        - *storedPdf_flow_001
+        onFailure:
+        - when:
+            predicate: Actual super.preHandle call boundary failure; not an invented getter/logger fault
+            args: []
+            evidence:
+            - &storedPdf_flow_011
+              path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+              handler: preHandle
+              lines:
+                start: 17
+                end: 25
+          handling: PROPAGATE
+          handlerEvidence:
+          - *storedPdf_flow_011
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Actual super.preHandle call fails after role admission; handler was not entered
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: entrySuper
+              exception: Actual super.preHandle boundary Throwable
+              reason: Actual source super.preHandle invocation fails before handler admission
+              propagation: Preserve this original source boundary occurrence
+              evidence:
+              - *storedPdf_flow_011
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: PROPAGATE_FAILURE
+      - id: entrySuperRejected
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.entrySuper.result.allowed
+          - literal: false
+        then:
+        - id: entryNoHandler
+          kind: END
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: NOT_EVALUATED
+              code: null
+              meaning: Actual super.preHandle false prevents handler; exact response is not inferred
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          evidence:
+          - *storedPdf_flow_001
+        else: []
+        evidence:
+        - *storedPdf_flow_001
+      evidence:
+      - *storedPdf_flow_001
+  - id: callerNameAcquire
+    kind: ACTION
+    action: READ
+    target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source fallback.
+    with: {}
+    evidence: &storedPdf_flow_013
+    - &storedPdf_flow_012
+      path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+      handler: name/principal acquisition and role helpers
+      lines:
+        start: 25
+        end: 92
+    result:
+      context:
+        type: TokenValidationContext?
+        nullable: true
+        normalFrom: actual acquired context
+        caughtFrom:
+          literal: null
+      acquired:
+        type: Boolean
+        nullable: false
+        normalFrom:
+          literal: true
+        caughtFrom:
+          literal: false
+    onFailure:
+    - when:
+        predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+          fallback
+        args: []
+        evidence:
+        - *storedPdf_flow_012
+      handling: SOURCE_CATCH
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: runCatching.fold fallback
+        lines:
+          start: 41
+          end: 46
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+            actual source occurrences once and retain earlier reached audit/cache/access observations.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: callerNameAcquire
+          exception: Actual boundary Throwable
+          reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+            fallback
+          propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do not
+            emit at a parent wrapper.
+          evidence: *storedPdf_flow_013
+        failureCollections: *storedPdf_flow_006
+        effectDisposition: *storedPdf_flow_007
+      control:
+        kind: NEXT
+  - id: callerNameValue
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.callerNameAcquire.result.acquired
+      - literal: true
+    then:
+    - id: callerNameClaims
+      kind: ACTION
+      action: READ
+      target: Read azuread claim name with optional string conversion; absent claim uses literal System. This is
+        outside the acquisition catch.
+      with:
+        context:
+          ref: $steps.callerNameAcquire.result.context
+      evidence: &storedPdf_flow_014
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: String
+          nullable: false
+      onFailure:
+      - when:
+          predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+            this failure
+          args: []
+          evidence:
+          - *storedPdf_flow_012
+        handling: PROPAGATE
+        handlerEvidence: *storedPdf_flow_014
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+              actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: callerNameClaims
+            exception: Actual boundary Throwable
+            reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+              this failure
+            propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+              not emit at a parent wrapper.
+            evidence: *storedPdf_flow_014
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: PROPAGATE_FAILURE
+    else:
+    - id: callerNameFallback
+      kind: ACTION
+      action: COMPUTE
+      target: Use actual source fallback after failed context acquisition
+      with: {}
+      evidence:
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: String
+          nullable: false
+          value:
+            literal: System
+    evidence:
+    - *storedPdf_flow_012
+    result:
+      value:
+        type: String
+        nullable: false
+        then:
+          ref: $steps.callerNameClaims.result.value
+        else:
+          ref: $steps.callerNameFallback.result.value
+  - id: callerInfo
+    kind: ACTION
+    action: COMPUTE
+    target: Actual caller logger.info after fresh principal-name argument evaluation, before operation role. Text
+      omitted; no default independent logging fault slot.
+    with:
+      name:
+        ref: $steps.callerNameValue.result.value
+    evidence: &storedPdf_flow_081
+    - &storedPdf_flow_019
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+      handler: current stored-PDF GET caller
+      lines:
+        start: 64
+        end: 77
+  - id: roleContext
+    kind: ACTION
+    action: READ
+    target: Actual highest-role source helper with fresh principal/group reads and explicit role binding.
+    with:
+      rolleConfig:
+        transform: InjectedRolleConfig
+        args: []
+        evidence:
+        - *storedPdf_flow_012
+      minimum:
+        literal: VEILEDER
+      handling:
+        literal: hente vedtaksbrev
+    evidence:
+    - *storedPdf_flow_012
+    result:
+      role:
+        type: BehandlerRolle
+        nullable: false
+        normalFrom: $steps.roleSelected.result.value
+    flow:
+    - id: rolePrincipalAcquire
+      kind: ACTION
+      action: READ
+      target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+        fallback.
+      with: {}
+      evidence: &storedPdf_flow_015
+      - *storedPdf_flow_012
+      result:
+        context:
+          type: TokenValidationContext?
+          nullable: true
+          normalFrom: actual acquired context
+          caughtFrom:
+            literal: null
+        acquired:
+          type: Boolean
+          nullable: false
+          normalFrom:
+            literal: true
+          caughtFrom:
+            literal: false
+      onFailure:
+      - when:
+          predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+            fallback
+          args: []
+          evidence:
+          - *storedPdf_flow_012
+        handling: SOURCE_CATCH
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: runCatching.fold fallback
+          lines:
+            start: 25
+            end: 30
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+              actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: rolePrincipalAcquire
+            exception: Actual boundary Throwable
+            reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+              fallback
+            propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+              not emit at a parent wrapper.
+            evidence: *storedPdf_flow_015
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: NEXT
+    - id: rolePrincipalValue
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.rolePrincipalAcquire.result.acquired
+        - literal: true
+      then:
+      - id: rolePrincipalClaims
+        kind: ACTION
+        action: READ
+        target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL. This
+          is outside the acquisition catch.
+        with:
+          context:
+            ref: $steps.rolePrincipalAcquire.result.context
+        evidence: &storedPdf_flow_016
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: String
+            nullable: false
+        onFailure:
+        - when:
+            predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+              this failure
+            args: []
+            evidence:
+            - *storedPdf_flow_012
+          handling: PROPAGATE
+          handlerEvidence: *storedPdf_flow_016
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: rolePrincipalClaims
+              exception: Actual boundary Throwable
+              reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+                this failure
+              propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+                not emit at a parent wrapper.
+              evidence: *storedPdf_flow_016
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: PROPAGATE_FAILURE
+      else:
+      - id: rolePrincipalFallback
+        kind: ACTION
+        action: COMPUTE
+        target: Use actual source fallback after failed context acquisition
+        with: {}
+        evidence:
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: String
+            nullable: false
+            value:
+              literal: VL
+      evidence:
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: String
+          nullable: false
+          then:
+            ref: $steps.rolePrincipalClaims.result.value
+          else:
+            ref: $steps.rolePrincipalFallback.result.value
+    - id: roleSelected
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.rolePrincipalValue.result.value
+        - literal: VL
+      then:
+      - id: roleSystem
+        kind: ACTION
+        action: COMPUTE
+        target: Source SYSTEM shortcut skips groups
+        with: {}
+        evidence:
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: BehandlerRolle
+            nullable: false
+            value:
+              literal: SYSTEM
+      else:
+      - id: roleGroupsAcquire
+        kind: ACTION
+        action: READ
+        target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+          fallback.
+        with: {}
+        evidence: &storedPdf_flow_017
+        - *storedPdf_flow_012
+        result:
+          context:
+            type: TokenValidationContext?
+            nullable: true
+            normalFrom: actual acquired context
+            caughtFrom:
+              literal: null
+          acquired:
+            type: Boolean
+            nullable: false
+            normalFrom:
+              literal: true
+            caughtFrom:
+              literal: false
+        onFailure:
+        - when:
+            predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+              selects fallback
+            args: []
+            evidence:
+            - *storedPdf_flow_012
+          handling: SOURCE_CATCH
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: runCatching.fold fallback
+            lines:
+              start: 81
+              end: 91
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: roleGroupsAcquire
+              exception: Actual boundary Throwable
+              reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+                fallback
+              propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+                not emit at a parent wrapper.
+              evidence: *storedPdf_flow_017
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: NEXT
+      - id: roleGroupsValue
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.roleGroupsAcquire.result.acquired
+          - literal: true
+        then:
+        - id: roleGroupsClaims
+          kind: ACTION
+          action: READ
+          target: Read azuread groups and perform source List<String>? cast, else emptyList; this fold success calculation
+            is outside the protected acquisition.
+          with:
+            context:
+              ref: $steps.roleGroupsAcquire.result.context
+          evidence: &storedPdf_flow_018
+          - *storedPdf_flow_012
+          result:
+            value:
+              type: List<String>
+              nullable: false
+          onFailure:
+          - when:
+              predicate: Actual external claim API/conversion failure or source List cast failure in fold onSuccess;
+                no acquisition fallback for this failure
+              args: []
+              evidence:
+              - *storedPdf_flow_012
+            handling: PROPAGATE
+            handlerEvidence: *storedPdf_flow_018
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: roleGroupsClaims
+                exception: Actual boundary Throwable
+                reason: Actual external claim API/conversion failure or source List cast failure in fold onSuccess;
+                  no acquisition fallback for this failure
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence: *storedPdf_flow_018
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+        else:
+        - id: roleGroupsFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Use actual source fallback after failed context acquisition
+          with: {}
+          evidence:
+          - *storedPdf_flow_012
+          result:
+            value:
+              type: List<String>
+              nullable: false
+              value:
+                literal: []
+        evidence:
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: List<String>
+            nullable: false
+            then:
+              ref: $steps.roleGroupsClaims.result.value
+            else:
+              ref: $steps.roleGroupsFallback.result.value
+      - id: roleSelectedFromGroups
+        kind: ACTION
+        action: COMPUTE
+        target: Ordered first match BESLUTTER -> SAKSBEHANDLER -> VEILEDER -> UKJENT using injected RolleConfig;
+          source method returns highest actual role.
+        with:
+          groups:
+            ref: $steps.roleGroupsValue.result.value
+          rolleConfig:
+            transform: InjectedRolleConfig
+            args: []
+            evidence:
+            - *storedPdf_flow_012
+        evidence:
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: BehandlerRolle
+            nullable: false
+      evidence:
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: BehandlerRolle
+          nullable: false
+          then:
+            ref: $steps.roleSystem.result.value
+          else:
+            ref: $steps.roleSelectedFromGroups.result.value
+  - id: roleDenied
+    kind: DECISION
+    condition:
+      predicate: Source minimum VEILEDER level is greater than actual highest role level; current operation check
+        precedes decision load/access.
+      args:
+      - ref: $steps.roleContext.result.role
+      - literal: VEILEDER
+      evidence:
+      - *storedPdf_flow_019
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: operation role guard
+        lines:
+          start: 33
+          end: 43
+    then:
+    - id: roleDeniedNameAcquire
+      kind: ACTION
+      action: READ
+      target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+        fallback.
+      with: {}
+      evidence: &storedPdf_flow_020
+      - *storedPdf_flow_012
+      result:
+        context:
+          type: TokenValidationContext?
+          nullable: true
+          normalFrom: actual acquired context
+          caughtFrom:
+            literal: null
+        acquired:
+          type: Boolean
+          nullable: false
+          normalFrom:
+            literal: true
+          caughtFrom:
+            literal: false
+      onFailure:
+      - when:
+          predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+            fallback
+          args: []
+          evidence:
+          - *storedPdf_flow_012
+        handling: SOURCE_CATCH
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: runCatching.fold fallback
+          lines:
+            start: 41
+            end: 46
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+              actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: roleDeniedNameAcquire
+            exception: Actual boundary Throwable
+            reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+              fallback
+            propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+              not emit at a parent wrapper.
+            evidence: *storedPdf_flow_020
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: NEXT
+    - id: roleDeniedNameValue
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.roleDeniedNameAcquire.result.acquired
+        - literal: true
+      then:
+      - id: roleDeniedNameClaims
+        kind: ACTION
+        action: READ
+        target: Read azuread claim name with optional string conversion; absent claim uses literal System. This
+          is outside the acquisition catch.
+        with:
+          context:
+            ref: $steps.roleDeniedNameAcquire.result.context
+        evidence: &storedPdf_flow_021
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: String
+            nullable: false
+        onFailure:
+        - when:
+            predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+              this failure
+            args: []
+            evidence:
+            - *storedPdf_flow_012
+          handling: PROPAGATE
+          handlerEvidence: *storedPdf_flow_021
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: roleDeniedNameClaims
+              exception: Actual boundary Throwable
+              reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+                this failure
+              propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+                not emit at a parent wrapper.
+              evidence: *storedPdf_flow_021
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: PROPAGATE_FAILURE
+      else:
+      - id: roleDeniedNameFallback
+        kind: ACTION
+        action: COMPUTE
+        target: Use actual source fallback after failed context acquisition
+        with: {}
+        evidence:
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: String
+            nullable: false
+            value:
+              literal: System
+      evidence:
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: String
+          nullable: false
+          then:
+            ref: $steps.roleDeniedNameClaims.result.value
+          else:
+            ref: $steps.roleDeniedNameFallback.result.value
+    - id: roleFailure
+      kind: END
+      raise:
+        type: RolleTilgangskontrollFeil
+        evidence: &storedPdf_flow_022
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: verifiserHarTilgangTilHandling
+          lines:
+            start: 33
+            end: 41
+      evidence: *storedPdf_flow_022
+      result:
+        http:
+          status: 403
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Actual role denial before original-path decision lookup and treatment access.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          step: roleFailure
+          exception: RolleTilgangskontrollFeil
+          reason: Actual role check rejects generation after failure-message principal-name evaluation
+          propagation: Actual explicit source throw/error; preserve occurrence at all callers
+          evidence: *storedPdf_flow_022
+        failureCollections: *storedPdf_flow_006
+        effectDisposition: *storedPdf_flow_007
+        raise:
+          exception: RolleTilgangskontrollFeil
+          evidence: *storedPdf_flow_022
+      adviceMapping:
+        status: 403
+        scope: Actual RolleTilgangskontrollFeil through matching normal role advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+          handler: explicit role403 mapping
+          lines:
+            start: 34
+            end: 44
+    else: []
+    evidence:
+    - &storedPdf_flow_031
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+      handler: current stored-PDF GET caller
+      lines:
+        start: 64
+        end: 77
+  - id: storedDecision
+    kind: ACTION
+    action: READ
+    target: VedtakService.hent(vedtakId) ->VedtakRepository.getById; dependencylazy/notfound timing UNKNOWN
+    with:
+      vedtakId:
+        ref: $endpoint.inputs.vedtakId
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt
+      handler: current stored-PDF GET caller
+      lines:
+        start: 64
+        end: 77
+    result:
+      decision:
+        type: Vedtak
+        nullable: false
+        normalFrom: Actual VedtakService.hent -> VedtakRepository.getById normal return; proxy materialization timing
+          unpinned.
+    onFailure:
+    - when:
+        predicate: Actual original-vedtakId getById invocation fails; exact provider/not-found/proxy timing and
+          subtype remain bounded.
+        args: []
+        evidence: &storedPdf_flow_023
+        - *storedPdf_flow_019
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakService.kt
+          handler: getById actual decision argument
+          lines:
+            start: 16
+            end: 18
+      handling: PROPAGATE
+      handlerEvidence: *storedPdf_flow_023
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current stored-PDF invocation actual source prefix; no stored-PDF read/PDF-client/save branch.
+            Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: UNKNOWN
+          step: storedDecision
+          reason: Actual original-vedtakId getById invocation fails; exact provider/not-found/proxy timing and subtype
+            remain bounded.
+          exception: Actual source boundary Throwable
+          propagation: Same source occurrence through client wrapping/capture/propagation; no parent re-emission.
+          evidence: *storedPdf_flow_023
+        failureCollections: *storedPdf_flow_006
+        effectDisposition: *storedPdf_flow_007
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: accessTreatmentId
+    kind: ACTION
+    action: READ
+    target: Evaluate actual vedtak.behandling.id access argument BEFORE entering access helper, including SYSTEM
+      shortcut. This is not the path vedtakId. No ordinary getter fault assumed; any actual deferred provider initialization
+      is a bounded dependency invocation.
+    with:
+      vedtak:
+        ref: $steps.storedDecision.result.decision
+    result:
+      value:
+        type: Long
+        nullable: false
+        semantics: Actual loaded decision treatment identity, not numeric substitution from path.
+    evidence:
+    - *storedPdf_flow_019
+    - &storedPdf_flow_024
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/Vedtak.kt
+      handler: decision treatment association and stored PDF
+      lines:
+        start: 27
+        end: 35
+    onFailure:
+    - when:
+        predicate: Actual provider/proxy initialization is triggered at this required association access and fails;
+          only that real runtime boundary, not a default plain field/getter failure.
+        args: []
+        evidence: &storedPdf_flow_025
+        - *storedPdf_flow_019
+        - *storedPdf_flow_024
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakService.kt
+          handler: provider getById boundary
+          lines:
+            start: 16
+            end: 18
+      handling: PROPAGATE
+      handlerEvidence: *storedPdf_flow_025
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current stored-PDF invocation actual source prefix; no stored-PDF read/PDF-client/save branch.
+            Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: UNKNOWN
+          step: accessTreatmentId
+          reason: Actual provider/proxy initialization is triggered at this required association access and fails;
+            only that real runtime boundary, not a default plain field/getter failure.
+          exception: Actual source boundary Throwable
+          propagation: Same source occurrence through client wrapping/capture/propagation; no parent re-emission.
+          evidence: *storedPdf_flow_025
+        failureCollections: *storedPdf_flow_006
+        effectDisposition: *storedPdf_flow_007
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: accessSystemAcquire
+    kind: ACTION
+    action: READ
+    target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source fallback.
+    with: {}
+    evidence: &storedPdf_flow_026
+    - *storedPdf_flow_012
+    result:
+      context:
+        type: TokenValidationContext?
+        nullable: true
+        normalFrom: actual acquired context
+        caughtFrom:
+          literal: null
+      acquired:
+        type: Boolean
+        nullable: false
+        normalFrom:
+          literal: true
+        caughtFrom:
+          literal: false
+    onFailure:
+    - when:
+        predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+          fallback
+        args: []
+        evidence:
+        - *storedPdf_flow_012
+      handling: SOURCE_CATCH
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: runCatching.fold fallback
+        lines:
+          start: 25
+          end: 30
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+            actual source occurrences once and retain earlier reached audit/cache/access observations.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: accessSystemAcquire
+          exception: Actual boundary Throwable
+          reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+            fallback
+          propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do not
+            emit at a parent wrapper.
+          evidence: *storedPdf_flow_026
+        failureCollections: *storedPdf_flow_006
+        effectDisposition: *storedPdf_flow_007
+      control:
+        kind: NEXT
+  - id: accessSystemValue
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.accessSystemAcquire.result.acquired
+      - literal: true
+    then:
+    - id: accessSystemClaims
+      kind: ACTION
+      action: READ
+      target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL. This is
+        outside the acquisition catch.
+      with:
+        context:
+          ref: $steps.accessSystemAcquire.result.context
+      evidence: &storedPdf_flow_027
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: String
+          nullable: false
+      onFailure:
+      - when:
+          predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+            this failure
+          args: []
+          evidence:
+          - *storedPdf_flow_012
+        handling: PROPAGATE
+        handlerEvidence: *storedPdf_flow_027
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+              actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: accessSystemClaims
+            exception: Actual boundary Throwable
+            reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+              this failure
+            propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+              not emit at a parent wrapper.
+            evidence: *storedPdf_flow_027
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: PROPAGATE_FAILURE
+    else:
+    - id: accessSystemFallback
+      kind: ACTION
+      action: COMPUTE
+      target: Use actual source fallback after failed context acquisition
+      with: {}
+      evidence:
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: String
+          nullable: false
+          value:
+            literal: VL
+    evidence:
+    - *storedPdf_flow_012
+    result:
+      value:
+        type: String
+        nullable: false
+        then:
+          ref: $steps.accessSystemClaims.result.value
+        else:
+          ref: $steps.accessSystemFallback.result.value
+  - id: documentsystemAccess
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.accessSystemValue.result.value
+      - literal: VL
+    then:
+    - id: documentsystemGranted
+      kind: ACTION
+      action: COMPUTE
+      target: System context returns true without cache/audit callback
+      with: {}
+      evidence:
+      - &storedPdf_flow_028
+        path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: harSaksbehandlerTilgang
+        lines:
+          start: 141
+          end: 148
+      result:
+        allowed:
+          type: Boolean
+          nullable: false
+          value:
+            literal: true
+    else:
+    - id: documentaccessCacheLookup
+      kind: ACTION
+      action: READ
+      target: cacheManager.getCache(validerTilgangTilBehandling)
+      with:
+        name:
+          literal: validerTilgangTilBehandling
+      evidence: &storedPdf_flow_029
+      - *storedPdf_flow_028
+      result:
+        value:
+          type: Cache?
+          nullable: true
+      onFailure:
+      - when:
+          predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log failure
+          args: []
+          evidence:
+          - *storedPdf_flow_028
+        handling: PROPAGATE
+        handlerEvidence: *storedPdf_flow_029
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+              actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: documentaccessCacheLookup
+            exception: Actual boundary Throwable
+            reason: cacheManager.getCache(validerTilgangTilBehandling)
+            propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+              not emit at a parent wrapper.
+            evidence: *storedPdf_flow_029
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: PROPAGATE_FAILURE
+    - id: documentaccessMissingCache
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.documentaccessCacheLookup.result.value
+        - literal: null
+      then:
+      - id: documentaccessNoCache
+        kind: END
+        raise:
+          type: IllegalStateException
+          evidence: &storedPdf_flow_030
+          - *storedPdf_flow_028
+        evidence: *storedPdf_flow_030
+        result:
+          http:
+            status: 500
+            bodyPresent: true
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Source error when treatment cache manager returns null
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: documentaccessNoCache
+            exception: IllegalStateException
+            reason: Source error when treatment cache manager returns null
+            propagation: Actual explicit source throw/error; preserve occurrence at all callers
+            evidence: *storedPdf_flow_030
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+          raise:
+            exception: IllegalStateException
+            evidence: *storedPdf_flow_030
+        adviceMapping:
+          status: 500
+          scope: Actual single/missing-request/missing-callId/cache error() Exception through normal matching generic
+            advice; no Error/advice-dependency guarantee.
+          evidence: &storedPdf_flow_042
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+            handler: role and generic Exception advice
+            lines:
+              start: 43
+              end: 53
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+            handler: Feil/FunksjonellFeil dispatch
+            lines:
+              start: 93
+              end: 105
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+            handler: both default httpStatus OK
+            lines:
+              start: 10
+              end: 25
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: generic/functional/frontend delegation
+            lines:
+              start: 22
+              end: 30
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: Feil and functional local response construction
+            lines:
+              start: 69
+              end: 100
+      else: []
+      evidence:
+      - *storedPdf_flow_031
+    - id: accessCachePrincipalAcquire
+      kind: ACTION
+      action: READ
+      target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+        fallback.
+      with: {}
+      evidence: &storedPdf_flow_032
+      - *storedPdf_flow_012
+      result:
+        context:
+          type: TokenValidationContext?
+          nullable: true
+          normalFrom: actual acquired context
+          caughtFrom:
+            literal: null
+        acquired:
+          type: Boolean
+          nullable: false
+          normalFrom:
+            literal: true
+          caughtFrom:
+            literal: false
+      onFailure:
+      - when:
+          predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+            fallback
+          args: []
+          evidence:
+          - *storedPdf_flow_012
+        handling: SOURCE_CATCH
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: runCatching.fold fallback
+          lines:
+            start: 25
+            end: 30
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+              actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: accessCachePrincipalAcquire
+            exception: Actual boundary Throwable
+            reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+              fallback
+            propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+              not emit at a parent wrapper.
+            evidence: *storedPdf_flow_032
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: NEXT
+    - id: accessCachePrincipalValue
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.accessCachePrincipalAcquire.result.acquired
+        - literal: true
+      then:
+      - id: accessCachePrincipalClaims
+        kind: ACTION
+        action: READ
+        target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL. This
+          is outside the acquisition catch.
+        with:
+          context:
+            ref: $steps.accessCachePrincipalAcquire.result.context
+        evidence: &storedPdf_flow_033
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: String
+            nullable: false
+        onFailure:
+        - when:
+            predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+              this failure
+            args: []
+            evidence:
+            - *storedPdf_flow_012
+          handling: PROPAGATE
+          handlerEvidence: *storedPdf_flow_033
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: accessCachePrincipalClaims
+              exception: Actual boundary Throwable
+              reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+                this failure
+              propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+                not emit at a parent wrapper.
+              evidence: *storedPdf_flow_033
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: PROPAGATE_FAILURE
+      else:
+      - id: accessCachePrincipalFallback
+        kind: ACTION
+        action: COMPUTE
+        target: Use actual source fallback after failed context acquisition
+        with: {}
+        evidence:
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: String
+            nullable: false
+            value:
+              literal: VL
+      evidence:
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: String
+          nullable: false
+          then:
+            ref: $steps.accessCachePrincipalClaims.result.value
+          else:
+            ref: $steps.accessCachePrincipalFallback.result.value
+    - id: documentaccessCache
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual treatment Cache.get(Pair(behandlingId,principal),Callable); source callback executes only if
+        this library call selects it. Cache internals/activation/count remain runtime bounded.
+      with:
+        cache:
+          ref: $steps.documentaccessCacheLookup.result.value
+        behandlingId:
+          ref: $steps.accessTreatmentId.result.value
+        principal: &storedPdf_flow_035
+          ref: $steps.accessCachePrincipalValue.result.value
+      evidence: &storedPdf_flow_067
+      - *storedPdf_flow_028
+      - *storedPdf_flow_034
+      result:
+        value:
+          type: Boolean?
+          nullable: true
+          normalFrom: Actual Cache.get normal result; selected callable returns documentallAccess.result.value
+      flow:
+      - id: documentaccessCacheMiss
+        kind: DECISION
+        condition:
+          predicate: Actual treatment cache API invokes the source valueLoader for this key
+          args:
+          - ref: $steps.documentaccessCacheLookup.result.value
+          - *storedPdf_flow_035
+          evidence:
+          - *storedPdf_flow_028
+        then:
+        - id: documentaccessPeople
+          kind: ACTION
+          action: READ
+          target: 'Actual hentSøkerOgBarnPåBehandling(decision-derived treatmentId): repository active applicant/child
+            projections, takeIf(isNotEmpty). Empty rows become null BEFORE nullable map/Elvis; no active-ID selection
+            inside the nullable test.'
+          with:
+            behandlingId:
+              ref: $steps.accessTreatmentId.result.value
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: actual decision-derived treatment access callback
+            lines:
+              start: 64
+              end: 87
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: SYSTEM/treatment cache callable/outer return
+            lines:
+              start: 141
+              end: 149
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+            handler: empty projection -> takeIf null
+            lines:
+              start: 77
+              end: 79
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+            handler: single active identifier
+            lines:
+              start: 62
+              end: 62
+          result:
+            people:
+              type: List<PersonEnkel>?
+              nullable: true
+          onFailure:
+          - when:
+              predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                failure
+              args: []
+              evidence:
+              - &storedPdf_flow_036
+                path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+                handler: hentSøkerOgBarnPåBehandling
+                lines:
+                  start: 73
+                  end: 80
+            handling: PROPAGATE
+            handlerEvidence: &storedPdf_flow_037
+            - *storedPdf_flow_036
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: documentaccessPeople
+                exception: Actual boundary Throwable
+                reason: hentSøkerOgBarnPåBehandling -> active person projection query -> takeIf nonempty; result
+                  null means empty source rows.
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence: *storedPdf_flow_037
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+        - id: documenttreatmentNoPeople
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.documentaccessPeople.result.people
+            - literal: null
+          then:
+          - id: documenttreatmentFallback
+            kind: ACTION
+            action: READ
+            target: Required behandling lookup only when people is null; nullable repo row absent throws source
+              Feil.
+            with:
+              behandlingId:
+                ref: $steps.accessTreatmentId.result.value
+            evidence: &storedPdf_flow_039
+            - &storedPdf_flow_038
+              path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+              handler: hent
+              lines:
+                start: 39
+                end: 42
+            result:
+              behandling:
+                type: Behandling
+                nullable: false
+            onFailure:
+            - when:
+                predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                  failure
+                args: []
+                evidence:
+                - *storedPdf_flow_038
+              handling: PROPAGATE
+              handlerEvidence: *storedPdf_flow_039
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: documenttreatmentFallback
+                  exception: Actual boundary Throwable
+                  reason: Required behandling lookup only when people is null; nullable repo row absent throws source
+                    Feil.
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_039
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+          - id: documentfallbackIdentifier
+            kind: ACTION
+            action: READ
+            target: Actual fagsak actor aktivFødselsnummer single active selector; zero/multiple active identities
+              throw.
+            with:
+              actor:
+                ref: $steps.documenttreatmentFallback.result.behandling.fagsak.aktør
+            evidence: &storedPdf_flow_041
+            - &storedPdf_flow_040
+              path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+              handler: aktivFødselsnummer
+              lines:
+                start: 62
+                end: 62
+            result:
+              value:
+                type: String
+                nullable: false
+            onFailure:
+            - when:
+                predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                  failure
+                args: []
+                evidence:
+                - *storedPdf_flow_040
+              handling: PROPAGATE
+              handlerEvidence: *storedPdf_flow_041
+              result:
+                http:
+                  status: 500
+                  bodyPresent: true
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: documentfallbackIdentifier
+                  exception: Actual boundary Throwable
+                  reason: Actual fagsak actor aktivFødselsnummer single active selector; zero/multiple active identities
+                    throw.
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_041
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+            adviceMapping:
+              status: 500
+              scope: Actual single/missing-request/missing-callId/cache error() Exception through normal matching
+                generic advice; no Error/advice-dependency guarantee.
+              evidence: *storedPdf_flow_042
+          - id: documentfallbackList
+            kind: ACTION
+            action: COMPUTE
+            target: Wrap actual fallback identifier in one-element list
+            with:
+              identifier:
+                ref: $steps.documentfallbackIdentifier.result.value
+            evidence:
+            - *storedPdf_flow_034
+            result:
+              value:
+                type: List<String>
+                nullable: false
+          else:
+          - id: documentmapPeople
+            kind: LOOP
+            over:
+              ref: $steps.documentaccessPeople.result.people
+            item: person
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: documentactiveIdentifier
+              kind: ACTION
+              action: READ
+              target: Actual current person actor single active identifier selector, no fallback if mapping throws.
+              with:
+                actor:
+                  ref: $loop.documentmapPeople.item.aktør
+              evidence: &storedPdf_flow_044
+              - &storedPdf_flow_043
+                path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+                handler: aktivFødselsnummer
+                lines:
+                  start: 62
+                  end: 62
+              result:
+                value:
+                  type: String
+                  nullable: false
+              onFailure:
+              - when:
+                  predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                    failure
+                  args: []
+                  evidence:
+                  - *storedPdf_flow_043
+                handling: PROPAGATE
+                handlerEvidence: *storedPdf_flow_044
+                result:
+                  http:
+                    status: 500
+                    bodyPresent: true
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                      Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: documentactiveIdentifier
+                    exception: Actual boundary Throwable
+                    reason: Actual current person actor single active identifier selector, no fallback if mapping
+                      throws.
+                    propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                      do not emit at a parent wrapper.
+                    evidence: *storedPdf_flow_044
+                  failureCollections: *storedPdf_flow_006
+                  effectDisposition: *storedPdf_flow_007
+                control:
+                  kind: PROPAGATE_FAILURE
+              adviceMapping:
+                status: 500
+                scope: Actual single/missing-request/missing-callId/cache error() Exception through normal matching
+                  generic advice; no Error/advice-dependency guarantee.
+                evidence: *storedPdf_flow_042
+            onEmpty:
+              flow: []
+              meaning: Query helper returns null for empty list; this selected nonnull mapping branch is ordinarily
+                nonempty.
+            exit:
+              normal: Map all source people in source order
+            onItemFailure:
+              handling: PROPAGATE
+              control:
+                kind: PROPAGATE_FAILURE
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures: []
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+            collect:
+              identifiers:
+                value:
+                  ref: $steps.documentactiveIdentifier.result.value
+                ordering: source order
+                failure: No partial list returned
+            result:
+              identifiers:
+                type: List<String>
+                nullable: false
+            evidence:
+            - *storedPdf_flow_034
+          evidence:
+          - *storedPdf_flow_034
+          result:
+            identifiers:
+              type: List<String>
+              nullable: false
+              then:
+                ref: $steps.documentfallbackList.result.value
+              else:
+                ref: $steps.documentmapPeople.result.identifiers
+        - id: documentauditPeople
+          kind: LOOP
+          over: &storedPdf_flow_060
+            ref: $steps.documenttreatmentNoPeople.result.identifiers
+          item: identifier
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: documentauditRequest
+            kind: ACTION
+            action: READ
+            target: AuditLogger.getRequest obtains current ServletRequestAttributes request; absent request handled
+              by actual source guard.
+            with: {}
+            evidence: &storedPdf_flow_046
+            - &storedPdf_flow_045
+              path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+              handler: getRequest
+              lines:
+                start: 44
+                end: 48
+            result:
+              value:
+                type: HttpServletRequest?
+                nullable: true
+            onFailure:
+            - when:
+                predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                  failure
+                args: []
+                evidence:
+                - *storedPdf_flow_045
+              handling: PROPAGATE
+              handlerEvidence: *storedPdf_flow_046
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: documentauditRequest
+                  exception: Actual boundary Throwable
+                  reason: AuditLogger.getRequest obtains current ServletRequestAttributes request; absent request
+                    handled by actual source guard.
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_046
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+          - id: documentauditMissingRequest
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.documentauditRequest.result.value
+              - literal: null
+            then:
+            - id: documentauditNoRequest
+              kind: END
+              raise:
+                type: IllegalArgumentException
+                evidence: &storedPdf_flow_047
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+                  handler: log
+                  lines:
+                    start: 33
+                    end: 40
+              evidence: *storedPdf_flow_047
+              result:
+                http:
+                  status: 500
+                  bodyPresent: true
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual audit log guard rejects absent HTTP request
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: documentauditNoRequest
+                  exception: IllegalArgumentException
+                  reason: Actual audit log guard rejects absent HTTP request
+                  propagation: Actual explicit source throw/error; preserve occurrence at all callers
+                  evidence: *storedPdf_flow_047
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+                raise:
+                  exception: IllegalArgumentException
+                  evidence: *storedPdf_flow_047
+              adviceMapping:
+                status: 500
+                scope: Actual single/missing-request/missing-callId/cache error() Exception through normal matching
+                  generic advice; no Error/advice-dependency guarantee.
+                evidence: *storedPdf_flow_042
+            else: []
+            evidence:
+            - *storedPdf_flow_031
+          - id: documentauditMachine
+            kind: ACTION
+            action: READ
+            target: Source erMaskinTilMaskinToken reads oid/sub/roles with left-to-right && short circuit; external
+              claim API is not expanded.
+            with: {}
+            evidence: &storedPdf_flow_049
+            - &storedPdf_flow_048
+              path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: erMaskinTilMaskinToken
+              lines:
+                start: 15
+                end: 20
+            result:
+              value:
+                type: Boolean
+                nullable: false
+            onFailure:
+            - when:
+                predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                  failure
+                args: []
+                evidence:
+                - *storedPdf_flow_048
+              handling: PROPAGATE
+              handlerEvidence: *storedPdf_flow_049
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: documentauditMachine
+                  exception: Actual boundary Throwable
+                  reason: Source erMaskinTilMaskinToken reads oid/sub/roles with left-to-right && short circuit;
+                    external claim API is not expanded.
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_049
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+          - id: documentauditNonMachine
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.documentauditMachine.result.value
+              - literal: false
+            then:
+            - id: auditPrincipalAcquire
+              kind: ACTION
+              action: READ
+              target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses
+                source fallback.
+              with: {}
+              evidence: &storedPdf_flow_050
+              - *storedPdf_flow_012
+              result:
+                context:
+                  type: TokenValidationContext?
+                  nullable: true
+                  normalFrom: actual acquired context
+                  caughtFrom:
+                    literal: null
+                acquired:
+                  type: Boolean
+                  nullable: false
+                  normalFrom:
+                    literal: true
+                  caughtFrom:
+                    literal: false
+              onFailure:
+              - when:
+                  predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                    selects fallback
+                  args: []
+                  evidence:
+                  - *storedPdf_flow_012
+                handling: SOURCE_CATCH
+                handlerEvidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: runCatching.fold fallback
+                  lines:
+                    start: 25
+                    end: 30
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                      Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: auditPrincipalAcquire
+                    exception: Actual boundary Throwable
+                    reason: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                      selects fallback
+                    propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                      do not emit at a parent wrapper.
+                    evidence: *storedPdf_flow_050
+                  failureCollections: *storedPdf_flow_006
+                  effectDisposition: *storedPdf_flow_007
+                control:
+                  kind: NEXT
+            - id: auditPrincipalValue
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.auditPrincipalAcquire.result.acquired
+                - literal: true
+              then:
+              - id: auditPrincipalClaims
+                kind: ACTION
+                action: READ
+                target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL.
+                  This is outside the acquisition catch.
+                with:
+                  context:
+                    ref: $steps.auditPrincipalAcquire.result.context
+                evidence: &storedPdf_flow_051
+                - *storedPdf_flow_012
+                result:
+                  value:
+                    type: String
+                    nullable: false
+                onFailure:
+                - when:
+                    predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                      for this failure
+                    args: []
+                    evidence:
+                    - *storedPdf_flow_012
+                  handling: PROPAGATE
+                  handlerEvidence: *storedPdf_flow_051
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save
+                        branch. Keep actual source occurrences once and retain earlier reached audit/cache/access
+                        observations.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: auditPrincipalClaims
+                      exception: Actual boundary Throwable
+                      reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                        for this failure
+                      propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                        do not emit at a parent wrapper.
+                      evidence: *storedPdf_flow_051
+                    failureCollections: *storedPdf_flow_006
+                    effectDisposition: *storedPdf_flow_007
+                  control:
+                    kind: PROPAGATE_FAILURE
+              else:
+              - id: auditPrincipalFallback
+                kind: ACTION
+                action: COMPUTE
+                target: Use actual source fallback after failed context acquisition
+                with: {}
+                evidence:
+                - *storedPdf_flow_012
+                result:
+                  value:
+                    type: String
+                    nullable: false
+                    value:
+                      literal: VL
+              evidence:
+              - *storedPdf_flow_012
+              result:
+                value:
+                  type: String
+                  nullable: false
+                  then:
+                    ref: $steps.auditPrincipalClaims.result.value
+                  else:
+                    ref: $steps.auditPrincipalFallback.result.value
+            - id: documentauditCallId
+              kind: ACTION
+              action: READ
+              target: MDC.get(callId); source missing value guard follows
+              with: {}
+              evidence: &storedPdf_flow_053
+              - &storedPdf_flow_052
+                path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+                handler: getCallId
+                lines:
+                  start: 72
+                  end: 74
+              result:
+                value:
+                  type: String?
+                  nullable: true
+              onFailure:
+              - when:
+                  predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                    failure
+                  args: []
+                  evidence:
+                  - *storedPdf_flow_052
+                handling: PROPAGATE
+                handlerEvidence: *storedPdf_flow_053
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                      Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: documentauditCallId
+                    exception: Actual boundary Throwable
+                    reason: MDC.get(callId); source missing value guard follows
+                    propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                      do not emit at a parent wrapper.
+                    evidence: *storedPdf_flow_053
+                  failureCollections: *storedPdf_flow_006
+                  effectDisposition: *storedPdf_flow_007
+                control:
+                  kind: PROPAGATE_FAILURE
+            - id: documentauditMissingCallId
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.documentauditCallId.result.value
+                - literal: null
+              then:
+              - id: documentauditNoCallId
+                kind: END
+                raise:
+                  type: IllegalStateException
+                  evidence: &storedPdf_flow_054
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+                    handler: getCallId
+                    lines:
+                      start: 72
+                      end: 74
+                evidence: *storedPdf_flow_054
+                result:
+                  http:
+                    status: 500
+                    bodyPresent: true
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual missing callId guard before audit.info
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: documentauditNoCallId
+                    exception: IllegalStateException
+                    reason: Actual missing callId guard before audit.info
+                    propagation: Actual explicit source throw/error; preserve occurrence at all callers
+                    evidence: *storedPdf_flow_054
+                  failureCollections: *storedPdf_flow_006
+                  effectDisposition: *storedPdf_flow_007
+                  raise:
+                    exception: IllegalStateException
+                    evidence: *storedPdf_flow_054
+                adviceMapping:
+                  status: 500
+                  scope: Actual single/missing-request/missing-callId/cache error() Exception through normal matching
+                    generic advice; no Error/advice-dependency guarantee.
+                  evidence: *storedPdf_flow_042
+              else: []
+              evidence:
+              - *storedPdf_flow_031
+            - id: documentaudit
+              kind: ACTION
+              action: COMPUTE
+              target: Actual audit.info after source request/token/principal/callId parameter calculations; no default
+                logger fault.
+              with:
+                request:
+                  ref: $steps.documentauditRequest.result.value
+                principal:
+                  ref: $steps.auditPrincipalValue.result.value
+                callId:
+                  ref: $steps.documentauditCallId.result.value
+                personIdent:
+                  ref: $loop.documentauditPeople.item
+                event:
+                  literal: ACCESS
+                custom1:
+                  transform: CustomKeyValue_behandling
+                  args:
+                  - ref: $steps.accessTreatmentId.result.value
+                  evidence:
+                  - *storedPdf_flow_034
+              evidence: *storedPdf_flow_003
+              externalEffects:
+              - id: documentAuditInvocation
+                target: audit logger sink invocation; not proof of external durable delivery
+                action: AUDIT_INFO_INVOCATION
+                when: Non-machine token and real source audit request/callId guards passed
+                evidence:
+                - *storedPdf_flow_055
+                iterations:
+                - loopId: documentauditPeople
+                  index:
+                    ref: $loop.documentauditPeople.index
+            else: []
+            evidence:
+            - *storedPdf_flow_055
+          onEmpty:
+            flow: []
+            meaning: No audit calls
+          exit:
+            normal: Audit source identifiers before person-cache access
+          onItemFailure:
+            handling: PROPAGATE
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+            remaining: Not executed; earlier actual audit invocations retain their selectors.
+          evidence:
+          - *storedPdf_flow_055
+          - *storedPdf_flow_034
+        - id: documentpersonCache
+          kind: ACTION
+          action: READ
+          target: cacheManager.getCacheOrThrow(sjekkTilgangTilPersoner); actual source error if absent
+          with:
+            name:
+              literal: sjekkTilgangTilPersoner
+          evidence: &storedPdf_flow_057
+          - *storedPdf_flow_056
+          result:
+            value:
+              type: Cache
+              nullable: false
+          onFailure:
+          - when:
+              predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                failure
+              args: []
+              evidence:
+              - *storedPdf_flow_056
+            handling: PROPAGATE
+            handlerEvidence: *storedPdf_flow_057
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: documentpersonCache
+                exception: Actual boundary Throwable
+                reason: cacheManager.getCacheOrThrow(sjekkTilgangTilPersoner); actual source error if absent
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence: *storedPdf_flow_057
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+        - id: personCachePrincipalAcquire
+          kind: ACTION
+          action: READ
+          target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+            fallback.
+          with: {}
+          evidence: &storedPdf_flow_058
+          - *storedPdf_flow_012
+          result:
+            context:
+              type: TokenValidationContext?
+              nullable: true
+              normalFrom: actual acquired context
+              caughtFrom:
+                literal: null
+            acquired:
+              type: Boolean
+              nullable: false
+              normalFrom:
+                literal: true
+              caughtFrom:
+                literal: false
+          onFailure:
+          - when:
+              predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                selects fallback
+              args: []
+              evidence:
+              - *storedPdf_flow_012
+            handling: SOURCE_CATCH
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: runCatching.fold fallback
+              lines:
+                start: 25
+                end: 30
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: personCachePrincipalAcquire
+                exception: Actual boundary Throwable
+                reason: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                  selects fallback
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence: *storedPdf_flow_058
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: NEXT
+        - id: personCachePrincipalValue
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.personCachePrincipalAcquire.result.acquired
+            - literal: true
+          then:
+          - id: personCachePrincipalClaims
+            kind: ACTION
+            action: READ
+            target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL. This
+              is outside the acquisition catch.
+            with:
+              context:
+                ref: $steps.personCachePrincipalAcquire.result.context
+            evidence: &storedPdf_flow_059
+            - *storedPdf_flow_012
+            result:
+              value:
+                type: String
+                nullable: false
+            onFailure:
+            - when:
+                predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                  for this failure
+                args: []
+                evidence:
+                - *storedPdf_flow_012
+              handling: PROPAGATE
+              handlerEvidence: *storedPdf_flow_059
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: personCachePrincipalClaims
+                  exception: Actual boundary Throwable
+                  reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                    for this failure
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_059
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+          else:
+          - id: personCachePrincipalFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Use actual source fallback after failed context acquisition
+            with: {}
+            evidence:
+            - *storedPdf_flow_012
+            result:
+              value:
+                type: String
+                nullable: false
+                value:
+                  literal: VL
+          evidence:
+          - *storedPdf_flow_012
+          result:
+            value:
+              type: String
+              nullable: false
+              then:
+                ref: $steps.personCachePrincipalClaims.result.value
+              else:
+                ref: $steps.personCachePrincipalFallback.result.value
+        - id: documentdistinctPeople
+          kind: ACTION
+          action: COMPUTE
+          target: values.distinct in first-occurrence order
+          with:
+            values: *storedPdf_flow_060
+          evidence:
+          - *storedPdf_flow_056
+          result:
+            value:
+              type: List<String>
+              nullable: false
+        - id: documentpersonCacheReads
+          kind: LOOP
+          over:
+            ref: $steps.documentdistinctPeople.result.value
+          item: identifier
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: documentpersonCacheEntry
+            kind: ACTION
+            action: READ
+            target: Actual cache.get(Pair(principal,ident))?.get() as Tilgang?; missing remains null, actual boundary/cast
+              failure propagates.
+            with:
+              cache:
+                ref: $steps.documentpersonCache.result.value
+              principal: &storedPdf_flow_066
+                ref: $steps.personCachePrincipalValue.result.value
+              identifier:
+                ref: $loop.documentpersonCacheReads.item
+            evidence: &storedPdf_flow_061
+            - *storedPdf_flow_056
+            result:
+              value:
+                type: Pair<String,Tilgang?>
+                nullable: false
+            onFailure:
+            - when:
+                predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                  failure
+                args: []
+                evidence:
+                - *storedPdf_flow_056
+              handling: PROPAGATE
+              handlerEvidence: *storedPdf_flow_061
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: documentpersonCacheEntry
+                  exception: Actual boundary Throwable
+                  reason: Actual cache.get(Pair(principal,ident))?.get() as Tilgang?; missing remains null, actual
+                    boundary/cast failure propagates.
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_061
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+          onEmpty:
+            flow: []
+            meaning: Empty previous-values list
+          exit:
+            normal: Read distinct ids sequentially
+          onItemFailure:
+            handling: PROPAGATE
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+          collect:
+            previous:
+              value:
+                ref: $steps.documentpersonCacheEntry.result.value
+              ordering: distinct source order
+              failure: No partial ordinary map returned
+          result:
+            previous:
+              type: List<Pair<String,Tilgang?>>
+              nullable: false
+          evidence:
+          - *storedPdf_flow_056
+        - id: documentsplitPeopleCache
+          kind: ACTION
+          action: COMPUTE
+          target: cachedValues = non-null previous values.toMap; valuesWithoutCache = null entries in source order
+          with:
+            previous:
+              ref: $steps.documentpersonCacheReads.result.previous
+          evidence:
+          - *storedPdf_flow_056
+          result:
+            cached:
+              type: Map<String,Tilgang>
+              nullable: false
+            missing:
+              type: List<String>
+              nullable: false
+        - id: documentmissingPeople
+          kind: DECISION
+          condition:
+            predicate: Source missing identifier list is not empty
+            args:
+            - ref: $steps.documentsplitPeopleCache.result.missing
+            evidence:
+            - *storedPdf_flow_056
+          then:
+          - id: personClientSystemAcquire
+            kind: ACTION
+            action: READ
+            target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+              fallback.
+            with: {}
+            evidence: &storedPdf_flow_062
+            - *storedPdf_flow_012
+            result:
+              context:
+                type: TokenValidationContext?
+                nullable: true
+                normalFrom: actual acquired context
+                caughtFrom:
+                  literal: null
+              acquired:
+                type: Boolean
+                nullable: false
+                normalFrom:
+                  literal: true
+                caughtFrom:
+                  literal: false
+            onFailure:
+            - when:
+                predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                  selects fallback
+                args: []
+                evidence:
+                - *storedPdf_flow_012
+              handling: SOURCE_CATCH
+              handlerEvidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: runCatching.fold fallback
+                lines:
+                  start: 25
+                  end: 30
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: personClientSystemAcquire
+                  exception: Actual boundary Throwable
+                  reason: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                    selects fallback
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_062
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: NEXT
+          - id: personClientSystemValue
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.personClientSystemAcquire.result.acquired
+              - literal: true
+            then:
+            - id: personClientSystemClaims
+              kind: ACTION
+              action: READ
+              target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL.
+                This is outside the acquisition catch.
+              with:
+                context:
+                  ref: $steps.personClientSystemAcquire.result.context
+              evidence: &storedPdf_flow_063
+              - *storedPdf_flow_012
+              result:
+                value:
+                  type: String
+                  nullable: false
+              onFailure:
+              - when:
+                  predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                    for this failure
+                  args: []
+                  evidence:
+                  - *storedPdf_flow_012
+                handling: PROPAGATE
+                handlerEvidence: *storedPdf_flow_063
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                      Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: personClientSystemClaims
+                    exception: Actual boundary Throwable
+                    reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                      for this failure
+                    propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                      do not emit at a parent wrapper.
+                    evidence: *storedPdf_flow_063
+                  failureCollections: *storedPdf_flow_006
+                  effectDisposition: *storedPdf_flow_007
+                control:
+                  kind: PROPAGATE_FAILURE
+            else:
+            - id: personClientSystemFallback
+              kind: ACTION
+              action: COMPUTE
+              target: Use actual source fallback after failed context acquisition
+              with: {}
+              evidence:
+              - *storedPdf_flow_012
+              result:
+                value:
+                  type: String
+                  nullable: false
+                  value:
+                    literal: VL
+            evidence:
+            - *storedPdf_flow_012
+            result:
+              value:
+                type: String
+                nullable: false
+                then:
+                  ref: $steps.personClientSystemClaims.result.value
+                else:
+                  ref: $steps.personClientSystemFallback.result.value
+          - id: documentclientSystem
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.personClientSystemValue.result.value
+              - literal: VL
+            then:
+            - id: documentclientSystemValues
+              kind: ACTION
+              action: COMPUTE
+              target: Client SYSTEM shortcut returns one Tilgang(true) per missing input; no HTTP request
+              with:
+                identifiers:
+                  ref: $steps.documentsplitPeopleCache.result.missing
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollClient.kt
+                handler: sjekkTilgangTilPersoner
+                lines:
+                  start: 24
+                  end: 41
+              result:
+                value:
+                  type: Map<String,Tilgang>
+                  nullable: false
+            else:
+            - id: documentaccessRemote
+              kind: ACTION
+              action: SYNC_CALL
+              target: Actual client POST /tilgang/v2/personer inside kallEksternTjeneste; real Exception mapping
+                rethrows Ressurs/HTTP error or wraps others, same occurrence. Error bypasses that Exception catch.
+              with:
+                personIdenter:
+                  ref: $steps.documentsplitPeopleCache.result.missing
+                Nav-Tema:
+                  literal: BAR
+              evidence: *storedPdf_flow_004
+              result:
+                value:
+                  type: Map<String,Tilgang>
+                  nullable: false
+                  normalFrom: associateBy(personIdent) of returned List; last duplicate key wins
+              onFailure:
+              - when:
+                  predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                    failure
+                  args: []
+                  evidence:
+                  - *storedPdf_flow_064
+                  - *storedPdf_flow_065
+                handling: PROPAGATE
+                handlerEvidence: *storedPdf_flow_004
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                      Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: documentaccessRemote
+                    exception: Actual boundary Throwable
+                    reason: Actual client POST /tilgang/v2/personer inside kallEksternTjeneste; real Exception mapping
+                      rethrows Ressurs/HTTP error or wraps others, same occurrence. Error bypasses that Exception
+                      catch.
+                    propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                      do not emit at a parent wrapper.
+                    evidence: *storedPdf_flow_004
+                  failureCollections: *storedPdf_flow_006
+                  effectDisposition: *storedPdf_flow_007
+                control:
+                  kind: PROPAGATE_FAILURE
+              externalEffects:
+              - id: documentaccessRemote_documentaccessRequest
+                target: familie-integrasjoner tilgang/v2/personer
+                action: POST
+                when: Actual postForEntity invocation entered in non-system client branch
+                confirmation: Normal returned list acknowledges this observation; transport emission/result unknown
+                  on boundary failure.
+                evidence: *storedPdf_flow_004
+                iterations: []
+            evidence: *storedPdf_flow_004
+            result:
+              value:
+                type: Map<String,Tilgang>
+                nullable: false
+                then:
+                  ref: $steps.documentclientSystemValues.result.value
+                else:
+                  ref: $steps.documentaccessRemote.result.value
+          else:
+          - id: documentemptyLoaded
+            kind: ACTION
+            action: COMPUTE
+            target: No missing ids -> empty loaded map; skip client entirely
+            with: {}
+            evidence:
+            - *storedPdf_flow_056
+            result:
+              value:
+                type: Map<String,Tilgang>
+                nullable: false
+                value:
+                  literal: {}
+          evidence:
+          - *storedPdf_flow_056
+          result:
+            loaded:
+              type: Map<String,Tilgang>
+              nullable: false
+              then:
+                ref: $steps.documentclientSystem.result.value
+              else:
+                ref: $steps.documentemptyLoaded.result.value
+        - id: documentpersonCachePuts
+          kind: LOOP
+          over:
+            ref: $steps.documentmissingPeople.result.loaded
+          item: entry
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: documentpersonCachePut
+            kind: ACTION
+            action: WRITE
+            target: Actual cache.put(Pair(principal,key),value) for each loaded map entry; volatile cache mutation,
+              no DB transaction or durability claim.
+            with:
+              cache:
+                ref: $steps.documentpersonCache.result.value
+              principal: *storedPdf_flow_066
+              entry:
+                ref: $loop.documentpersonCachePuts.item
+            evidence: *storedPdf_flow_005
+            result:
+              value:
+                type: Unit
+                nullable: false
+                semantics: Unit only after this actual put returns; earlier completed puts remain observations on
+                  later failure.
+            onFailure:
+            - when:
+                predicate: Actual failure at this source call boundary; not an assumed ordinary getter/setter/log
+                  failure
+                args: []
+                evidence:
+                - *storedPdf_flow_056
+              handling: PROPAGATE
+              handlerEvidence: *storedPdf_flow_005
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: documentpersonCachePut
+                  exception: Actual boundary Throwable
+                  reason: Actual cache.put(Pair(principal,key),value) for each loaded map entry; volatile cache
+                    mutation, no DB transaction or durability claim.
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_005
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+            externalEffects:
+            - id: documentPersonCachePutInvocation
+              target: current person-permission Cache.put(Pair(principal,loaded entry key),entry value); volatile
+                provider call, no DB commit/durability proof
+              action: CACHE_PUT_INVOCATION
+              when: Actual current loaded-map entry put reached after loader result, in source map encounter order.
+                Normal method return is an observation of this call, not proof future cache contents.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+                handler: distinct/read/missing/load/put/merge
+                lines:
+                  start: 77
+                  end: 96
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+                handler: associateBy person identity
+                lines:
+                  start: 37
+                  end: 41
+              iterations:
+              - loopId: documentpersonCachePuts
+                index:
+                  ref: $loop.documentpersonCachePuts.index
+          onEmpty:
+            flow: []
+            meaning: No cache writes
+          exit:
+            normal: Complete actual loadedValues.forEach before merging cache values
+          onItemFailure:
+            handling: PROPAGATE
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Actual cache put failure; prior volatile puts remain reached, no cache rollback is inferred;
+                  no PDF/local save yet.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+          evidence:
+          - *storedPdf_flow_056
+        - id: documentallAccess
+          kind: ACTION
+          action: COMPUTE
+          target: Merge cachedValues + loadedValues (loaded overwrites); all map values.harTilgang left-to-right,
+            empty map -> true. Source does not verify response cardinality.
+          with:
+            cached:
+              ref: $steps.documentsplitPeopleCache.result.cached
+            loaded:
+              ref: $steps.documentmissingPeople.result.loaded
+          evidence:
+          - *storedPdf_flow_034
+          - *storedPdf_flow_056
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: actual merged permission map all
+            lines:
+              start: 58
+              end: 62
+          result:
+            value:
+              type: Boolean
+              nullable: false
+        else: []
+        evidence:
+        - *storedPdf_flow_028
+      onFailure:
+      - when:
+          predicate: OwnerEntryOrCacheExit actual own Cache.get failure excluding propagated callback failure; retain
+            callback audit/HTTP/volatile-put prefix
+          args: []
+          evidence:
+          - *storedPdf_flow_028
+          - *storedPdf_flow_034
+        handling: PROPAGATE
+        handlerEvidence: *storedPdf_flow_067
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+              actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: documentaccessCache
+            exception: Actual boundary Throwable
+            reason: OwnerEntryOrCacheExit actual own Cache.get failure excluding propagated callback failure; retain
+              callback audit/HTTP/volatile-put prefix
+            propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+              not emit at a parent wrapper.
+            evidence: *storedPdf_flow_067
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: PROPAGATE_FAILURE
+    - id: documentaccessNullValue
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.documentaccessCache.result.value
+        - literal: null
+      then:
+      - id: documentcacheNoValue
+        kind: END
+        raise:
+          type: IllegalStateException
+          evidence: &storedPdf_flow_068
+          - *storedPdf_flow_028
+        evidence: *storedPdf_flow_068
+        result:
+          http:
+            status: 500
+            bodyPresent: true
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Actual source error when Cache.get returns null
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: documentcacheNoValue
+            exception: IllegalStateException
+            reason: Actual source error when Cache.get returns null
+            propagation: Actual explicit source throw/error; preserve occurrence at all callers
+            evidence: *storedPdf_flow_068
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+          raise:
+            exception: IllegalStateException
+            evidence: *storedPdf_flow_068
+        adviceMapping:
+          status: 500
+          scope: Actual single/missing-request/missing-callId/cache error() Exception through normal matching generic
+            advice; no Error/advice-dependency guarantee.
+          evidence: *storedPdf_flow_042
+      else: []
+      evidence:
+      - *storedPdf_flow_031
+    - id: documentcachedBoolean
+      kind: ACTION
+      action: COMPUTE
+      target: Return actual non-null Boolean after Elvis guard; false is cached/returned normally before outer access
+        rejection.
+      with:
+        value:
+          ref: $steps.documentaccessCache.result.value
+      evidence:
+      - *storedPdf_flow_028
+      result:
+        allowed:
+          type: Boolean
+          nullable: false
+    evidence:
+    - *storedPdf_flow_034
+    - *storedPdf_flow_028
+    result:
+      allowed:
+        type: Boolean
+        nullable: false
+        then:
+          ref: $steps.documentsystemGranted.result.allowed
+        else:
+          ref: $steps.documentcachedBoolean.result.allowed
+  - id: documentaccessDenied
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.documentsystemAccess.result.allowed
+      - literal: false
+    then:
+    - id: accessDeniedPrincipalAcquire
+      kind: ACTION
+      action: READ
+      target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+        fallback.
+      with: {}
+      evidence: &storedPdf_flow_069
+      - *storedPdf_flow_012
+      result:
+        context:
+          type: TokenValidationContext?
+          nullable: true
+          normalFrom: actual acquired context
+          caughtFrom:
+            literal: null
+        acquired:
+          type: Boolean
+          nullable: false
+          normalFrom:
+            literal: true
+          caughtFrom:
+            literal: false
+      onFailure:
+      - when:
+          predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+            fallback
+          args: []
+          evidence:
+          - *storedPdf_flow_012
+        handling: SOURCE_CATCH
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: runCatching.fold fallback
+          lines:
+            start: 25
+            end: 30
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch. Keep
+              actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: accessDeniedPrincipalAcquire
+            exception: Actual boundary Throwable
+            reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+              fallback
+            propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+              not emit at a parent wrapper.
+            evidence: *storedPdf_flow_069
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: NEXT
+    - id: accessDeniedPrincipalValue
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.accessDeniedPrincipalAcquire.result.acquired
+        - literal: true
+      then:
+      - id: accessDeniedPrincipalClaims
+        kind: ACTION
+        action: READ
+        target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL. This
+          is outside the acquisition catch.
+        with:
+          context:
+            ref: $steps.accessDeniedPrincipalAcquire.result.context
+        evidence: &storedPdf_flow_070
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: String
+            nullable: false
+        onFailure:
+        - when:
+            predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+              this failure
+            args: []
+            evidence:
+            - *storedPdf_flow_012
+          handling: PROPAGATE
+          handlerEvidence: *storedPdf_flow_070
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: accessDeniedPrincipalClaims
+              exception: Actual boundary Throwable
+              reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback for
+                this failure
+              propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+                not emit at a parent wrapper.
+              evidence: *storedPdf_flow_070
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: PROPAGATE_FAILURE
+      else:
+      - id: accessDeniedPrincipalFallback
+        kind: ACTION
+        action: COMPUTE
+        target: Use actual source fallback after failed context acquisition
+        with: {}
+        evidence:
+        - *storedPdf_flow_012
+        result:
+          value:
+            type: String
+            nullable: false
+            value:
+              literal: VL
+      evidence:
+      - *storedPdf_flow_012
+      result:
+        value:
+          type: String
+          nullable: false
+          then:
+            ref: $steps.accessDeniedPrincipalClaims.result.value
+          else:
+            ref: $steps.accessDeniedPrincipalFallback.result.value
+    - id: documentaccessFailure
+      kind: END
+      raise:
+        type: RolleTilgangskontrollFeil
+        evidence: &storedPdf_flow_071
+        - *storedPdf_flow_034
+      evidence: *storedPdf_flow_071
+      result:
+        http:
+          status: 403
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Actual outer access rejection occurs AFTER callback/cache normal false result; preserves audit/access
+            observations.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          step: documentaccessFailure
+          exception: RolleTilgangskontrollFeil
+          reason: Actual outer access rejection occurs AFTER callback/cache normal false result; preserves audit/access
+            observations.
+          propagation: Actual explicit source throw/error; preserve occurrence at all callers
+          evidence: *storedPdf_flow_071
+        failureCollections: *storedPdf_flow_006
+        effectDisposition: *storedPdf_flow_007
+        raise:
+          exception: RolleTilgangskontrollFeil
+          evidence: *storedPdf_flow_071
+      adviceMapping:
+        status: 403
+        scope: Actual RolleTilgangskontrollFeil through matching normal role advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+          handler: explicit role403 mapping
+          lines:
+            start: 34
+            end: 44
+    else: []
+    evidence:
+    - *storedPdf_flow_031
+  - id: storedPdfService
+    kind: ACTION
+    action: READ
+    target: Current DokumentService.hentBrevForVedtak(loaded decision); source read/branch/wrapper method only,
+      no transaction annotation here.
+    with:
+      vedtak:
+        ref: $steps.storedDecision.result.decision
+    flow:
+    - id: pdfRoleContext
+      kind: ACTION
+      action: READ
+      target: Fresh SikkerhetContext.hentHøyesteRolletilgangForInnloggetBruker inside DokumentService, after ACCESS.
+        Actual method branches/acquisition fallback preserved, not the earlier caller role.
+      with:
+        rolleConfig:
+          transform: InjectedDokumentServiceRolleConfig
+          args: []
+          evidence: &storedPdf_flow_078
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+            handler: injected role config and stored-PDF read only
+            lines:
+              start: 49
+              end: 71
+      evidence:
+      - &storedPdf_flow_072
+        path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: name/principal acquisition and role helpers
+        lines:
+          start: 25
+          end: 92
+      result:
+        role:
+          type: BehandlerRolle
+          nullable: false
+          normalFrom: $steps.pdfRoleSelected.result.value
+      flow:
+      - id: pdfRolePrincipalAcquire
+        kind: ACTION
+        action: READ
+        target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+          fallback.
+        with: {}
+        evidence: &storedPdf_flow_073
+        - *storedPdf_flow_072
+        result:
+          context:
+            type: TokenValidationContext?
+            nullable: true
+            normalFrom: actual acquired context
+            caughtFrom:
+              literal: null
+          acquired:
+            type: Boolean
+            nullable: false
+            normalFrom:
+              literal: true
+            caughtFrom:
+              literal: false
+        onFailure:
+        - when:
+            predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+              selects fallback
+            args: []
+            evidence:
+            - *storedPdf_flow_072
+          handling: SOURCE_CATCH
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: runCatching.fold fallback
+            lines:
+              start: 25
+              end: 30
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: pdfRolePrincipalAcquire
+              exception: Actual boundary Throwable
+              reason: Actual Throwable in the context-acquisition protected computation; fold failure callback selects
+                fallback
+              propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation; do
+                not emit at a parent wrapper.
+              evidence: *storedPdf_flow_073
+            failureCollections: *storedPdf_flow_006
+            effectDisposition: *storedPdf_flow_007
+          control:
+            kind: NEXT
+      - id: pdfRolePrincipalValue
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.pdfRolePrincipalAcquire.result.acquired
+          - literal: true
+        then:
+        - id: pdfRolePrincipalClaims
+          kind: ACTION
+          action: READ
+          target: Read azuread claim NAVident with optional string conversion; absent claim uses literal VL. This
+            is outside the acquisition catch.
+          with:
+            context:
+              ref: $steps.pdfRolePrincipalAcquire.result.context
+          evidence: &storedPdf_flow_074
+          - *storedPdf_flow_072
+          result:
+            value:
+              type: String
+              nullable: false
+          onFailure:
+          - when:
+              predicate: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                for this failure
+              args: []
+              evidence:
+              - *storedPdf_flow_072
+            handling: PROPAGATE
+            handlerEvidence: *storedPdf_flow_074
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: pdfRolePrincipalClaims
+                exception: Actual boundary Throwable
+                reason: Actual external claim API/conversion failure in fold onSuccess; no acquisition fallback
+                  for this failure
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence: *storedPdf_flow_074
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: PROPAGATE_FAILURE
+        else:
+        - id: pdfRolePrincipalFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Use actual source fallback after failed context acquisition
+          with: {}
+          evidence:
+          - *storedPdf_flow_072
+          result:
+            value:
+              type: String
+              nullable: false
+              value:
+                literal: VL
+        evidence:
+        - *storedPdf_flow_072
+        result:
+          value:
+            type: String
+            nullable: false
+            then:
+              ref: $steps.pdfRolePrincipalClaims.result.value
+            else:
+              ref: $steps.pdfRolePrincipalFallback.result.value
+      - id: pdfRoleSelected
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.pdfRolePrincipalValue.result.value
+          - literal: VL
+        then:
+        - id: pdfRoleSystem
+          kind: ACTION
+          action: COMPUTE
+          target: Source SYSTEM shortcut skips groups
+          with: {}
+          evidence:
+          - *storedPdf_flow_072
+          result:
+            value:
+              type: BehandlerRolle
+              nullable: false
+              value:
+                literal: SYSTEM
+        else:
+        - id: pdfRoleGroupsAcquire
+          kind: ACTION
+          action: READ
+          target: Actual Result.runCatching acquires Spring tokenValidationContext only; fold onFailure uses source
+            fallback.
+          with: {}
+          evidence: &storedPdf_flow_075
+          - *storedPdf_flow_072
+          result:
+            context:
+              type: TokenValidationContext?
+              nullable: true
+              normalFrom: actual acquired context
+              caughtFrom:
+                literal: null
+            acquired:
+              type: Boolean
+              nullable: false
+              normalFrom:
+                literal: true
+              caughtFrom:
+                literal: false
+          onFailure:
+          - when:
+              predicate: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                selects fallback
+              args: []
+              evidence:
+              - *storedPdf_flow_072
+            handling: SOURCE_CATCH
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: runCatching.fold fallback
+              lines:
+                start: 81
+                end: 91
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                  Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: pdfRoleGroupsAcquire
+                exception: Actual boundary Throwable
+                reason: Actual Throwable in the context-acquisition protected computation; fold failure callback
+                  selects fallback
+                propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                  do not emit at a parent wrapper.
+                evidence: *storedPdf_flow_075
+              failureCollections: *storedPdf_flow_006
+              effectDisposition: *storedPdf_flow_007
+            control:
+              kind: NEXT
+        - id: pdfRoleGroupsValue
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.pdfRoleGroupsAcquire.result.acquired
+            - literal: true
+          then:
+          - id: pdfRoleGroupsClaims
+            kind: ACTION
+            action: READ
+            target: Read azuread groups and perform source List<String>? cast, else emptyList; this fold success
+              calculation is outside the protected acquisition.
+            with:
+              context:
+                ref: $steps.pdfRoleGroupsAcquire.result.context
+            evidence: &storedPdf_flow_076
+            - *storedPdf_flow_072
+            result:
+              value:
+                type: List<String>
+                nullable: false
+            onFailure:
+            - when:
+                predicate: Actual external claim API/conversion failure or source List cast failure in fold onSuccess;
+                  no acquisition fallback for this failure
+                args: []
+                evidence:
+                - *storedPdf_flow_072
+              handling: PROPAGATE
+              handlerEvidence: *storedPdf_flow_076
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Current stored-PDF invocation actual source prefix; no generation/PDF-client/save branch.
+                    Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: pdfRoleGroupsClaims
+                  exception: Actual boundary Throwable
+                  reason: Actual external claim API/conversion failure or source List cast failure in fold onSuccess;
+                    no acquisition fallback for this failure
+                  propagation: Keep this original occurrence through real catch, rethrow, wrapper and propagation;
+                    do not emit at a parent wrapper.
+                  evidence: *storedPdf_flow_076
+                failureCollections: *storedPdf_flow_006
+                effectDisposition: *storedPdf_flow_007
+              control:
+                kind: PROPAGATE_FAILURE
+          else:
+          - id: pdfRoleGroupsFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Use actual source fallback after failed context acquisition
+            with: {}
+            evidence:
+            - *storedPdf_flow_072
+            result:
+              value:
+                type: List<String>
+                nullable: false
+                value:
+                  literal: []
+          evidence:
+          - *storedPdf_flow_072
+          result:
+            value:
+              type: List<String>
+              nullable: false
+              then:
+                ref: $steps.pdfRoleGroupsClaims.result.value
+              else:
+                ref: $steps.pdfRoleGroupsFallback.result.value
+        - id: pdfRoleSelectedFromGroups
+          kind: ACTION
+          action: COMPUTE
+          target: Ordered first match BESLUTTER -> SAKSBEHANDLER -> VEILEDER -> UKJENT using injected RolleConfig;
+            source method returns highest actual role.
+          with:
+            groups:
+              ref: $steps.pdfRoleGroupsValue.result.value
+            rolleConfig:
+              transform: InjectedRolleConfig
+              args: []
+              evidence:
+              - *storedPdf_flow_072
+          evidence:
+          - *storedPdf_flow_072
+          result:
+            value:
+              type: BehandlerRolle
+              nullable: false
+        evidence:
+        - *storedPdf_flow_072
+        result:
+          value:
+            type: BehandlerRolle
+            nullable: false
+            then:
+              ref: $steps.pdfRoleSystem.result.value
+            else:
+              ref: $steps.pdfRoleSelectedFromGroups.result.value
+    - id: viewPdfMissing
+      kind: DECISION
+      condition:
+        all:
+        - eq:
+          - ref: $steps.pdfRoleContext.result.role
+          - literal: VEILEDER
+        - eq:
+          - ref: $steps.storedDecision.result.decision.stønadBrevPdF
+          - literal: null
+      then:
+      - id: veilederNoPdf
+        kind: END
+        raise:
+          type: FunksjonellFeil
+          evidence: &storedPdf_flow_077
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+            handler: functional absence guard
+            lines:
+              start: 63
+              end: 65
+        evidence: *storedPdf_flow_077
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Actual fresh highest role exactly VEILEDER and stored PDF null. Matching local advice uses
+              default httpStatus200 if advice/diagnostic/wrapper operations complete normally; not a successful
+              PDF result.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            step: veilederNoPdf
+            reason: Actual fresh highest role exactly VEILEDER and stored PDF null.
+            exception: FunksjonellFeil
+            propagation: Same source occurrence through client wrapping/capture/propagation; no parent re-emission.
+            evidence: *storedPdf_flow_077
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+          raise:
+            exception: FunksjonellFeil
+            evidence: *storedPdf_flow_077
+        adviceMapping:
+          scope: Matching registered local advice and normal dependent operations; not unconditional deployed response
+            guarantee.
+          status: 200
+          sourceEvidence: *storedPdf_flow_042
+          bodyOperation: Ressurs.funksjonellFeil
+      else: []
+      evidence: *storedPdf_flow_078
+      semantics: 'Left-to-right &&: fresh role is always read; first PDF condition is skipped if role is not VEILEDER.
+        No generation.'
+    - id: readStoredPdf
+      kind: ACTION
+      action: READ
+      target: Actual else-path val pdf reads the same loaded decision.stønadBrevPdF. No copying, length/nonempty/format
+        check, generation or persistence.
+      with:
+        vedtak:
+          ref: $steps.storedDecision.result.decision
+      result:
+        bytes:
+          type: ByteArray
+          nullable: true
+          normalFrom:
+            ref: $steps.storedDecision.result.decision.stønadBrevPdF
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: else stored nullable PDF and wrap
+        lines:
+          start: 66
+          end: 69
+    - id: otherPdfMissing
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.readStoredPdf.result.bytes
+        - literal: null
+      then:
+      - id: otherRoleNoPdf
+        kind: END
+        raise:
+          type: Feil
+          evidence: &storedPdf_flow_079
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+            handler: source Feil on else null
+            lines:
+              start: 66
+              end: 69
+        evidence: *storedPdf_flow_079
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Actual else-path stored PDF Elvis null; source Feil with decision id message, not invented404/500.
+              Matching local advice uses default httpStatus200 if advice/diagnostic/wrapper operations complete
+              normally; not a successful PDF result.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            step: otherRoleNoPdf
+            reason: Actual else-path stored PDF Elvis null; source Feil with decision id message, not invented404/500.
+            exception: Feil
+            propagation: Same source occurrence through client wrapping/capture/propagation; no parent re-emission.
+            evidence: *storedPdf_flow_079
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+          raise:
+            exception: Feil
+            evidence: *storedPdf_flow_079
+        adviceMapping:
+          scope: Matching registered local advice and normal dependent operations; not unconditional deployed response
+            guarantee.
+          status: 200
+          sourceEvidence: *storedPdf_flow_042
+          bodyOperation: Ressurs.failure; frontendErrorResponse diagnoses/captures original Feil first
+      else: []
+      evidence: *storedPdf_flow_078
+    - id: pdfResourceSuccess
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual Ressurs.success(pdf) with same nonnull ByteArray instance; empty ByteArray remains a valid
+        source normal value. Exact dependency wire representation is unpinned.
+      with:
+        pdf:
+          ref: $steps.readStoredPdf.result.bytes
+      result:
+        response:
+          type: Ressurs<ByteArray>
+          nullable: false
+      evidence: &storedPdf_flow_080
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: actual stored resource return
+        lines:
+          start: 63
+          end: 71
+      onFailure:
+      - when:
+          predicate: Actual external Ressurs.success invocation fails after byte value is available; no caller/source
+            catch and no generation/save follows.
+          args: []
+          evidence: *storedPdf_flow_080
+        handling: PROPAGATE
+        handlerEvidence: *storedPdf_flow_080
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current stored-PDF invocation actual source prefix; no stored-PDF read/PDF-client/save branch.
+              Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: UNKNOWN
+            step: pdfResourceSuccess
+            reason: Actual external Ressurs.success invocation fails after byte value is available; no caller/source
+              catch and no generation/save follows.
+            exception: Actual source boundary Throwable
+            propagation: Same source occurrence through client wrapping/capture/propagation; no parent re-emission.
+            evidence: *storedPdf_flow_080
+          failureCollections: *storedPdf_flow_006
+          effectDisposition: *storedPdf_flow_007
+        control:
+          kind: PROPAGATE_FAILURE
+    result:
+      response:
+        type: Ressurs<ByteArray>
+        nullable: false
+        normalFrom:
+          ref: $steps.pdfResourceSuccess.result.response
+      pdf:
+        type: ByteArray
+        nullable: false
+        normalFrom:
+          ref: $steps.readStoredPdf.result.bytes
+        semantics: Same stored bytes, only after actual method normal completion.
+    evidence: *storedPdf_flow_078
+    onFailure:
+    - when:
+        predicate: Propagate the already registered actual child occurrence only, no parent re-emission or normal
+          result read.
+        args: []
+        evidence: *storedPdf_flow_078
+      handling: PROPAGATE
+      handlerEvidence: *storedPdf_flow_078
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current stored-PDF invocation actual source prefix; no stored-PDF read/PDF-client/save branch.
+            Keep actual source occurrences once and retain earlier reached audit/cache/access observations.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        failureCollections: *storedPdf_flow_006
+        effectDisposition: *storedPdf_flow_007
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: ok
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        code: null
+        meaning: Source normal stored-PDF resource return, with original ByteArray content/identity and actual prior
+          prefix. Exact encoding/wire still unpinned.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      failureCollections: *storedPdf_flow_006
+      effectDisposition: *storedPdf_flow_007
+      return:
+        normal: true
+        value:
+          ref: $steps.storedPdfService.result.response
+    evidence: *storedPdf_flow_081
+  result:
+    requestFailures:
+      type: FailureCollection
+      nullable: false
+  collect:
+    requestFailures:
+      type: FailureCollection
+      sources:
+      - accessCachePrincipalAcquire
+      - accessCachePrincipalClaims
+      - accessDeniedPrincipalAcquire
+      - accessDeniedPrincipalClaims
+      - accessSystemAcquire
+      - accessSystemClaims
+      - accessTreatmentId
+      - auditPrincipalAcquire
+      - auditPrincipalClaims
+      - callerNameAcquire
+      - callerNameClaims
+      - documentaccessCache
+      - documentaccessCacheLookup
+      - documentaccessFailure
+      - documentaccessNoCache
+      - documentaccessPeople
+      - documentaccessRemote
+      - documentactiveIdentifier
+      - documentauditCallId
+      - documentauditMachine
+      - documentauditNoCallId
+      - documentauditNoRequest
+      - documentauditRequest
+      - documentcacheNoValue
+      - documentfallbackIdentifier
+      - documentpersonCache
+      - documentpersonCacheEntry
+      - documentpersonCachePut
+      - documenttreatmentFallback
+      - entryLogAccessDeniedPrincipalAcquire
+      - entryLogAccessDeniedPrincipalClaims
+      - entryRoleGroupsAcquire
+      - entryRoleGroupsClaims
+      - entryRolePrincipalAcquire
+      - entryRolePrincipalClaims
+      - entrySend403
+      - entrySuper
+      - otherRoleNoPdf
+      - pdfResourceSuccess
+      - pdfRoleGroupsAcquire
+      - pdfRoleGroupsClaims
+      - pdfRolePrincipalAcquire
+      - pdfRolePrincipalClaims
+      - personCachePrincipalAcquire
+      - personCachePrincipalClaims
+      - personClientSystemAcquire
+      - personClientSystemClaims
+      - roleDeniedNameAcquire
+      - roleDeniedNameClaims
+      - roleFailure
+      - roleGroupsAcquire
+      - roleGroupsClaims
+      - rolePrincipalAcquire
+      - rolePrincipalClaims
+      - storedDecision
+      - veilederNoPdf
+      availability: REACHED_PREFIX
+  evidence: *storedPdf_flow_081
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-1.yaml#/records/29
+  sourceSemanticCheck:
+    status: INTERNAL_REVIEWED_WITH_LIMITS
+    date: '2026-11-03'
+    evidence: reviews/stage-2-batch-1.yaml#/records/29
+    scope: 'This sole owner: three actual access-prefix TODOs and saved-PDF return, all nine source review scopes
+      and caller bindings; no generation or other owner audit, no external/runtime acceptance.'
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: External Ressurs/DTO declaration, JSON wrapper fields and exact wire serialization, framework binding/proxy/cache
+    ordering depend on missing pinned dependencies.
+  evidenceBoundary: Repository sources and call sites traced; build metadata/dependency sources unavailable
+  blocking: true
+  scope: Exact auth/claim/framework/provider/cache activation and callback counts, deferred getById materialization,
+    hidden exception/diagnostic/wrapper behavior and wire encoding only. Mandatory application bindings/control
+    paths have been checked.
+  allowed: Source valid-input caller/role/decision-derived ACCESS order; actual source selection/catch/put/audit
+    and declared occurrence/observation prefixes, conditional stored/empty PDF return and locally mapped source
+    guards.
+  forbidden: No /data or exact byte encoding, cache values/expiry/physical callback or HTTP counts, hidden library/diagnostic
+    failure totals, provider/proxy guarantees, commit or audit delivery. Local advice status requires normal matching
+    advice/dependencies.
+  next: Supply pinned dependencies or actual wire/proxy configuration evidence
+  status: OPEN
+failureBoundary:
+  mapping: Matching normal local advice:role failure403; actual active-ID single/audit request/callId/cache error()
+    Exception500; both explicit stored-PDF FunksjonellFeil and Feil default200 with distinct failure constructors.
+    Unknown dependency/proxy types or advice diagnostics are not blanket404/500. Normal service returns Ressurs.success(same
+    bytes).
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: role and generic Exception advice
+    lines:
+      start: 43
+      end: 53
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: Feil/FunksjonellFeil dispatch
+    lines:
+      start: 93
+      end: 105
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: both default httpStatus OK
+    lines:
+      start: 10
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+    handler: generic/functional/frontend delegation
+    lines:
+      start: 22
+      end: 30
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+    handler: Feil and functional local response construction
+    lines:
+      start: 69
+      end: 100
+ownership: Treatmentaccess validated on loadeddecision.behandling.id, not inferred from numericpathID; input vedtakId
+  not returned as anID.
+evidenceRefs: []

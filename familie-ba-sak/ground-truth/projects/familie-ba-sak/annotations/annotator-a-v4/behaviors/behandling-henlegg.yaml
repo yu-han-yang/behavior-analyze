@@ -1,0 +1,86 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-henlegg
+  projectRef: familie-ba-sak
+  name: Henlegg Behandling
+  goal: Map each henlegg reason to its own result and complete the treatment without losing the result transition.
+  triggers:
+  - operationRef: op.http.behandling-steg-controller.henlegg-behandling-og-send-brev
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#henleggBehandlingOgSendBrev
+  scenarios: []
+  branchCoverage:
+  - id: branch-henlegg-reasons
+    condition: A concrete HenleggÅrsak selects one result
+    sourceCondition: data.årsak.tilBehandlingsresultat()
+    expectedInitialState:
+      result: IKKE_VURDERT
+      status: UTREDES
+    disposition: SCENARIO
+    scenarioRefs:
+    - henlegg-by-reason
+    evidence: &id001
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#henleggBehandlingOgSendBrev
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterHenleggBehandling
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#henleggBehandlingOgSendBrev
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterHenleggBehandling
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+  scenarioTemplates:
+  - id: henlegg-by-reason
+    cases:
+    - caseId: feilaktig-opprettet
+      result: HENLAGT_FEILAKTIG_OPPRETTET
+      mutationRef: sm.behandling.henlegg-result.feilaktig-opprettet
+    - caseId: soknad-trukket
+      result: HENLAGT_SØKNAD_TRUKKET
+      mutationRef: sm.behandling.henlegg-result.soknad-trukket
+    - caseId: ugyldig-fodselshendelse
+      result: HENLAGT_AUTOMATISK_FØDSELSHENDELSE
+      mutationRef: sm.behandling.henlegg-result.ugyldig-fodselshendelse
+    - caseId: teknisk-vedlikehold
+      result: HENLAGT_TEKNISK_VEDLIKEHOLD
+      mutationRef: sm.behandling.henlegg-result.teknisk-vedlikehold
+    scenario:
+      id: henlegg-{caseId}
+      kind: MAIN
+      stateBindings:
+        result:
+          aggregateRef: Behandling
+          instanceRef: currentBehandling
+          stateDimension: resultat
+        status:
+          aggregateRef: Behandling
+          instanceRef: currentBehandling
+          stateDimension: status
+      initialState:
+        result: IKKE_VURDERT
+        status: UTREDES
+      steps:
+      - id: set-henlegg-result
+        kind: TRANSITION
+        stateRef: result
+        stateMutationRef: '{mutationRef}'
+        from: IKKE_VURDERT
+        to: '{result}'
+        evidence:
+        - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+      - id: finish-henlagt-treatment
+        kind: TRANSITION
+        stateRef: status
+        stateMutationRef: sm.behandling.henlegg-close
+        from: UTREDES
+        to: AVSLUTTET
+        evidence:
+        - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterStatusPåBehandling
+      finalState:
+        result: '{result}'
+        status: AVSLUTTET
+      outcome:
+        kind: SUCCESS
+      evidence: *id001

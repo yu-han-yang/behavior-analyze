@@ -1,0 +1,120 @@
+behavior:
+  id: B10
+  name: 执行经济一致性对账
+  goal: 领取每日批次，按数据块向经济系统发送开始、数据和结束消息，并仅在全部数据送达后完成批次。
+  trigger: op.schedule.reconciliation
+  services: [svc.familie-ba-sak, svc.economy]
+  aggregates: [agg.reconciliation-batch, agg.reconciliation-chunk]
+  initialState: {agg.reconciliation-batch: LEDIG}
+
+  chain:
+    - id: claim-batch
+      transition:
+        ref: tr.batch.claim
+        aggregate: agg.reconciliation-batch
+        from: LEDIG
+        to: TATT
+        operation: op.schedule.reconciliation
+        effect: 事务性领取当天可运行批次。
+      evidence: [ev.reconciliation.scheduler, ev.batch.service]
+    - createTask:
+        operation: op.task.reconciliation-start
+        interaction: ix.ba-task-reconciliation
+        purpose: 排队对账开始任务。
+      evidence: [ev.reconciliation.scheduler, ev.reconciliation.tasks]
+    - invoke:
+        operation: op.external.economy.reconcile-start
+        interaction: ix.ba-to-economy.reconcile-start
+        purpose: 向经济系统发送本次交易的开始消息。
+      evidence: [ev.reconciliation.tasks]
+    - action:
+        description: 查询相关支付期间并按配置块大小建立 DataChunk 与数据任务。
+      evidence: [ev.reconciliation.tasks, ev.reconciliation.test]
+    - createTask:
+        operation: op.task.reconciliation-data
+        purpose: 为每个数据块创建独立发送任务。
+      evidence: [ev.reconciliation.tasks]
+    - invoke:
+        operation: op.external.economy.reconcile-data
+        interaction: ix.ba-to-economy.reconcile-data
+        purpose: 发送当前数据块。
+      evidence: [ev.reconciliation.tasks]
+    - id: mark-chunk-sent
+      transition:
+        ref: tr.chunk.send
+        aggregate: agg.reconciliation-chunk
+        from: PENDING
+        to: SENT
+        operation: op.task.reconciliation-data
+        effect: 成功发送后将 erSendt 置为 true。
+      evidence: [ev.reconciliation.tasks, ev.reconciliation.test]
+    - createTask:
+        operation: op.task.reconciliation-finish
+        purpose: 排队等待全部数据块发送后的结束任务。
+      evidence: [ev.reconciliation.tasks, ev.reconciliation.finish-task]
+    - invoke:
+        operation: op.external.economy.reconcile-finish
+        interaction: ix.ba-to-economy.reconcile-finish
+        purpose: 全部数据块已发送后向经济系统发送结束消息。
+      evidence: [ev.reconciliation.finish-task]
+    - id: finish-batch
+      transition:
+        ref: tr.batch.finish-from-claimed
+        aggregate: agg.reconciliation-batch
+        from: TATT
+        to: FERDIG
+        operation: op.task.reconciliation-finish
+        effect: 完成自动领取的批次。
+      evidence: [ev.reconciliation.finish-task]
+    - return: outcome.reconciliation.finished
+      evidence: [ev.reconciliation.finish-task]
+
+  alternatives:
+    - id: chunks-still-pending
+      name: 结束任务等待未发送数据块
+      when: 结束任务执行时仍存在 erSendt=false 的数据块。
+      chain:
+        - transition:
+            ref: tr.batch.claim
+            aggregate: agg.reconciliation-batch
+            from: LEDIG
+            to: TATT
+            operation: op.schedule.reconciliation
+            effect: 领取批次并启动异步链。
+          evidence: [ev.reconciliation.scheduler]
+        - createTask:
+            operation: op.task.reconciliation-start
+            interaction: ix.ba-task-reconciliation
+            purpose: 创建数据块任务和结束任务。
+          evidence: [ev.reconciliation.tasks]
+        - id: wait-for-chunks
+          wait:
+            condition: 任一数据块仍未发送时，结束任务延后十五分钟重试。
+          evidence: [ev.reconciliation.finish-task]
+        - return: outcome.reconciliation.pending
+          evidence: [ev.reconciliation.finish-task]
+
+  outcomes:
+    - id: outcome.reconciliation.finished
+      kind: SUCCESS
+      paths: [main]
+      result: 所有数据块与结束消息已发送，批次完成。
+      observable: Batch.kjøreStatus 为 FERDIG，全部 DataChunk.erSendt 为 true。
+      finalState: {agg.reconciliation-batch: FERDIG, agg.reconciliation-chunk: SENT}
+      evidence: [ev.reconciliation.finish-task, ev.reconciliation.test]
+    - id: outcome.reconciliation.pending
+      kind: ACCEPTED
+      paths: [chunks-still-pending]
+      result: 批次仍被领取，结束任务等待剩余数据块。
+      observable: 批次保持 TATT，结束任务具有新的执行时间。
+      finalState: {agg.reconciliation-batch: TATT, agg.reconciliation-chunk: PENDING}
+      evidence: [ev.reconciliation.finish-task]
+
+  bindings:
+    - id: binding.reconciliation-transaction
+      from: claim-batch.aggregate.batchId
+      to: finish-batch.aggregate.batchId
+      meaning: 开始、所有数据块与结束消息共享同一 transaksjonsId 与批次标识。
+      evidence: [ev.reconciliation.tasks, ev.reconciliation.test]
+  evidence: [ev.reconciliation.scheduler, ev.reconciliation.tasks, ev.reconciliation.finish-task, ev.reconciliation.test]
+  confidence: HIGH

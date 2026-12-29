@@ -1,0 +1,2652 @@
+dslVersion: 0.2.2
+kind: Endpoint
+id: op.http.brevmottaker-controller.legg-til-brevmottaker
+method: POST
+routes:
+- /api/brevmottaker/{behandlingId}
+purpose: Authorize editable treatment, validate manual recipient against strict address-protection persons, write
+  recipient/log, then build enriched treatment response.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+  handler: BrevmottakerController.leggTilBrevmottaker
+  lines:
+    start: 32
+    end: 47
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: behandlingId
+  location: PATH
+  name: behandlingId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Treatment used for permission/editability and response enrichment
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: leggTilBrevmottaker
+    lines:
+      start: 32
+      end: 47
+- id: brevmottaker
+  location: BODY
+  name: brevmottaker
+  pointer: ''
+  type:
+    kotlin: RestBrevmottaker
+    fields:
+    - name: id
+      type: Long?
+      nullable: true
+      source: Entity.id Long on response, ignored on create
+      required: UNKNOWN
+      default: NONE
+    - name: type
+      type: MottakerType
+      nullable: false
+      enum:
+      - BRUKER_MED_UTENLANDSK_ADRESSE
+      - FULLMEKTIG
+      - VERGE
+      - DØDSBO
+      required: true
+      default: NONE
+    - name: navn
+      type: String
+      nullable: false
+      required: true
+      default: NONE
+    - name: adresselinje1
+      type: String
+      nullable: false
+      required: true
+      default: NONE
+    - name: adresselinje2
+      type: String?
+      nullable: true
+      required: UNKNOWN
+      default: NONE
+    - name: postnummer
+      type: String
+      nullable: false
+      required: true
+      default: NONE
+    - name: poststed
+      type: String
+      nullable: false
+      required: true
+      default: NONE
+    - name: landkode
+      type: String
+      nullable: false
+      required: true
+      default: NONE
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: No @Valid parameter or DTO Bean Validation annotations; DB column lengths are persistence constraints,
+      not asserted as pre-write request validation
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestBrevmottaker.kt
+      handler: RestBrevmottaker
+      lines:
+        start: 1
+        end: 26
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/Brevmottaker.kt
+      handler: Brevmottaker
+      lines:
+        start: 1
+        end: 75
+  semantics: brevmottaker
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestBrevmottaker.kt
+    handler: RestBrevmottaker
+    lines:
+      start: 1
+      end: 26
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+      handler: leggTilBrevmottaker
+      lines:
+        start: 32
+        end: 47
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: leggTilBrevmottaker
+    lines:
+      start: 32
+      end: 47
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: leggTilBrevmottaker
+    lines:
+      start: 32
+      end: 47
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: ResponseEntity<Ressurs<RestUtvidetBehandling>>>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Authorize editable treatment, validate manual recipient against strict address-protection persons,
+    write recipient/log, then build enriched treatment response.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: leggTilBrevmottaker
+    lines:
+      start: 32
+      end: 47
+flow:
+- id: entry
+  kind: ACTION
+  action: READ
+  target: azuread validation and body/path binding; role interceptor accepts SYSTEM or >=VEILEDER, rejects UKJENT
+    with sendError403 before handler
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: leggTilBrevmottaker
+    lines:
+      start: 32
+      end: 47
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: preHandle
+    lines:
+      start: 17
+      end: 31
+  details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+    UNKNOWN
+- id: systemAccess
+  kind: DECISION
+  condition:
+    predicate: SikkerhetContext.erSystemKontekst (NAVident=VL)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: harSaksbehandlerTilgang
+      lines:
+        start: 141
+        end: 149
+  then:
+  - id: systemGranted
+    kind: ACTION
+    action: READ
+    target: Return access=true; skip cache/callback/audit
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: validerTilgangTilBehandling
+      lines:
+        start: 64
+        end: 87
+  else:
+  - id: accessCache
+    kind: ACTION
+    action: READ
+    target: Lookup cache validerTilgangTilBehandling by Pair(behandlingId,NAVident); missing cache/null loader result
+      throws
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: harSaksbehandlerTilgang
+      lines:
+        start: 141
+        end: 149
+  - id: accessCacheMiss
+    kind: DECISION
+    condition:
+      predicate: No cached Boolean for treatment/principal
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: harSaksbehandlerTilgang
+        lines:
+          start: 141
+          end: 149
+    then:
+    - id: accessPeople
+      kind: ACTION
+      action: READ
+      target: Load behandling applicant/children; map actor.aktivFødselsnummer (single active ID, fails if zero/multiple)
+      with:
+        id:
+          ref: $endpoint.inputs.behandlingId
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: validerTilgangTilBehandling
+        lines:
+          start: 64
+          end: 87
+      details: PersongrunnlagService query active applicant/child actors -> null when empty -> fallback required
+        behandling.fagsak actor
+      result:
+        people:
+          type: Set<String>
+          semantics: Actual active basis applicant/child FNRs, fallback required treatment.caseactor.activeFNR when
+            no actors returned
+    - id: treatmentNoPeople
+      kind: DECISION
+      condition:
+        predicate: Applicant/children query empty -> null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: treatmentFallback
+        kind: ACTION
+        action: READ
+        target: Required treatment -> fagsak actor single active FNR
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      else:
+      - id: treatmentPeople
+        kind: ACTION
+        action: READ
+        target: Use actors from active person basis
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: auditPeople
+      kind: LOOP
+      over:
+        ref: $steps.accessPeople.result.people
+      item: item
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: audit
+        kind: ACTION
+        action: READ
+        target: 'AuditLogger.log: require HTTP request; if machine token skip CEF, else CEF requires callId (missing
+          -> exception)'
+        with:
+          event:
+            literal: UPDATE
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+          handler: fun log
+          lines:
+            start: 34
+            end: 43
+      onEmpty:
+        flow: []
+        meaning: No items evaluated; continue to next sibling
+      exit:
+        normal: After last item, continue
+        early: No source break unless explicit body control
+      onItemFailure:
+        handling: PROPAGATE
+        remaining: Not evaluated
+        completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: validerTilgangTilBehandling
+        lines:
+          start: 64
+          end: 87
+    - id: distinctPeople
+      kind: ACTION
+      action: READ
+      target: 'CacheConfig.hentCacheForSaksbehandler: distinct person IDs, cache per (NAVident,id), collect missing
+        entries'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+        handler: hentCacheForSaksbehandler
+        lines:
+          start: 77
+          end: 96
+    - id: missingPeople
+      kind: DECISION
+      condition:
+        predicate: Uncached person IDs not empty
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+          handler: hentCacheForSaksbehandler
+          lines:
+            start: 77
+            end: 96
+      then:
+      - id: accessRemote
+        kind: ACTION
+        action: SYNC_CALL
+        target: FamilieIntegrasjonerTilgangskontrollClient POST tilgang/v2/personer Nav-Tema BAR; client SYSTEM
+          skips remote and maps all true
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+        externalEffects:
+        - id: accessRemote_accessRequest
+          target: familie-integrasjoner tilgang/v2/personer
+          action: Access query
+          when: Uncached IDs and non-system context
+          evidence: &id001
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: allAccess
+      kind: ACTION
+      action: READ
+      target: Cached+loaded result values .all(harTilgang); empty response map is true; source has no cardinality
+        comparison
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: harTilgangTilPersoner
+        lines:
+          start: 59
+          end: 63
+    - id: accessDenied
+      kind: DECISION
+      condition:
+        predicate: '!harTilgang'
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: accessFailure
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Access to requested behandling denied
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Access to requested behandling denied
+            step: accessFailure
+            exception: RolleTilgangskontrollFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at accessRemote and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id001
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id001
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id002
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id002
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: pdlProtection_lookupProtection
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at pdlProtection and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: &id003
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+                handler: hentAdressebeskyttelseBolk
+                lines:
+                  start: 53
+                  end: 72
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id003
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: pdlProtection_lookupProtection
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id004
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+                handler: hentAdressebeskyttelseBolk
+                lines:
+                  start: 53
+                  end: 72
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id004
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: recipientLog_writeRecipientLog
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: &id005
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: lagre
+                lines:
+                  start: 626
+                  end: 631
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *id005
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: saveRecipient_saveRecipientRecord
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at saveRecipient and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: &id006
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                handler: leggTilBrevmottaker
+                lines:
+                  start: 30
+                  end: 43
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/Brevmottaker.kt
+                handler: Brevmottaker
+                lines:
+                  start: 1
+                  end: 75
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *id006
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at countryName and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: &id007
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id007
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: RETAINED
+            when:
+              predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id008
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id008
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+        raise:
+          type: RolleTilgangskontrollFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    else:
+    - id: cachedDenied
+      kind: DECISION
+      condition:
+        predicate: cached access=false
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: cachedAccessFailure
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Cached treatment access denied
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Cached treatment access denied
+            step: cachedAccessFailure
+            exception: RolleTilgangskontrollFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at accessRemote and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id001
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id001
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id009
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id009
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: pdlProtection_lookupProtection
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at pdlProtection and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id003
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id003
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: pdlProtection_lookupProtection
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id010
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+                handler: hentAdressebeskyttelseBolk
+                lines:
+                  start: 53
+                  end: 72
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id010
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: recipientLog_writeRecipientLog
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id005
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *id005
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: saveRecipient_saveRecipientRecord
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at saveRecipient and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id006
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *id006
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at countryName and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id007
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id007
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: RETAINED
+            when:
+              predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id011
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id011
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+        raise:
+          type: RolleTilgangskontrollFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: roleContext
+  kind: ACTION
+  action: READ
+  target: 'SikkerhetContext.hentHøyesteRolletilgangForInnloggetBruker: NAVident missing/context failure -> VL; VL
+    -> SYSTEM; else groups BESLUTTER, SAKSBEHANDLER, VEILEDER, UKJENT in order'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: hentHøyesteRolletilgangForInnloggetBruker
+    lines:
+      start: 71
+      end: 82
+- id: roleDenied
+  kind: DECISION
+  condition:
+    predicate: highestRole.nivå < SAKSBEHANDLER.nivå
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: verifiserHarTilgangTilHandling
+      lines:
+        start: 33
+        end: 43
+  then:
+  - id: roleFailure
+    kind: END
+    result:
+      http:
+        status: 403
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Minimum SAKSBEHANDLER not met
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Minimum SAKSBEHANDLER not met
+        step: roleFailure
+        exception: RolleTilgangskontrollFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: verifiserHarTilgangTilHandling
+          lines:
+            start: 33
+            end: 43
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at accessRemote and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id001
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id001
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id012
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id012
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: pdlProtection_lookupProtection
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at pdlProtection and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id003
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id003
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: pdlProtection_lookupProtection
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id013
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+            handler: hentAdressebeskyttelseBolk
+            lines:
+              start: 53
+              end: 72
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id013
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: recipientLog_writeRecipientLog
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id005
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *id005
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: saveRecipient_saveRecipientRecord
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at saveRecipient and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id006
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *id006
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at countryName and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id007
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id007
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: RETAINED
+        when:
+          predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id014
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: IntegrasjonClient
+            lines:
+              start: 73
+              end: 88
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id014
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+    raise:
+      type: RolleTilgangskontrollFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: verifiserHarTilgangTilHandling
+        lines:
+          start: 33
+          end: 43
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: readStatus
+  kind: ACTION
+  action: READ
+  target: TilgangService.validerKanRedigereBehandling -> repository.finnStatus(behandlingId)
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+    handler: validerKanRedigereBehandling
+    lines:
+      start: 131
+      end: 140
+- id: locked
+  kind: DECISION
+  condition:
+    predicate: status != UTREDES (erLåstForVidereRedigering)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+      handler: erLåstForVidereRedigering
+      lines:
+        start: 461
+        end: 465
+  then:
+  - id: lockedFailure
+    kind: END
+    result:
+      http:
+        status: 500
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Treatment locked for further editing; feilHvis uses HTTP500
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Treatment locked for further editing; feilHvis uses HTTP500
+        step: lockedFailure
+        exception: Feil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt
+          handler: validerBehandlingKanRedigeres
+          lines:
+            start: 12
+            end: 17
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at accessRemote and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id001
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id001
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id015
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id015
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: pdlProtection_lookupProtection
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at pdlProtection and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id003
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id003
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: pdlProtection_lookupProtection
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id016
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+            handler: hentAdressebeskyttelseBolk
+            lines:
+              start: 53
+              end: 72
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id016
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: recipientLog_writeRecipientLog
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id005
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *id005
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: saveRecipient_saveRecipientRecord
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at saveRecipient and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id006
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *id006
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at countryName and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id007
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id007
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: RETAINED
+        when:
+          predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id017
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: IntegrasjonClient
+            lines:
+              start: 73
+              end: 88
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id017
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+    raise:
+      type: Feil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt
+        handler: validerBehandlingKanRedigeres
+        lines:
+          start: 12
+          end: 17
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: recipientTx
+  kind: TRANSACTION
+  manager: UNKNOWN default manager
+  propagation: DEFAULT_REQUIRED_IF_STANDARD_PROXY_APPLIES
+  scope: Controller -> injected BrevmottakerService transaction; no transaction around following response enrichment
+  begin: External service proxy if active
+  commit: Before service returns to controller; participating transaction behavior depends on runtime context
+  rollback: On propagated service/runtime failure per actual advice; flush/commit and database write-role listener
+    may fail; no assertion log/write already committed before transaction exit
+  body:
+  - id: mapNewRecipient
+    kind: ACTION
+    action: COMPUTE
+    target: 'RestBrevmottaker.tilBrevMottaker: ignore supplied id; assign path behandlingId; trim postnummer and
+      poststed; copy other fields'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestBrevmottaker.kt
+      handler: tilBrevMottaker
+      lines:
+        start: 17
+        end: 26
+    result:
+      newRecipient: New Brevmottaker id defaults0; DB sequence allocates actual ID
+  - id: manualRecipients
+    kind: ACTION
+    action: READ
+    target: Read same-treatment recipients, append new non-null recipient; empty-recipient early-return branch is
+      unreachable for this entry
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/ValiderBrevmottakerService.kt
+      handler: validerAtBehandlingIkkeInneholderStrengtFortroligePersonerMedManuelleBrevmottakere
+      lines:
+        start: 16
+        end: 36
+  - id: personBasis
+    kind: ACTION
+    action: READ
+    target: PersongrunnlagService.hentAktiv nullable; no basis -> validator returns normally; nonempty søkerOgBarn
+      -> active FNRs; empty -> validator returns normally
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/ValiderBrevmottakerService.kt
+      handler: validerAtBehandlingIkkeInneholderStrengtFortroligePersonerMedManuelleBrevmottakere
+      lines:
+        start: 16
+        end: 36
+    result:
+      noBasis: Skip protection lookup and continue insert
+      emptyPeople: Skip protection lookup and continue insert
+  - id: protectionLookupNeeded
+    kind: DECISION
+    condition:
+      predicate: Active basis exists and søkerOgBarn not empty
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/ValiderBrevmottakerService.kt
+        handler: validerAtBehandlingIkkeInneholderStrengtFortroligePersonerMedManuelleBrevmottakere
+        lines:
+          start: 16
+          end: 36
+    then:
+    - id: protectionCache
+      kind: ACTION
+      action: READ
+      target: '@Cacheable adressebeskyttelsebolk shortCache keyed list; hit skips GraphQL lookup'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+        handler: hentAdressebeskyttelseBolk
+        lines:
+          start: 53
+          end: 72
+    - id: protectionCacheMiss
+      kind: DECISION
+      condition:
+        predicate: No cached address protection map
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+          handler: hentAdressebeskyttelseBolk
+          lines:
+            start: 53
+            end: 72
+      then:
+      - id: pdlProtection
+        kind: ACTION
+        action: SYNC_CALL
+        target: POST PDL/graphql with hent-adressebeskyttelse-bolk query, person identifiers; client credentials;
+          JSON headers Tema BAR and behandlingsnummer
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+          handler: hentAdressebeskyttelseBolk
+          lines:
+            start: 53
+            end: 72
+        externalEffects:
+        - id: pdlProtection_lookupProtection
+          target: PDL_URL/graphql
+          action: Batched address-protection query
+          when: Uncached nonempty persons
+          evidence: *id003
+      - id: pdlNull
+        kind: DECISION
+        condition:
+          predicate: pdlResponse.data == null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+            handler: feilsjekkOgReturnerData
+            lines:
+              start: 42
+              end: 58
+        then:
+        - id: pdlNullFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: PDL data null
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: PDL data null
+              step: pdlNullFailure
+              exception: PdlRequestException
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+                handler: feilsjekkOgReturnerData
+                lines:
+                  start: 42
+                  end: 58
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at accessRemote and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id001
+              reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+                read/request observations remain recorded; no local rollback of remote effects.
+              evidence: *id001
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence: &id018
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                  handler: validerTilgangTilBehandling
+                  lines:
+                    start: 64
+                    end: 87
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence: *id018
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: pdlProtection_lookupProtection
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at pdlProtection and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id003
+              reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+                read/request observations remain recorded; no local rollback of remote effects.
+              evidence: *id003
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: pdlProtection_lookupProtection
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence: &id019
+                - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+                  handler: hentAdressebeskyttelseBolk
+                  lines:
+                    start: 53
+                    end: 72
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence: *id019
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: recipientLog_writeRecipientLog
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id005
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence: *id005
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: saveRecipient_saveRecipientRecord
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at saveRecipient and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id006
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence: *id006
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: countryName_countryCodebookRead
+                iterations:
+                - loopId: responsePersons
+                  index:
+                    ref: $quantifiers.i0
+                - loopId: responseCitizenships
+                  index:
+                    ref: $quantifiers.i1
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at countryName and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id007
+              reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+                read/request observations remain recorded; no local rollback of remote effects.
+              evidence: *id007
+              quantification:
+                forEach:
+                - variable: i0
+                  loopId: responsePersons
+                  domain: REACHED_ITERATIONS
+                - variable: i1
+                  loopId: responseCitizenships
+                  domain: REACHED_ITERATIONS
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: countryName_countryCodebookRead
+                iterations:
+                - loopId: responsePersons
+                  index:
+                    ref: $quantifiers.i0
+                - loopId: responseCitizenships
+                  index:
+                    ref: $quantifiers.i1
+              state: RETAINED
+              when:
+                predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence: &id020
+                - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                  handler: IntegrasjonClient
+                  lines:
+                    start: 73
+                    end: 88
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence: *id020
+              quantification:
+                forEach:
+                - variable: i0
+                  loopId: responsePersons
+                  domain: REACHED_ITERATIONS
+                - variable: i1
+                  loopId: responseCitizenships
+                  domain: REACHED_ITERATIONS
+          raise:
+            type: PdlRequestException
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+              handler: feilsjekkOgReturnerData
+              lines:
+                start: 42
+                end: 58
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+      - id: pdlBadCode
+        kind: DECISION
+        condition:
+          predicate: Any returned personBolk.code != ok
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+            handler: feilsjekkOgReturnerData
+            lines:
+              start: 42
+              end: 58
+        then:
+        - id: pdlCodeFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: PDL person error
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: PDL person error
+              step: pdlCodeFailure
+              exception: PdlRequestException
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+                handler: feilsjekkOgReturnerData
+                lines:
+                  start: 42
+                  end: 58
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at accessRemote and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id001
+              reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+                read/request observations remain recorded; no local rollback of remote effects.
+              evidence: *id001
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence: &id021
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                  handler: validerTilgangTilBehandling
+                  lines:
+                    start: 64
+                    end: 87
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence: *id021
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: pdlProtection_lookupProtection
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at pdlProtection and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id003
+              reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+                read/request observations remain recorded; no local rollback of remote effects.
+              evidence: *id003
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: pdlProtection_lookupProtection
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence: &id022
+                - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+                  handler: hentAdressebeskyttelseBolk
+                  lines:
+                    start: 53
+                    end: 72
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence: *id022
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: recipientLog_writeRecipientLog
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id005
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence: *id005
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: saveRecipient_saveRecipientRecord
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at saveRecipient and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id006
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence: *id006
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: countryName_countryCodebookRead
+                iterations:
+                - loopId: responsePersons
+                  index:
+                    ref: $quantifiers.i0
+                - loopId: responseCitizenships
+                  index:
+                    ref: $quantifiers.i1
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at countryName and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: *id007
+              reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+                read/request observations remain recorded; no local rollback of remote effects.
+              evidence: *id007
+              quantification:
+                forEach:
+                - variable: i0
+                  loopId: responsePersons
+                  domain: REACHED_ITERATIONS
+                - variable: i1
+                  loopId: responseCitizenships
+                  domain: REACHED_ITERATIONS
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+                effectId: countryName_countryCodebookRead
+                iterations:
+                - loopId: responsePersons
+                  index:
+                    ref: $quantifiers.i0
+                - loopId: responseCitizenships
+                  index:
+                    ref: $quantifiers.i1
+              state: RETAINED
+              when:
+                predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence: &id023
+                - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                  handler: IntegrasjonClient
+                  lines:
+                    start: 73
+                    end: 88
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence: *id023
+              quantification:
+                forEach:
+                - variable: i0
+                  loopId: responsePersons
+                  domain: REACHED_ITERATIONS
+                - variable: i1
+                  loopId: responseCitizenships
+                  domain: REACHED_ITERATIONS
+          raise:
+            type: PdlRequestException
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+              handler: feilsjekkOgReturnerData
+              lines:
+                start: 42
+                end: 58
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+      - id: associateProtection
+        kind: ACTION
+        action: COMPUTE
+        target: personBolk.associateBy ident -> person!!; null person throws; duplicate ident last wins; no missing-request-ID
+          cardinality check
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+          handler: feilsjekkOgReturnerData
+          lines:
+            start: 42
+            end: 58
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: strictPeople
+      kind: ACTION
+      action: COMPUTE
+      target: Filter response map for any address grade STRENGT_FORTROLIG || STRENGT_FORTROLIG_UTLAND, ordered short
+        circuit; empty grades/map -> none
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+        handler: hentIdenterMedStrengtFortroligAdressebeskyttelse
+        lines:
+          start: 44
+          end: 53
+    - id: strictExists
+      kind: DECISION
+      condition:
+        predicate: Strict person identifier result not empty
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/ValiderBrevmottakerService.kt
+          handler: validerAtBehandlingIkkeInneholderStrengtFortroligePersonerMedManuelleBrevmottakere
+          lines:
+            start: 16
+            end: 36
+      then:
+      - id: strictFailure
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Manual recipients cannot combine with strict protected persons
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Manual recipients cannot combine with strict protected persons
+            step: strictFailure
+            exception: FunksjonellFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/ValiderBrevmottakerService.kt
+              handler: validerAtBehandlingIkkeInneholderStrengtFortroligePersonerMedManuelleBrevmottakere
+              lines:
+                start: 16
+                end: 36
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at accessRemote and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id001
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id001
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id024
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id024
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: pdlProtection_lookupProtection
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at pdlProtection and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id003
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id003
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: pdlProtection_lookupProtection
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id025
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+                handler: hentAdressebeskyttelseBolk
+                lines:
+                  start: 53
+                  end: 72
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id025
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: recipientLog_writeRecipientLog
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id005
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *id005
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: saveRecipient_saveRecipientRecord
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at saveRecipient and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id006
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *id006
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at countryName and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *id007
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *id007
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: RETAINED
+            when:
+              predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &id026
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *id026
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+        raise:
+          type: FunksjonellFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/ValiderBrevmottakerService.kt
+            handler: validerAtBehandlingIkkeInneholderStrengtFortroligePersonerMedManuelleBrevmottakere
+            lines:
+              start: 16
+              end: 36
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: recipientLog
+    kind: ACTION
+    action: WRITE
+    target: LoggService.opprettBrevmottakerLogg -> logRepository.save; uses actual recipient.behandlingId, principal
+      role; formatting predicates do not change write count
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+      handler: opprettBrevmottakerLogg
+      lines:
+        start: 518
+        end: 547
+    localEffects:
+    - id: recipientLog_writeRecipientLog
+      target: LOGG
+      action: Record recipient added
+      when: Recipient/validation passed
+      transaction: recipientTx
+      phase: PENDING_COMMIT
+      evidence: *id005
+  - id: saveRecipient
+    kind: ACTION
+    action: WRITE
+    target: BrevmottakerRepository.save(newRecipient); entity @EntityListeners RollestyringMotDatabase requires
+      principal>=SAKSBEHANDLER at persistence callback
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+      handler: leggTilBrevmottaker
+      lines:
+        start: 30
+        end: 43
+    localEffects:
+    - id: saveRecipient_saveRecipientRecord
+      target: BREVMOTTAKER
+      action: Insert new recipient linked to path behandlingId
+      when: Validation passed
+      transaction: recipientTx
+      phase: PENDING_COMMIT
+      evidence: *id006
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+    handler: leggTilBrevmottaker
+    lines:
+      start: 30
+      end: 43
+- id: responseTreatment
+  kind: ACTION
+  action: READ
+  target: 'Refetch treatment -> repository.finnBehandlingNullable ?: Feil'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 39
+      end: 42
+  result:
+    treatment: Behandling
+  onFailure:
+  - when: Missing treatment
+    handling: PROPAGATE
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+      handler: ApiExceptionHandler
+      lines:
+        start: 93
+        end: 104
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Treatment disappeared
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: responseTreatment
+        exception: Feil
+        reason: No treatment
+        propagation: ControllerAdvice
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at accessRemote and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id001
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id001
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id027
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id027
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: pdlProtection_lookupProtection
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at pdlProtection and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id003
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id003
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: pdlProtection_lookupProtection
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id028
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+            handler: hentAdressebeskyttelseBolk
+            lines:
+              start: 53
+              end: 72
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id028
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: recipientLog_writeRecipientLog
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id005
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *id005
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: saveRecipient_saveRecipientRecord
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at saveRecipient and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id006
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *id006
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at countryName and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *id007
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *id007
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: RETAINED
+        when:
+          predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &id029
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: IntegrasjonClient
+            lines:
+              start: 73
+              end: 88
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *id029
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+    control:
+      kind: PROPAGATE_FAILURE
+- id: responseInitialReads
+  kind: ACTION
+  action: READ
+  target: In-order query active application, active person basis, stored work distribution, optional active decision,
+    active assessment, shares, active dual-control, recovery, competences, exchange rates, foreign amounts
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  sourceCallChain:
+  - target: SøknadGrunnlagService.hentAktiv
+    result: søknadsgrunnlag?
+  - target: PersongrunnlagService.hentAktiv
+    result: personBasis? -> søkerOgBarn filter
+  - target: ArbeidsfordelingService.hentArbeidsfordelingPåBehandling
+    failure: null -> error
+  - target: VedtakRepository.findByBehandlingAndAktivOptional
+    result: decision?
+  - target: VilkårsvurderingService.hentAktivForBehandling
+    result: assessment?.personResultater
+  - target: AndelTilkjentYtelseRepository.finnAndelerTilkjentYtelseForBehandlinger(listOf(id))
+  - target: TotrinnskontrollRepository.findByBehandlingAndAktiv
+  - target: TilbakekrevingRepository.findByBehandlingId
+  - target: KompetanseRepository.finnFraBehandlingId
+  - target: ValutakursRepository.finnFraBehandlingId
+  - target: UtenlandskPeriodebeløpRepository.finnFraBehandlingId
+  result:
+    persons: 'personBasis?.søkerOgBarn ?: []'
+    personBasis: nullable
+    changes: filled next
+- id: responseLinkedChanges
+  kind: ACTION
+  action: READ
+  target: Injected @Transactional finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+    lines:
+      start: 26
+      end: 51
+  sourceTraceRef: reviews/stage-1-shared-payment-response.yaml
+  execution: Query shares then change rows; per-change per-share overlap actor && fom && tom then .periode validates
+    mandatory fields/range before wrapper catches. On returned pairs, sequential period callback then reason callback;
+    each catches only FunksjonellFeil -> copy links=[], second runs even after first catch; other errors abort.
+  transaction: Default @Transactional cross-bean read; activation/commit-flush runtime UNKNOWN; no explicit source
+    writes
+- id: responseRemainingReads
+  kind: ACTION
+  action: READ
+  target: 'In order: currency-overpayment period DTOs, EEA-refund DTOs, letter recipient DTOs'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+- id: responseLeadingFields
+  kind: ACTION
+  action: COMPUTE
+  target: Constructor args behandlingId, steg, stegTilstand, status, resultat, automatic,type,kategori,underkategori,cause,time,changedBy,workingDistribution
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+    handler: Behandling
+    lines:
+      start: 94
+      end: 95
+  failure: steg getter uses behandlingStegTilstand.last() -> empty throws before subsequent constructor args
+- id: responseApplication
+  kind: DECISION
+  condition:
+    predicate: Active application != null
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/søknad/SøknadGrunnlag.kt
+      handler: SøknadGrunnlag
+      lines:
+        start: 43
+        end: 45
+  then:
+  - id: parseApplication
+    kind: ACTION
+    action: COMPUTE
+    target: objectMapper.readValue(stored application JSON,SøknadDTO)
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/søknad/SøknadGrunnlag.kt
+      handler: SøknadGrunnlag
+      lines:
+        start: 43
+        end: 45
+    failure: Invalid JSON/schema aborts response
+  else: []
+  merge: Next sibling when selected branch completes normally
+- id: responsePersons
+  kind: LOOP
+  over:
+    ref: $steps.responseInitialReads.result.persons
+  item: person
+  index: index
+  mode: SEQUENTIAL
+  evaluation: Active basis applicant/child list; missing basis -> []
+  body:
+  - id: personDto
+    kind: ACTION
+    action: COMPUTE
+    target: 'Person.tilRestPerson: single active identifier; register history mappings, address dates, optional
+      death date'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestPerson.kt
+      handler: RestPerson
+      lines:
+        start: 24
+        end: 33
+    result:
+      citizenships: 'Mapped registerhistorikk.statsborgerskap ?: []'
+    sourceTraceRef: reviews/stage-1-shared-response.yaml
+  - id: responseCitizenships
+    kind: LOOP
+    over:
+      ref: $steps.personDto.result.citizenships
+    item: citizenship
+    index: index
+    mode: SEQUENTIAL
+    evaluation: Mapped register-history citizenship objects; null/empty -> []
+    body:
+    - id: countryName
+      kind: ACTION
+      action: SYNC_CALL
+      target: StatsborgerskapService.hentLand -> IntegrasjonClient.hentLand (dailyCache)
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+        handler: IntegrasjonClient
+        lines:
+          start: 73
+          end: 88
+      sourceCallChain: Cache hit skips method guard/call; miss non-length3 -> Feil; otherwise GET codebook -> getDataOrThrow;
+        common error wrapper; no source retry
+      result:
+        country: String
+      externalEffects:
+      - id: countryName_countryCodebookRead
+        target: FAMILIE_INTEGRASJONER_API_URL/kodeverk/landkoder/{code}
+        action: Read country name
+        when: Response person/citizenship iteration, cache miss and code length3
+        evidence: *id007
+    - id: mutateHistoryValue
+      kind: ACTION
+      action: COMPUTE
+      target: If returned lower-case name contains uoppgitt append original code; else capitalise; mutate DTO register-history
+        value only
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+        handler: PersongrunnlagService
+        lines:
+          start: 54
+          end: 62
+    onEmpty:
+      flow: []
+      meaning: No codebook lookup
+    exit:
+      normal: Continue next person/output field
+      early: No break
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: No later citizenship/person evaluated
+      completed: Memory projections not returned; previous remote/cache reads retained; earlier domain service commit
+        retained
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+      handler: PersongrunnlagService
+      lines:
+        start: 54
+        end: 62
+  onEmpty:
+    flow: []
+    meaning: persons=[]; no codebook calls
+  exit:
+    normal: Continue subsequent constructor args
+    early: No break
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Response aborts
+    completed: No response compensation for prior committed mutation; prior remote reads/cache survive
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+- id: responseAssessmentsAndBirthFilters
+  kind: ACTION
+  action: COMPUTE
+  target: Map optional assessment results or[]; each condition erVurdert=result!=IKKE_VURDERT || version>0. Then
+    query birth filters and map
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  sourceTraceRef: reviews/stage-1-shared-response.yaml
+- id: responseHasBasis
+  kind: DECISION
+  condition:
+    predicate: personBasis != null
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+      handler: VedtaksperiodeService
+      lines:
+        start: 505
+        end: 515
+  then:
+  - id: responsePaymentPeriods
+    kind: ACTION
+    action: COMPUTE
+    target: Injected default @Transactional share-combinator read -> timeline grouping and interval merge -> nonempty
+      payment periods/details; map grouped person shares
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+      handler: Utbetalingsperiode
+      lines:
+        start: 74
+        end: 97
+    sourceTraceRef: reviews/stage-1-shared-payment-response.yaml
+    failure: Combinator .periode guard, invalid timeline/date, or missing applicant/child matching any detail actor
+      -> abort response. Groups not matching person can yield null personIdent in person-share DTO.
+  else: []
+  merge: Next sibling when selected branch completes normally
+- id: responseTrailingFields
+  kind: ACTION
+  action: COMPUTE
+  target: 'In constructor order: changed-payment DTOs, nullable recovery/decision, competence maps then descending
+    fom, dual-control, active wait query+DTO, migration query, exchange maps, foreign maps, optional guardian, active
+    correction query/map, corrected-decision query/map, cached period/recipient/refund lists'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  outputCatalogRef: reviews/stage-1-shared-response.yaml
+  nullableBranches: Each optional source maps only if nonnull; otherwise null. Source-generated lists stay nonnull
+    even empty. RestSettPåVent has only deadline/cause; no wait id. No top-level version.
+  completionRules: Competence six relevant fields and inactive-country adjustment; exchange date/rate two; foreign
+    amount three. Count full->OK/partial->UFULLSTENDIG/zero->IKKE_UTFYLT.
+- id: response
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: UNKNOWN
+      code: null
+      meaning: Return enriched treatment only if remaining response trace and runtime success conditions hold
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition:
+    - effectRef:
+        definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+        effectId: accessRemote_accessRequest
+        iterations: []
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at accessRemote and its source condition held; commit/rollback
+          or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id001
+      reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+        observations remain recorded; no local rollback of remote effects.
+      evidence: *id001
+    - effectRef:
+        definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+        effectId: accessRemote_accessRequest
+        iterations: []
+      state: RETAINED
+      when:
+        predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+          exists on this path
+        args: []
+        evidence: &id030
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+        independent
+      evidence: *id030
+    - effectRef:
+        definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+        effectId: pdlProtection_lookupProtection
+        iterations: []
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at pdlProtection and its source condition held; commit/rollback
+          or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id003
+      reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+        observations remain recorded; no local rollback of remote effects.
+      evidence: *id003
+    - effectRef:
+        definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+        effectId: pdlProtection_lookupProtection
+        iterations: []
+      state: RETAINED
+      when:
+        predicate: This real effect request at pdlProtection was acknowledged successfully; no remote compensation
+          exists on this path
+        args: []
+        evidence: &id031
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+          handler: hentAdressebeskyttelseBolk
+          lines:
+            start: 53
+            end: 72
+      reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+        independent
+      evidence: *id031
+    - effectRef:
+        definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+        effectId: recipientLog_writeRecipientLog
+        iterations: []
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+          or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id005
+      reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed at
+        this boundary.
+      evidence: *id005
+    - effectRef:
+        definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+        effectId: saveRecipient_saveRecipientRecord
+        iterations: []
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at saveRecipient and its source condition held; commit/rollback
+          or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id006
+      reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed at
+        this boundary.
+      evidence: *id006
+    - effectRef:
+        definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+        effectId: countryName_countryCodebookRead
+        iterations:
+        - loopId: responsePersons
+          index:
+            ref: $quantifiers.i0
+        - loopId: responseCitizenships
+          index:
+            ref: $quantifiers.i1
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at countryName and its source condition held; commit/rollback
+          or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id007
+      reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+        observations remain recorded; no local rollback of remote effects.
+      evidence: *id007
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: responsePersons
+          domain: REACHED_ITERATIONS
+        - variable: i1
+          loopId: responseCitizenships
+          domain: REACHED_ITERATIONS
+    - effectRef:
+        definitionRef: op.http.brevmottaker-controller.legg-til-brevmottaker
+        effectId: countryName_countryCodebookRead
+        iterations:
+        - loopId: responsePersons
+          index:
+            ref: $quantifiers.i0
+        - loopId: responseCitizenships
+          index:
+            ref: $quantifiers.i1
+      state: RETAINED
+      when:
+        predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+          exists on this path
+        args: []
+        evidence: &id032
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+          handler: IntegrasjonClient
+          lines:
+            start: 73
+            end: 88
+      reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+        independent
+      evidence: *id032
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: responsePersons
+          domain: REACHED_ITERATIONS
+        - variable: i1
+          loopId: responseCitizenships
+          domain: REACHED_ITERATIONS
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  nextAction: Resolve bounded wire/runtime uncertainties for intended use; external review not requested.
+  semanticEvidence: reviews/stage-1-A-brevmottaker.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-A-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: External Ressurs/DTO declaration, JSON wrapper fields and exact wire serialization, framework binding/proxy/cache
+    ordering depend on missing pinned dependencies.
+  evidenceBoundary: Repository sources and call sites traced; build metadata/dependency sources unavailable
+  blocking: true
+  scope: Downstream JSON field binding and runtime library guarantees
+  allowed: Source-declared request/response types and explicit repository control flow
+  forbidden: Assume /data or dependency fields; infer transaction activation from annotation alone
+  next: Supply pinned dependencies or actual wire/proxy configuration evidence
+  status: OPEN
+failureBoundary:
+  mapping: JwtTokenUnauthorizedException401; RolleTilgangskontrollFeil403; Feil/FunksjonellFeil use their httpStatus
+    (default200); RessursException passes remote status/body; Forbidden403; uncaught generic Exception500
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 1
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 1
+      end: 99
+objectIdentity:
+  target: New Brevmottaker linked to path behandlingId; input id ignored
+  ownership: Treatment permission/editability validated; no user-supplied recipient ID used
+  producedRecords:
+  - recipient
+  - recipient log
+sharedEnrichmentEvidence: reviews/stage-1-shared-response.yaml

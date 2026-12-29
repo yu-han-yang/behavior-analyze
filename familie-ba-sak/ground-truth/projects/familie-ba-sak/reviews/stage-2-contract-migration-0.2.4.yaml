@@ -1,0 +1,55 @@
+artifactKind: STAGE_2_CONTRACT_MIGRATION
+contractVersion: 0.2.4
+date: '2026-10-26'
+status: IMPLEMENTED_LIMITED
+compatibility:
+  priorVersionsRemainValid: true
+  priorVersions:
+  - 0.2.0
+  - 0.2.1
+  - 0.2.2
+  - 0.2.3
+  newSemantics:
+  - Failure entries may use kind UNKNOWN only when the source explicitly catches a broad exception type and does not discriminate business versus technical classification.
+  - UNKNOWN does not represent unfinished source tracing, missing business branches, or an ordinary fact error.
+  - Preserve source step, exception boundary, control after catch, reason, evidence, and all prior failure/effect information.
+checkerUpdates:
+  - reviews/stage-2-contract-check.py accepts 0.2.4 for additive ACTION.flow and quantification gates.
+  - reviews/stage-2-check.py permits UNKNOWN only in 0.2.4 and requires exception boundary plus step and reason.
+definitions:
+- id: op.http.forvalter-controller.kjor-satsendring-for
+  definitionRef: endpoint-facts/definitions/op.http.forvalter-controller.kjor-satsendring-for.yaml
+  sourceEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: "ForvalterController.kjørSatsendringFor catch (e: Exception)"
+    lines: {start: 98, end: 109}
+  correction: Generic caught Exception can represent business or technical exception; controller logs and continues each parallel item without a type branch.
+  reviewStatus: IN_PROGRESS
+- id: op.http.forvalter-controller.lag-og-send-utbetalingsoppdrag-til-okonomi
+  definitionRef: endpoint-facts/definitions/op.http.forvalter-controller.lag-og-send-utbetalingsoppdrag-til-okonomi.yaml
+  sourceEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: "ForvalterController.lagOgSendUtbetalingsoppdragTilØkonomi catch (exception: Exception)"
+    lines: {start: 82, end: 96}
+  correction: Generic caught Exception can represent business or technical exception; controller logs and continues the request iteration without a type branch.
+  reviewStatus: IN_PROGRESS
+- id: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+  definitionRef: endpoint-facts/definitions/op.http.fagsak-controller.opprett-tilbakekrevingsbehandling.yaml
+  sourceEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+    handler: kallEksternTjenesteRessurs catch(Exception) and handleException subtype mapping
+    lines: {start: 35, end: 49}
+  correction: The helper catches broad Exception and maps by subtype, but does not distinguish business from technical classification for preserved RessursException/HttpClientErrorException; two scoped endpoint failure envelopes therefore use kind UNKNOWN at the existing helper boundary.
+  reviewStatus: INTERNAL_REVIEWED_WITH_LIMITS
+- id: op.http.fagsak-controller.oppgi-fagsakdeltagere
+  definitionRef: endpoint-facts/definitions/op.http.fagsak-controller.oppgi-fagsakdeltagere.yaml
+  sourceEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: FagsakController.oppgiFagsakdeltagere catch/fold(Throwable)
+    lines: {start: 171, end: 192}
+  correction: Adopted the existing v0.2.4 UNKNOWN failure kind for the explicit runCatching(Throwable) boundary; retained both fold.onFailure log actions before Ressurs.failure, Feil HTTP mapping and other-throwable HTTP 200. No new DSL semantic.
+  reviewStatus: INTERNAL_REVIEWED_WITH_LIMITS
+
+limits:
+  - This migration corrects only failure-kind expressibility; it does not certify the full flow, concurrency, effects, transaction boundaries, or nine review scopes of any listed Endpoint.
+  - No business code was changed and no runtime or external system was invoked.

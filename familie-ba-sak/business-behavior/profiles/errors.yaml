@@ -1,0 +1,64 @@
+profile: errors
+aspectKey: errors
+content:
+  errorTypes:
+    - id: error.functional-business
+      name: FunksjonellFeil 业务拒绝
+      category: BUSINESS
+      retryability: false until request or aggregate state changes
+      sourceDiscriminators: [FunksjonellFeil class and concrete guard message]
+      detailsContractRef: ct.error.resource
+      evidenceRefs: [ev.error.mapping]
+    - id: error.payment-manual
+      name: 支付确认需要人工跟进
+      category: TECHNICAL
+      retryability: false by automatic status handler after non-queued failure status
+      sourceDiscriminators: [StatusFraOppdrag non-KVITTERT_OK and non-LAGT_PÅ_KØ]
+      evidenceRefs: [ev.payment-status.step]
+    - id: error.reconciliation.pending
+      name: 对账仍有未发送数据块
+      category: RETRYABLE
+      retryability: true with PT15M delay and at most ten finish-task errors
+      sourceDiscriminators: [KonsistensavstemMotOppdragAvsluttTask unsent DataChunk]
+      evidenceRefs: [ev.reconciliation.finish-task]
+    - id: error.journal-external
+      name: 外部来文操作失败
+      category: TECHNICAL
+      retryability: conditional on re-read journal status
+      sourceDiscriminators: [InnkommendeJournalføringService external exception and journal not FERDIGSTILT]
+      evidenceRefs: [ev.journal.service]
+  errorMappings:
+    - id: error-map.functional-api
+      name: 功能错误 API 映射
+      errorRef: error.functional-business
+      boundaryRef: ct.error.resource
+      mapping: ApiExceptionHandler returns a Ressurs functional-error response with the source status and message.
+      preservesCause: true
+      evidenceRefs: [ev.error.mapping]
+    - id: error-map.payment-manual
+      name: 支付状态到人工跟进
+      errorRef: error.payment-manual
+      boundaryRef: ix.ba-to-economy.status
+      mapping: Persist task status MANUELL_OPPFØLGING and stop the automatic implementation chain.
+      preservesCause: true
+      evidenceRefs: [ev.payment-status.step]
+    - id: error-map.journal-boundary
+      name: 来文远端异常映射
+      errorRef: error.journal-external
+      boundaryRef: ix.ba-to-journal.update
+      mapping: Re-read the journal; recover only if FERDIGSTILT, otherwise rethrow the original exception.
+      preservesCause: true
+      evidenceRefs: [ev.journal.service]
+  recoveryMappings:
+    - id: recovery-map.journal-completed
+      name: 已完成来文恢复映射
+      errorRefs: [error.journal-external]
+      recoveryRef: B09/already-completed-recovery
+      terminalOutcomeRef: outcome.journal.recovered
+      evidenceRefs: [ev.journal.service]
+    - id: recovery-map.reconciliation-wait
+      name: 对账数据块等待映射
+      errorRefs: [error.reconciliation.pending]
+      recoveryRef: B10/chunks-still-pending/wait-for-chunks
+      terminalOutcomeRef: outcome.reconciliation.pending
+      evidenceRefs: [ev.reconciliation.finish-task]

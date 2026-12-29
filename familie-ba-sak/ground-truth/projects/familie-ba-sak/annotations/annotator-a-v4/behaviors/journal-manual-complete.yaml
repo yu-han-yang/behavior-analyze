@@ -1,0 +1,163 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.journal-manual-complete
+  projectRef: familie-ba-sak
+  name: Manually complete Journalpost
+  goal: Persist local treatment links, update and finish the remote Journalpost, and close its Oppgave with recovery.
+  triggers:
+  - operationRef: op.http.journalforing-controller.journalfor-v2
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/JournalføringController.kt#journalførV2
+  scenarios:
+  - id: link-update-and-finish-journal
+    kind: MAIN
+    stateBindings:
+      journalLink:
+        aggregateRef: DbJournalpost
+        instanceRef: journalpostTreatmentLink
+        stateDimension: association
+    initialState: &id004
+      journalLink: NON_EXISTENT
+    steps:
+    - id: transition-1-journalLink
+      kind: TRANSITION
+      stateRef: journalLink
+      stateMutationRef: sm.journal.link-to-treatment
+      from: NON_EXISTENT
+      to: LINKED
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+    - id: update-remote-journalpost
+      kind: INTERACTION
+      interactionRef: oi.local-client-call.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-journalforing-innkommendejournalforingservice.314.oppdaterjournalpost
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#oppdaterOgFerdigstill
+    - id: finish-remote-journalpost
+      kind: INTERACTION
+      interactionRef: oi.local-client-call.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-journalforing-innkommendejournalforingservice.317.ferdigstilljournalpost
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#oppdaterOgFerdigstill
+    - id: finish-journal-oppgave
+      kind: INTERACTION
+      interactionRef: oi.local-client-call.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-journalforing-innkommendejournalforingservice.321.ferdigstilloppgave
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#oppdaterOgFerdigstill
+    finalState:
+      journalLink: LINKED
+    outcome:
+      kind: SUCCESS
+    evidence: &id005
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/JournalføringController.kt#journalførV2
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#journalfør
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#oppdaterOgFerdigstill
+  - id: recover-when-journal-already-finished
+    kind: RECOVERY
+    stateBindings:
+      journalLink:
+        aggregateRef: DbJournalpost
+        instanceRef: journalpostTreatmentLink
+        stateDimension: association
+    initialState: &id006
+      journalLink: NON_EXISTENT
+    steps:
+    - id: transition-1-journalLink
+      kind: TRANSITION
+      stateRef: journalLink
+      stateMutationRef: sm.journal.link-to-treatment
+      from: NON_EXISTENT
+      to: LINKED
+      evidence: *id001
+    - id: finish-task-after-journal-recovery
+      kind: INTERACTION
+      interactionRef: oi.local-client-call.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-journalforing-innkommendejournalforingservice.325.ferdigstilloppgave
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#oppdaterOgFerdigstill
+    finalState:
+      journalLink: LINKED
+    outcome:
+      kind: RECOVERED
+    evidence: &id007
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/JournalføringController.kt#journalførV2
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#journalfør
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#oppdaterOgFerdigstill
+  - id: reject-missing-document-title
+    kind: FAILURE
+    stateBindings:
+      journalLink: &id003
+        aggregateRef: DbJournalpost
+        instanceRef: journalpostTreatmentLink
+        stateDimension: association
+    initialState: &id008
+      journalLink: NON_EXISTENT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: Any document with null or empty dokumentTittel is rejected by the controller.
+      evidence: &id002
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/JournalføringController.kt#journalførV2
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#journalfør
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+    finalState:
+      journalLink: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  - id: rollback-link-when-journal-not-finished
+    kind: FAILURE
+    stateBindings:
+      journalLink: *id003
+    initialState: &id009
+      journalLink: NON_EXISTENT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: A remote failure with journalstatus other than FERDIGSTILT is rethrown from the transactional journalfør call.
+      evidence: *id002
+    finalState:
+      journalLink: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  branchCoverage:
+  - id: branch-1-link-update-and-finish-journal
+    condition: Source path for link-update-and-finish-journal
+    sourceCondition: scenario arm link-update-and-finish-journal
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - link-update-and-finish-journal
+    evidence: *id005
+  - id: branch-2-recover-when-journal-already-finished
+    condition: Source path for recover-when-journal-already-finished
+    sourceCondition: scenario arm recover-when-journal-already-finished
+    expectedInitialState: *id006
+    disposition: SCENARIO
+    scenarioRefs:
+    - recover-when-journal-already-finished
+    evidence: *id007
+  - id: branch-3-reject-missing-document-title
+    condition: Source path for reject-missing-document-title
+    sourceCondition: scenario arm reject-missing-document-title
+    expectedInitialState: *id008
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-missing-document-title
+    evidence: *id002
+  - id: branch-4-rollback-link-when-journal-not-finished
+    condition: Source path for rollback-link-when-journal-not-finished
+    sourceCondition: scenario arm rollback-link-when-journal-not-finished
+    expectedInitialState: *id009
+    disposition: SCENARIO
+    scenarioRefs:
+    - rollback-link-when-journal-not-finished
+    evidence: *id002
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/JournalføringController.kt#journalførV2
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#journalfør
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

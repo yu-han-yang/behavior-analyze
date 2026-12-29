@@ -1,0 +1,307 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-send-til-beslutter",
+    "projectRef": "familie-ba-sak",
+    "name": "Send behandling til beslutter",
+    "goal": "Create two-step control, move the treatment to decision, and either queue manual approval or automatically approve and continue.",
+    "triggers": [
+      {
+        "operationRef": "op.http.behandling-steg-controller.send-til-beslutter",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-send-manual-to-approver",
+        "kind": "MAIN",
+        "stateBindings": {
+          "approval": {
+            "aggregateRef": "Totrinnskontroll",
+            "instanceRef": "activeApproval",
+            "stateDimension": "decisionState"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "approval": "NON_EXISTENT",
+          "status": "UTREDES"
+        },
+        "steps": [
+          {
+            "id": "validate-step",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+            ]
+          },
+          {
+            "id": "create-approval",
+            "kind": "TRANSITION",
+            "stateRef": "approval",
+            "stateMutationRef": "sm-send-approval-created",
+            "from": "NON_EXISTENT",
+            "to": "NOT_DECIDED",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "create-approval-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-create-godkjenne-vedtak-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt#opprettTask"
+            ]
+          },
+          {
+            "id": "set-decision-status",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-send-treatment-fatter",
+            "from": "UTREDES",
+            "to": "FATTER_VEDTAK",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "return-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter"
+            ]
+          }
+        ],
+        "finalState": {
+          "approval": "NOT_DECIDED",
+          "status": "FATTER_VEDTAK"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+        ]
+      },
+      {
+        "id": "sc-send-validation-failure",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "approval": {
+            "aggregateRef": "Totrinnskontroll",
+            "instanceRef": "activeApproval",
+            "stateDimension": "decisionState"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "approval": "NON_EXISTENT",
+          "status": "UTREDES"
+        },
+        "steps": [
+          {
+            "id": "validate-current-step-and-decision",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+            ]
+          },
+          {
+            "id": "return-functional-error",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter"
+            ]
+          }
+        ],
+        "finalState": {
+          "approval": "NON_EXISTENT",
+          "status": "UTREDES"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+        ]
+      }
+    ],
+    "scenarioTemplates": [
+      {
+        "id": "tpl-auto-send-and-continue",
+        "parameters": {
+          "nextTask": {
+            "values": [
+              "IverksettMotOppdragTask",
+              "JournalførVedtaksbrevTask",
+              "FerdigstillBehandlingTask"
+            ]
+          }
+        },
+        "scenario": {
+          "id": "sc-auto-send-{nextTask}",
+          "kind": "ALTERNATIVE",
+          "stateBindings": {
+            "approval": {
+              "aggregateRef": "Totrinnskontroll",
+              "instanceRef": "activeApproval",
+              "stateDimension": "decisionState"
+            },
+            "status": {
+              "aggregateRef": "Behandling",
+              "instanceRef": "treatment",
+              "stateDimension": "status"
+            }
+          },
+          "initialState": {
+            "approval": "NON_EXISTENT",
+            "status": "UTREDES"
+          },
+          "steps": [
+            {
+              "id": "create-approval",
+              "kind": "TRANSITION",
+              "stateRef": "approval",
+              "stateMutationRef": "sm-send-approval-created",
+              "from": "NON_EXISTENT",
+              "to": "NOT_DECIDED",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "set-decision-status",
+              "kind": "TRANSITION",
+              "stateRef": "status",
+              "stateMutationRef": "sm-send-treatment-fatter",
+              "from": "UTREDES",
+              "to": "FATTER_VEDTAK",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "approve-automatically",
+              "kind": "TRANSITION",
+              "stateRef": "approval",
+              "stateMutationRef": "sm-auto-approval-approved",
+              "from": "NOT_DECIDED",
+              "to": "APPROVED",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+              ]
+            },
+            {
+              "id": "set-implementing-status",
+              "kind": "TRANSITION",
+              "stateRef": "status",
+              "stateMutationRef": "sm-auto-treatment-implementing",
+              "from": "FATTER_VEDTAK",
+              "to": "IVERKSETTER_VEDTAK",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+              ]
+            },
+            {
+              "id": "persist-concrete-next-task",
+              "kind": "CREATE_TASK",
+              "interactionRef": "oi-auto-next-{nextTask}",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#opprettTask"
+              ]
+            },
+            {
+              "id": "return-automatic-treatment",
+              "kind": "RETURN",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter"
+              ]
+            }
+          ],
+          "finalState": {
+            "approval": "APPROVED",
+            "status": "IVERKSETTER_VEDTAK"
+          },
+          "outcome": {
+            "kind": "SUCCESS"
+          },
+          "evidence": [
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+          ]
+        }
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-manual",
+        "condition": "Automatic-decision service returns false.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-send-manual-to-approver"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+        ]
+      },
+      {
+        "id": "br-automatic-next-task",
+        "condition": "Automatic-decision service returns true; approved result selects one finite concrete next task.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "tpl-auto-send-and-continue"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+        ]
+      },
+      {
+        "id": "br-validation",
+        "condition": "Step validation or decision preconditions fail before persistence.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-send-validation-failure"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

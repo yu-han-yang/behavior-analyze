@@ -1,0 +1,320 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-derive-result
+  projectRef: familie-ba-sak
+  name: Derive Behandlingsresultat
+  goal: Validate treatment data, persist a concrete result, and preserve automatic migration paths.
+  triggers:
+  - operationRef: op.http.behandling-steg-controller.utled-behandlingsresultat
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#utledBehandlingsresultat
+  scenarios:
+  - id: automatic-migration-result
+    kind: ALTERNATIVE
+    stateBindings:
+      result:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: resultat
+    initialState: &id004
+      result: IKKE_VURDERT
+    steps:
+    - id: transition-1-result
+      kind: TRANSITION
+      stateRef: result
+      stateMutationRef: sm.behandling.result.automatic-migration
+      from: IKKE_VURDERT
+      to: INNVILGET
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt#settBehandlingsresultat
+    finalState:
+      result: INNVILGET
+    outcome:
+      kind: SUCCESS
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#utledBehandlingsresultat
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatService.kt#utledBehandlingsresultat
+  - id: automatic-migration-direct-implementation
+    kind: ALTERNATIVE
+    stateBindings:
+      result:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: resultat
+      status:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id005
+      result: IKKE_VURDERT
+      status: UTREDES
+    steps:
+    - id: transition-1-result
+      kind: TRANSITION
+      stateRef: result
+      stateMutationRef: sm.behandling.result.automatic-migration
+      from: IKKE_VURDERT
+      to: INNVILGET
+      evidence: *id001
+    - id: transition-2-status
+      kind: TRANSITION
+      stateRef: status
+      stateMutationRef: sm.behandling.status.automatic-direct-implementation
+      from: UTREDES
+      to: IVERKSETTER_VEDTAK
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterStatusPåBehandling
+    finalState:
+      result: INNVILGET
+      status: IVERKSETTER_VEDTAK
+    outcome:
+      kind: SUCCESS
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#utledBehandlingsresultat
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatService.kt#utledBehandlingsresultat
+  - id: reject-satsendring-without-previous
+    kind: FAILURE
+    stateBindings:
+      result: &id003
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: resultat
+    initialState: &id006
+      result: IKKE_VURDERT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: Satsendring requires a prior treatment before result derivation.
+      evidence: &id002
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#utledBehandlingsresultat
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt#utførStegOgAngiNeste
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatService.kt#utledBehandlingsresultat
+    finalState:
+      result: IKKE_VURDERT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  - id: reject-invalid-benefit-periods
+    kind: FAILURE
+    stateBindings:
+      result: *id003
+    initialState: &id007
+      result: IKKE_VURDERT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: TilkjentYtelse periods and amounts must pass validerAtTilkjentYtelseHarFornuftigePerioderOgBeløp.
+      evidence: *id002
+    finalState:
+      result: IKKE_VURDERT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  - id: reject-incomplete-payment-changes
+    kind: FAILURE
+    stateBindings:
+      result: *id003
+    initialState: &id008
+      result: IKKE_VURDERT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: All created EndretUtbetalingAndel rows must be completed before result calculation.
+      evidence: *id002
+    finalState:
+      result: IKKE_VURDERT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  - id: reject-change-after-migration-date
+    kind: FAILURE
+    stateBindings:
+      result: *id003
+    initialState: &id009
+      result: IKKE_VURDERT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: ENDRE_MIGRERINGSDATO validates that no payment change occurs after the prior migration date.
+      evidence: *id002
+    finalState:
+      result: IKKE_VURDERT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  - id: reject-unsupported-manual-migration-result
+    kind: FAILURE
+    stateBindings:
+      result: *id003
+    initialState: &id010
+      result: IKKE_VURDERT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: Manual migration rejects an avslag or partial-grant result after assignment validation.
+      evidence: *id002
+    finalState:
+      result: IKKE_VURDERT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  branchCoverage:
+  - id: branch-derived-results
+    condition: The result utility returns one concrete non-henlegg result
+    sourceCondition: skalUtledeSøknadsresultatForBehandling(behandling)
+    expectedInitialState:
+      result: IKKE_VURDERT
+    disposition: SCENARIO
+    scenarioRefs:
+    - derive-concrete-result
+    evidence: *id002
+  - id: branch-2-automatic-migration-result
+    condition: Automatic migration assigns INNVILGET
+    sourceCondition: behandling.erMigrering()
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - automatic-migration-result
+    evidence: *id002
+  - id: branch-3-automatic-migration-direct-implementation
+    condition: Automatic treatment proceeds directly to implementation
+    sourceCondition: behandlingMedOppdatertBehandlingsresultat.skalRettFraBehandlingsresultatTilIverksetting(endring)
+    expectedInitialState: *id005
+    disposition: SCENARIO
+    scenarioRefs:
+    - automatic-migration-direct-implementation
+    evidence: *id002
+  - id: branch-4-reject-satsendring-without-previous
+    condition: reject satsendring without previous
+    sourceCondition: validation arm reject-satsendring-without-previous
+    expectedInitialState: *id006
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-satsendring-without-previous
+    evidence: *id002
+  - id: branch-5-reject-invalid-benefit-periods
+    condition: reject invalid benefit periods
+    sourceCondition: validation arm reject-invalid-benefit-periods
+    expectedInitialState: *id007
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-invalid-benefit-periods
+    evidence: *id002
+  - id: branch-6-reject-incomplete-payment-changes
+    condition: reject incomplete payment changes
+    sourceCondition: validation arm reject-incomplete-payment-changes
+    expectedInitialState: *id008
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-incomplete-payment-changes
+    evidence: *id002
+  - id: branch-7-reject-change-after-migration-date
+    condition: reject change after migration date
+    sourceCondition: validation arm reject-change-after-migration-date
+    expectedInitialState: *id009
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-change-after-migration-date
+    evidence: *id002
+  - id: branch-8-reject-unsupported-manual-migration-result
+    condition: reject unsupported manual migration result
+    sourceCondition: validation arm reject-unsupported-manual-migration-result
+    expectedInitialState: *id010
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-unsupported-manual-migration-result
+    evidence: *id002
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#utledBehandlingsresultat
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt#utførStegOgAngiNeste
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatService.kt#utledBehandlingsresultat
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+  scenarioTemplates:
+  - id: derive-concrete-result
+    cases:
+    - caseId: innvilget
+      result: INNVILGET
+      mutationRef: sm.behandling.result.derived.innvilget
+    - caseId: innvilget_og_opphørt
+      result: INNVILGET_OG_OPPHØRT
+      mutationRef: sm.behandling.result.derived.innvilget_og_opphørt
+    - caseId: innvilget_og_endret
+      result: INNVILGET_OG_ENDRET
+      mutationRef: sm.behandling.result.derived.innvilget_og_endret
+    - caseId: innvilget_endret_og_opphørt
+      result: INNVILGET_ENDRET_OG_OPPHØRT
+      mutationRef: sm.behandling.result.derived.innvilget_endret_og_opphørt
+    - caseId: endret_og_fortsatt_innvilget
+      result: ENDRET_OG_FORTSATT_INNVILGET
+      mutationRef: sm.behandling.result.derived.endret_og_fortsatt_innvilget
+    - caseId: delvis_innvilget
+      result: DELVIS_INNVILGET
+      mutationRef: sm.behandling.result.derived.delvis_innvilget
+    - caseId: delvis_innvilget_og_opphørt
+      result: DELVIS_INNVILGET_OG_OPPHØRT
+      mutationRef: sm.behandling.result.derived.delvis_innvilget_og_opphørt
+    - caseId: delvis_innvilget_og_endret
+      result: DELVIS_INNVILGET_OG_ENDRET
+      mutationRef: sm.behandling.result.derived.delvis_innvilget_og_endret
+    - caseId: delvis_innvilget_endret_og_opphørt
+      result: DELVIS_INNVILGET_ENDRET_OG_OPPHØRT
+      mutationRef: sm.behandling.result.derived.delvis_innvilget_endret_og_opphørt
+    - caseId: avslått
+      result: AVSLÅTT
+      mutationRef: sm.behandling.result.derived.avslått
+    - caseId: avslått_og_opphørt
+      result: AVSLÅTT_OG_OPPHØRT
+      mutationRef: sm.behandling.result.derived.avslått_og_opphørt
+    - caseId: avslått_og_endret
+      result: AVSLÅTT_OG_ENDRET
+      mutationRef: sm.behandling.result.derived.avslått_og_endret
+    - caseId: avslått_endret_og_opphørt
+      result: AVSLÅTT_ENDRET_OG_OPPHØRT
+      mutationRef: sm.behandling.result.derived.avslått_endret_og_opphørt
+    - caseId: endret_utbetaling
+      result: ENDRET_UTBETALING
+      mutationRef: sm.behandling.result.derived.endret_utbetaling
+    - caseId: endret_uten_utbetaling
+      result: ENDRET_UTEN_UTBETALING
+      mutationRef: sm.behandling.result.derived.endret_uten_utbetaling
+    - caseId: endret_og_opphørt
+      result: ENDRET_OG_OPPHØRT
+      mutationRef: sm.behandling.result.derived.endret_og_opphørt
+    - caseId: opphørt
+      result: OPPHØRT
+      mutationRef: sm.behandling.result.derived.opphørt
+    - caseId: fortsatt_opphørt
+      result: FORTSATT_OPPHØRT
+      mutationRef: sm.behandling.result.derived.fortsatt_opphørt
+    - caseId: fortsatt_innvilget
+      result: FORTSATT_INNVILGET
+      mutationRef: sm.behandling.result.derived.fortsatt_innvilget
+    scenario:
+      id: derive-{caseId}
+      kind: MAIN
+      stateBindings:
+        result:
+          aggregateRef: Behandling
+          instanceRef: currentBehandling
+          stateDimension: resultat
+      initialState:
+        result: IKKE_VURDERT
+      steps:
+      - id: persist-derived-result
+        kind: TRANSITION
+        stateRef: result
+        stateMutationRef: '{mutationRef}'
+        from: IKKE_VURDERT
+        to: '{result}'
+        evidence:
+        - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterBehandlingsresultat
+      finalState:
+        result: '{result}'
+      outcome:
+        kind: SUCCESS
+      evidence: *id002

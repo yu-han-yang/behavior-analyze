@@ -1,0 +1,1842 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope: StegService.håndterNyBehandling, BehandlingService.opprettBehandling, registration and optional Infotrygd-feed
+  scheduling
+sourceEvidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+  handler: håndterNyBehandling
+  lines:
+    start: 84
+    end: 125
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+  handler: opprettBehandling
+  lines:
+    start: 66
+    end: 148
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+  handler: utførStegOgAngiNeste
+  lines:
+    start: 22
+    end: 56
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+  handler: håndterSteg
+  lines:
+    start: 436
+    end: 535
+orderedSteps:
+- id: creationArguments
+  kind: ACTION
+  action: COMPUTE
+  target: 'NyBehandling constructor binding first: blank applicant->Feil; migrationtype&&manualmigrationcause&&newmigrationdateNull->FunksjonellFeil;
+    (FIRST|REVIEW)&&causeSØKNAD&&receivedNull->FunksjonellFeil. Caller-specific fields preserved; no applicant identity==caseactor
+    guard here.'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    handler: BehandlingController
+    lines:
+      start: 1
+      end: 195
+  result:
+    request:
+      type: NyBehandling
+- id: creationCauseGuard
+  kind: ACTION
+  action: READ
+  target: 'HELMANUELL: latestdecided!=null&&anygrant.tom>currentmonth ->FunksjonellFeil. ENDRE: checkcause, lastdecided
+    absenttrue else grant/changecombinator erOppdatertMedSisteSatser; for each satstype exceptFINN_SVAL, source
+    latest rate maxgyldigTom and samebenefit grant.tom>=rateFOM/nonzeropercent all rate equals any latest matching
+    satstype; false->FunksjonellFeil. Others no guard.'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterNyBehandling
+    lines:
+      start: 84
+      end: 125
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: erFagsakOppdatertMedSisteSatser
+    lines:
+      start: 21
+      end: 30
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+    handler: SatsendringUtil
+    lines:
+      start: 1
+      end: 30
+  evidenceRef: reviews/stage-1-shared-payment-response.yaml
+- id: creationCase
+  kind: ACTION
+  action: READ
+  target: 'FagsakRepository.finnFagsak(id,!archived) ?: FunksjonellFeil; query active treatment and latest decided'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+    handler: opprettBehandling
+    lines:
+      start: 66
+      end: 148
+  result:
+    case:
+      type: Fagsak
+    active:
+      type: Behandling?
+    prior:
+      type: Behandling?
+- id: creationNew
+  kind: DECISION
+  condition:
+    predicate: active==null ||active.status==AVSLUTTET
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      handler: opprettBehandling
+      lines:
+        start: 66
+        end: 148
+  then:
+  - id: creationTheme
+    kind: ACTION
+    action: READ
+    target: 'Eager running category query then bestemKategoriVedOpprettelse: FIRST or REVIEW+SØKNAD and first migrationcause
+      require requestcategory; others use running. Eager running/current undercategory; runningUTVIDET wins elseoverride/current/ORDINÆR'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      handler: opprettBehandling
+      lines:
+        start: 66
+        end: 148
+    evidenceRef: reviews/stage-1-shared-treatment-theme.yaml
+  - id: creationEntity
+    kind: ACTION
+    action: COMPUTE
+    target: Construct Behandling(default active=true,statusUTREDES,resultIKKE_VURDERT,version default) +initialREGISTRERE_PERSONGRUNNLAG
+      state
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      handler: opprettBehandling
+      lines:
+        start: 66
+        end: 148
+  - id: creationTypeGuard
+    kind: ACTION
+    action: READ
+    target: 'validerBehandlingstype: TEKNISK_OPPHØR forbidden Funks; either technicaltype/cause mismatch->Feil;
+      REVURDERING without prior decided->Feil'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+      handler: validerBehandlingstype
+      lines:
+        start: 139
+        end: 161
+  - id: creationOldExists
+    kind: DECISION
+    condition:
+      predicate: active!=null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+    then:
+    - id: creationDeactivate
+      kind: ACTION
+      action: WRITE
+      target: Old active=false; lagreOgFlush THENpublisholdstats
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: lagreNyOgDeaktiverGammelBehandling
+        lines:
+          start: 192
+          end: 216
+      localEffects:
+      - id: deactivatedTreatment
+        target: BEHANDLING
+        action: saveAndFlush oldactivefalse
+        when: Oldactive exists
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+          handler: opprettBehandling
+          lines:
+            start: 66
+            end: 148
+    - id: creationOldStats
+      kind: ACTION
+      action: WRITE
+      target: SaksstatistikkEventPublisher.publiserBehandlingsstatistikk -> synchronous ApplicationListener mapper/outbox;
+        pom version resource and PDL/unit callbacks can throw after prior save
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterNyBehandling
+        lines:
+          start: 84
+          end: 125
+      localEffects:
+      - id: creationOldStatsOutbox
+        target: SAKSSTATISTIKK_MELLOMLAGRING
+        action: save outbox event
+        when: Mapper/listener succeeded
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterNyBehandling
+          lines:
+            start: 84
+            end: 125
+      evidenceRef: reviews/stage-1-shared-statistics.yaml
+    else:
+    - id: creationInfotrygd
+      kind: ACTION
+      action: SYNC_CALL
+      target: All applicant IDs inclhistorical ->Infotrygd POST /aapen-sak. Iftrue rejectFunks; else !migration
+        &&POST /lopende-barnetrygd true rejectFunks. Migration skips secondquery; requestchildIDs empty. Client
+        catchException logs/rethrows; no explicitretry.
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: harAktivInfotrygdSak
+        lines:
+          start: 217
+          end: 222
+      externalEffects:
+      - id: creationInfotrygdRead
+        target: FAMILIE_BA_INFOTRYGD_API_URL/infotrygd/barnetrygd
+        action: POST open/running queries
+        when: No oldactive and left-to-right sourceconditions
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+          handler: opprettBehandling
+          lines:
+            start: 66
+            end: 148
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: creationPersist
+    kind: ACTION
+    action: WRITE
+    target: 'lagreEllerOppdater(new,sendToDvh=false)->repository.save then fastsettBehandlendeEnhet(new,latestdecided):
+      sats copy explicitpriorunit elsePDL/unitquery, prior absentunit error; source callback details attached'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      handler: lagreNyOgDeaktiverGammelBehandling
+      lines:
+        start: 192
+        end: 216
+    sourceTrace:
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+        handler: fastsettBehandlendeEnhet
+        lines:
+          start: 65
+          end: 122
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+        handler: postFastsattBehandlendeEnhet
+        lines:
+          start: 147
+          end: 172
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+        handler: endreTilordnetEnhetPåOppgaverForBehandling
+        lines:
+          start: 182
+          end: 193
+      orderedRules:
+      - Read active unit and remember oldid/name. Satsendring uses existingunit else explicit sisteBehandlingSomErIverksatt
+        parameter copy(id0,newparent); missingparameter/priorunit->Feil; default parameternull does not autoquery
+        prior.
+      - Other treatment applicant ENKEL plus current basis child ENKEL; catch PdlPersonKanIkkeBehandlesIFagsystem
+        perchild only. Fold strictest priority STRENGT_FORTROLIG>STRENGT_FORTROLIG_UTLAND>FORTROLIG; equal retains
+        earlier; ungraded defaultnull ->applicant fallback. POST arbeidsfordeling/enhet/BAR with selectedident,
+        shortCache +Retryable Exception3/5s; singleOrNull unit elseFeil.
+      - Absentunit->save. Existing manuallyOverstyrt->retain; otherwise changedunitID->mutate id/name+save; sameID
+        does notrefreshname.
+      - 'If oldunit exists &&oldid!=newid: save unit-change LOGG then iterate unfinished DbOppgave: GETremote; statusFERDIGSTILT
+        &&typeVurderLivshendelse ->set localflagtrue(noexplicitsave); else remote.id!! PATCH oppgave/id/enhet/new?fjernMappeFraOppgave=true
+        getDataOrThrow. Zero none; uncaughtitemfailure stops remaining, priorremoteeffects retained/unknown on timeout.'
+    localEffects:
+    - id: createdTreatment
+      target: BEHANDLING
+      action: save newtreatment
+      when: Type/domain guards passed
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+    - id: createdUnit
+      target: ARBEIDSFORDELING_PA_BEHANDLING/LOGG/OPPGAVE
+      action: unitlocalwrites
+      when: Source distribution conditions
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+    externalEffects:
+    - id: creationUnitRead
+      target: PDL/familie-integrasjoner unit/tasks
+      action: Person/unit/conditional taskqueries and PATCH
+      when: NonSATS or changedunit callbacks
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+  - id: creationApplicationDate
+    kind: DECISION
+    condition:
+      predicate: request.søknadMottattDato !=null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+    then:
+    - id: creationApplicationInfo
+      kind: ACTION
+      action: WRITE
+      target: BehandlingSøknadsinfoService.lagreNedSøknadsinfo received.atStartOfDay +nullable journalpost/brevkode/digital
+        ->repository.save
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingSøknadsinfoService.kt
+        handler: lagreNedSøknadsinfo
+        lines:
+          start: 18
+          end: 28
+      localEffects:
+      - id: applicationMetadata
+        target: BEHANDLING_SOKNADSINFO
+        action: insert metadata
+        when: Receiveddate nonnull
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+          handler: opprettBehandling
+          lines:
+            start: 66
+            end: 148
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: creationNewStats
+    kind: ACTION
+    action: WRITE
+    target: SaksstatistikkEventPublisher.publiserBehandlingsstatistikk -> synchronous ApplicationListener mapper/outbox;
+      pom version resource and PDL/unit callbacks can throw after prior save
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterNyBehandling
+      lines:
+        start: 84
+        end: 125
+    localEffects:
+    - id: creationNewStatsOutbox
+      target: SAKSSTATISTIKK_MELLOMLAGRING
+      action: save outbox event
+      when: Mapper/listener succeeded
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterNyBehandling
+        lines:
+          start: 84
+          end: 125
+    evidenceRef: reviews/stage-1-shared-statistics.yaml
+  - id: creationDecision
+    kind: ACTION
+    action: WRITE
+    target: 'opprettOgInitierNyttVedtakForBehandling: currentstep must BESLUTTE orREGISTRERE_PERSONGRUNNLAG; deactivate
+      oldactive decision/saveAndFlush ifany; newdecision dateNow ifauto elsenull; kopierBegrunnelserfalse no copy;save'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      handler: opprettOgInitierNyttVedtakForBehandling
+      lines:
+        start: 156
+        end: 182
+    localEffects:
+    - id: initialDecision
+      target: VEDTAK
+      action: deactivate optional old;save new active
+      when: Newtreatment saved
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+  - id: creationLog
+    kind: ACTION
+    action: WRITE
+    target: LoggService.opprettBehandlingLogg -> source new-treatment log, childidentifiers only formatted details
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      handler: opprettBehandling
+      lines:
+        start: 66
+        end: 148
+    localEffects:
+    - id: creationLogRecord
+      target: LOGG
+      action: insert
+      when: Initialdecision saved
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+  - id: creationManualTask
+    kind: DECISION
+    condition:
+      predicate: '!automatic &&type in FIRST|REVIEW'
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+    then:
+    - id: creationTask
+      kind: ASYNC_SCHEDULE
+      continuationRef: task.opprett-oppgave
+      with:
+        behandlingId:
+          transform: newTreatment.id
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+            handler: opprettBehandling
+            lines:
+              start: 66
+              end: 148
+        oppgavetype:
+          literal: BehandleSak
+        fristForFerdigstillelse:
+          transform: LocalDate.now
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+            handler: opprettBehandling
+            lines:
+              start: 66
+              end: 148
+        tilordnetRessurs:
+          transform: NyBehandling.navIdent
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+            handler: opprettBehandling
+            lines:
+              start: 66
+              end: 148
+      mechanism: OpprettOppgaveTask.opprettTask ->TaskRepositoryWrapper.save
+      durability: PERSISTED_TASK
+      schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+        pending transaction commit
+      activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+      result:
+        task:
+          type: Task
+          identity: Dependency-generated persisted task identity; not HTTP output
+      asyncEffects:
+      - id: creationTaskSchedule
+        target: TASK
+        action: Persist task pending transaction commit
+        when: Constructor and save succeed
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterNyBehandling
+          lines:
+            start: 84
+            end: 125
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterNyBehandling
+        lines:
+          start: 84
+          end: 125
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  else:
+  - id: creationReuse
+    kind: DECISION
+    condition:
+      predicate: active.steg<BESLUTTE_VEDTAK
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+    then:
+    - id: creationReset
+      kind: ACTION
+      action: WRITE
+      target: active.leggTilBehandlingStegTilstand(FIRST), statusinitUTREDES; remove latersteps/saveTHENstats; existing
+        type/cause not overwritten by request
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+        handler: opprettBehandling
+        lines:
+          start: 66
+          end: 148
+      localEffects:
+      - id: reusedTreatment
+        target: BEHANDLING/BEHANDLING_STEG_TILSTAND
+        action: reset oldactive andsave
+        when: Openbeforedecision
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+          handler: opprettBehandling
+          lines:
+            start: 66
+            end: 148
+    - id: creationReuseStats
+      kind: ACTION
+      action: WRITE
+      target: SaksstatistikkEventPublisher.publiserBehandlingsstatistikk -> synchronous ApplicationListener mapper/outbox;
+        pom version resource and PDL/unit callbacks can throw after prior save
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterNyBehandling
+        lines:
+          start: 84
+          end: 125
+      localEffects:
+      - id: creationReuseStatsOutbox
+        target: SAKSSTATISTIKK_MELLOMLAGRING
+        action: save outbox event
+        when: Mapper/listener succeeded
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterNyBehandling
+          lines:
+            start: 84
+            end: 125
+      evidenceRef: reviews/stage-1-shared-statistics.yaml
+    else:
+    - id: creationActiveConflict
+      kind: END
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot create when active not closed and step>=BESLUTTE
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Cannot create when active not closed and step>=BESLUTTE
+          step: creationActiveConflict
+          exception: FunksjonellFeil
+          propagation: No local catch; matching ApiExceptionHandler advice
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+            handler: opprettBehandling
+            lines:
+              start: 66
+              end: 148
+        effectDisposition: []
+      raise:
+        type: FunksjonellFeil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+          handler: opprettBehandling
+          lines:
+            start: 66
+            end: 148
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: treatmentCreated
+  kind: ACTION
+  action: COMPUTE
+  target: Merge new/reused actual treatment
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+    handler: opprettBehandling
+    lines:
+      start: 66
+      end: 148
+  result:
+    treatment:
+      type: Behandling
+- id: creationChildren
+  kind: ACTION
+  action: READ
+  target: CauseBIRTH/HELMANUELL uses suppliedchildIDs; elseFIRST ->[]; REVIEW/TECH/MIGRERING ->migration allowedonlyENDRE,
+    previous latest IMPLEMENTED fallbacklatestDECIDED required, grantchildactors fromactivebasis withanygrant (no
+    date/typecutoff), sequentialPDLENKEL each catchONLYPdlPersonKanIkkeBehandlesIFagsystem skips; returnactiveFNR.
+    Otherrequesttype->Feil.
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterNyBehandling
+    lines:
+      start: 84
+      end: 125
+  result:
+    identifiers:
+      type: List<String>
+  externalEffects:
+  - id: creationChildPdl
+    target: PDL/graphql
+    action: Child ENKELquery
+    when: Prior-child branch/cachemiss
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterNyBehandling
+      lines:
+        start: 84
+        end: 125
+- id: registerrunnerAccess
+  kind: ACTION
+  action: READ
+  target: 'TilgangService.validerTilgangTilBehandling(actual treatment.id,UPDATE): systemVL true skips callbacks;
+    else Pair(id,NAVident) cache, miss active applicant/childactors thenfallbackrequiredcaseactor, peridentaudit
+    then principalpersoncache+POST, all returnedaccess values true(empty maptrue), denied403'
+  with:
+    treatment:
+      ref: $steps.treatmentCreated.result.treatment
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  evidenceRef: reviews/stage-1-shared-access.yaml
+  externalEffects:
+  - id: runnerAccessRequest
+    target: familie-integrasjoner tilgang/v2/personer
+    action: Permission query
+    when: Non-system cache misses
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+- id: registerrunnerRole
+  kind: ACTION
+  action: READ
+  target: If manualmigration &&targetBESLUTTE minimumSAKSBEHANDLER else target.tillattFor.minBy(rolelevel) orFeil;
+    source rolefallbackSYSTEM; enforce >=minimum
+  with:
+    target:
+      literal: REGISTRERE_PERSONGRUNNLAG
+    minimum:
+      literal: SAKSBEHANDLER
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+- id: registerrunnerWaiting
+  kind: DECISION
+  condition:
+    predicate: status==SATT_PÅ_VENT
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: registerrunnerWaitFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Cannot execute treatment step while waiting
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Cannot execute treatment step while waiting
+        step: runnerWaitFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: registerrunnerMachineWaiting
+  kind: DECISION
+  condition:
+    predicate: status==SATT_PÅ_MASKINELL_VENT
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: registerrunnerMachineWaitFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Cannot execute machine waiting treatment
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Cannot execute machine waiting treatment
+        step: runnerMachineWaitFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: registerrunnerClosed
+  kind: DECISION
+  condition:
+    predicate: currentstep==BEHANDLING_AVSLUTTET
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: registerrunnerClosedFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Step process cannot reopen closed treatment
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Step process cannot reopen closed treatment
+        step: runnerClosedFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: registerrunnerTooFar
+  kind: DECISION
+  condition:
+    predicate: target is handler/beslutter step &&target.order>currentstep.order
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: registerrunnerTooFarFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Requested step comes after current source step
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Requested step comes after current source step
+        step: runnerTooFarFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: registerrunnerDecisionLocked
+  kind: DECISION
+  condition:
+    predicate: currentstep==BESLUTTE_VEDTAK &&target!=BESLUTTE_VEDTAK &&!(target==HENLEGG &&reasonTECHNICAL_MAINTENANCE)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: registerrunnerLockedFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Decision step locked for other changes
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Decision step locked for other changes
+        step: runnerLockedFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: registerregisterPrevious
+  kind: ACTION
+  action: READ
+  target: hentForrigeBehandlingSomErVedtatt(current) by samecase excluding current and non-dismissed closed; max
+    activationtimestamp
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+    handler: utførStegOgAngiNeste
+    lines:
+      start: 22
+      end: 56
+  result:
+    treatment:
+      type: Behandling?
+- id: registerregisterSatsCopy
+  kind: DECISION
+  condition:
+    predicate: current.erSatsendring
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 22
+        end: 56
+  then:
+  - id: registerregisterMissingPrevious
+    kind: DECISION
+    condition:
+      predicate: previous==null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+    then:
+    - id: registerregisterMissingPriorFailure
+      kind: END
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Rate change requires prior treatment
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Rate change requires prior treatment
+          step: registerMissingPriorFailure
+          exception: Feil
+          propagation: No local catch; matching ApiExceptionHandler advice
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 22
+              end: 56
+        effectDisposition: []
+      raise:
+        type: Feil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 22
+            end: 56
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: registerregisterCopyIdentity
+    kind: ACTION
+    action: COMPUTE
+    target: hentOgLagreAktør(applicant,true); priorbasis required; children prior grants retained only if !migration&&!technical;
+      copy newbasis id0/treatment and only applicant+grantchildactors; deep person/subrecord copy
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/PersonopplysningGrunnlagForNyBehandlingService.kt
+      handler: opprettKopiAvPersonopplysningGrunnlag
+      lines:
+        start: 36
+        end: 50
+    evidenceRef: reviews/stage-1-shared-personident.yaml
+  - id: registerregisterCopySave
+    kind: ACTION
+    action: WRITE
+    target: 'PersongrunnlagService.lagreOgDeaktiverGammel: oldactive=false/saveAndFlush; save copied newbasis'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 22
+        end: 56
+    localEffects:
+    - id: copiedBasis
+      target: PO_PERSON_GRUNNLAG/PERSON graph
+      action: deactivate and save copy
+      when: SATSENDRING
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+  else:
+  - id: registerregisterIdentity
+    kind: ACTION
+    action: WRITE
+    target: hentOgLagreAktør applicant and all supplied childIDs,true sequential; previous applicant målform else
+      NB; previousgrantchildren included only !migration&&!technical
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/PersonopplysningGrunnlagForNyBehandlingService.kt
+      handler: opprettPersonopplysningGrunnlag
+      lines:
+        start: 51
+        end: 75
+    evidenceRef: reviews/stage-1-shared-personident.yaml
+    localEffects:
+    - id: registeredIdentityGraph
+      target: AKTOER/PERSONIDENT
+      action: resolve/save/deactivate identifiers
+      when: NonSATS branch PDL resolution
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+  - id: registerregisterFreshBasis
+    kind: ACTION
+    action: WRITE
+    target: 'PersongrunnlagService.hentOgLagreSøkerOgBarnINyttGrunnlag exact ordered source tree: deactivate/save
+      old, save empty new BEFORE PDL; applicant fetch then current∪previous childfetch; conditional uniqueotherparent;
+      finalsave→unit→stats'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 22
+        end: 56
+    sourceTrace:
+      artifactKind: SOURCE_TRACE_EVIDENCE
+      status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+      notAnIndependentEndpointDefinition: true
+      scope:
+      - hentOgLagreSøkerOgBarnINyttGrunnlag
+      - hentPerson
+      - hentFarEllerMedmorAktør
+      - lagreOgDeaktiverGammel
+      - relationship PDL adapter
+      - citizenship/member and employment adapters
+      - fastsettBehandlendeEnhet callbacks
+      sourceOrder:
+      - order: 1
+        action: Query old active basis; if present set active=false/saveAndFlush; save NEW EMPTY active basis for
+          treatment BEFORE PDL
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: lagreOgDeaktiverGammel
+          lines:
+            start: 324
+            end: 334
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+          lines:
+            start: 201
+            end: 260
+      - order: 2
+        action: enkelPersonInfo=erMigrering||erSatsendring short circuit; applicant type NORMAL->SØKER,other cases->BARN;
+          hentPerson employment=automatic; add applicant
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+          lines:
+            start: 201
+            end: 260
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: hentPerson
+          lines:
+            start: 261
+            end: 311
+      - order: 3
+        action: Current children union previous (distinct actor equality, current encounter order first); sequential
+          hentPerson(BARN), employment=false default; add each
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+          lines:
+            start: 201
+            end: 260
+        loop: Zero none; first/middle/last fetched/added in order; uncaught failure aborts, prior graph mutations
+          depend actual tx, remote reads retained
+      - order: 4
+        action: 'Applicant current strongest membership EØS && automatic: query relations of CURRENT child list
+          only; distinct FAR/MEDMOR actors.singleOrNull; zero/multiple skip. Exactly1 ->hentOgLagreAktør(actorId,true)
+          then add ANNENPART with employment=true'
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: hentFarEllerMedmorAktør
+          lines:
+            start: 312
+            end: 323
+      - order: 5
+        action: Save populated basis THEN fastsettBehandlendeEnhet THEN publishSaksstatistikk(case.id). Callback
+          failure follows save call, before return.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+          lines:
+            start: 201
+            end: 260
+        statisticsRef: reviews/stage-1-shared-statistics.yaml
+      personFetch:
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: hentPerson
+          lines:
+            start: 261
+            end: 311
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+          handler: hentPerson
+          lines:
+            start: 47
+            end: 103
+        mode: enkel=true ->ENKEL; false ->MED_RELASJONER_OG_REGISTERINFORMASJON; @Cacheable personopplysninger shortCache
+          actor/query; cache hit skips request/mapping
+        pdl: ActiveFNR.single ->GraphQL enum resource ->POST PDL/graphql JSON TemaBAR/behandlingsnummer. PdlUtil
+          errors not_found->PdlNotFound elsePdlRequest; mappednull->PdlRequest; person!!; no birth ->PdlPersonKanIkkeBehandlesIFagsystem;
+          first identifier statusOPPHOERT->same; parse first birth; first name/gender/death/estate contact.
+        relationMapping: Only full query maps nonnull relatedPersonsIdent through hentAktør(lagre=false), nullident
+          skipped, toSet. Permission map for relation FNRs; perrelation getValue(fnr) (missing key throws), allowed->ENKEL,
+          catch ONLY PdlPersonKanIkkeBehandlesIFagsystem and skip; denied->masked relation and system-only address-protection
+          firstgrade orUGRADERT; copy PersonInfo. Other failures propagate.
+        projection: Person fields fetched birth,name?:empty,gender?:UKJENT,caller målform/type/parent. Optional
+          opphold->[]; domestic residences keep vegadresse||matrikkeladresse||ukjentBosted; map civilstatus; flatMap
+          nationality membership/sort optionalfom; death null/blank->null elseparse/set manuallyRegistered=false.
+        employment: 'If current strongest EØS && hentArbeidsforhold: POST aareg/arbeidsforhold(activeFNR,today-5years)
+          getDataOrThrow; @Retryable Exception3attempts/5000ms if proxy active. Map nullable periods, employerOrganisasjon->orgnr,Person->offentligIdent,other/null->null.
+          Applicant flag=automatic,children=false,otherparent=true.'
+        identityEvidenceRef: reviews/stage-1-shared-personident.yaml
+        accessEvidenceRef: reviews/stage-1-shared-access.yaml
+        extraEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+          handler: hentPersoninfoMedRelasjonerOgRegisterinformasjon
+          lines:
+            start: 28
+            end: 66
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/domene/PdlHentPersonResponse.kt
+          handler: validerOmPersonKanBehandlesIFagsystem
+          lines:
+            start: 30
+            end: 59
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+          handler: feilsjekkOgReturnerData
+          lines:
+            start: 12
+            end: 41
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/arbeidsforhold/ArbeidsforholdService.kt
+          handler: hentArbeidsforhold
+          lines:
+            start: 12
+            end: 32
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/Dødsfall.kt
+          handler: lagDødsfallFraPdl
+          lines:
+            start: 64
+            end: 81
+      membership:
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/statsborgerskap/StatsborgerskapService.kt
+          handler: hentStatsborgerskapMedMedlemskap
+          lines:
+            start: 20
+            end: 80
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/statsborgerskap/StatsborgerskapService.kt
+          handler: finnMedlemskap
+          lines:
+            start: 141
+            end: 153
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/statsborgerskap/GrStatsborgerskap.kt
+          handler: finnSterkesteMedlemskap
+          lines:
+            start: 103
+            end: 114
+        orderedRules:
+        - Nordic NOR,SWE,FIN,DNK,ISL,FRO,GRL,ALA ->single NORDEN interval, no codebook.
+        - Else daily cached GET /kodeverk/landkoder/eea ->meanings[country] or[]; citizenship hentFom uses bekreftelsesdato
+          BEFORE gyldigFraOgMed.
+        - Both datesnull ->fom=today and membership at today. Otherwise flatten meaning start/end+1, filter strictly
+          within codebook1900-01-02/9990-01-01 and optionalcitizenshipbounds. Source does NOT sort/deduplicate date
+          changes; window adjacent dates including citizenshipbounds, nonlast ends next-1 (nullnext->Feil), last
+          exactend.
+        - Classification priority NORDEN ->EØS(anymeaning contains evaluation date; null evaldate passes existingperiod)
+          ->TREDJELANDSBORGER(country!=XUK) ->STATSLØS(countryXXX) ->UKJENT. XXX is captured by preceding third-country
+          branch; preserve actual priority.
+        - Current membership includes periodnull else period.erInnenfor(today). Strongest priority NORDEN,EØS,TREDJELANDSBORGER,STATSLØS,UKJENT,null.
+        loops: Zero nationality rows skip calls; per nonNordic row cachedcodebook; date/Feil failure aborts, no
+          catch
+      distribution:
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+          handler: fastsettBehandlendeEnhet
+          lines:
+            start: 65
+            end: 122
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+          handler: postFastsattBehandlendeEnhet
+          lines:
+            start: 147
+            end: 172
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+          handler: endreTilordnetEnhetPåOppgaverForBehandling
+          lines:
+            start: 182
+            end: 193
+        orderedRules:
+        - Read active unit and remember oldid/name. Satsendring uses existingunit else explicit sisteBehandlingSomErIverksatt
+          parameter copy(id0,newparent); missingparameter/priorunit->Feil; default parameternull does not autoquery
+          prior.
+        - Other treatment applicant ENKEL plus current basis child ENKEL; catch PdlPersonKanIkkeBehandlesIFagsystem
+          perchild only. Fold strictest priority STRENGT_FORTROLIG>STRENGT_FORTROLIG_UTLAND>FORTROLIG; equal retains
+          earlier; ungraded defaultnull ->applicant fallback. POST arbeidsfordeling/enhet/BAR with selectedident,
+          shortCache +Retryable Exception3/5s; singleOrNull unit elseFeil.
+        - Absentunit->save. Existing manuallyOverstyrt->retain; otherwise changedunitID->mutate id/name+save; sameID
+          does notrefreshname.
+        - 'If oldunit exists &&oldid!=newid: save unit-change LOGG then iterate unfinished DbOppgave: GETremote;
+          statusFERDIGSTILT &&typeVurderLivshendelse ->set localflagtrue(noexplicitsave); else remote.id!! PATCH
+          oppgave/id/enhet/new?fjernMappeFraOppgave=true getDataOrThrow. Zero none; uncaughtitemfailure stops remaining,
+          priorremoteeffects retained/unknown on timeout.'
+      localEffects: Old basis deactivate, empty/final new basis save and cascade person/subrecords (PERSIST/MERGE/REFRESH),
+        identity mutations, unit/log/taskflag effects occur at listed sources; method has no blanket remote rollback.
+        @EntityListeners write roles and BaseEntitet version/audit only on actual ORM writes.
+      transaction: Public fresh @Transactional only if bean proxy traversed; refresh selfcall uses outer refreshtx;
+        private/samebean helpers not new boundaries. saveAndFlush is not independent commit; runtime engine/manager/proxy/ORM/cascade/cache/retry
+        UNKNOWN.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+        handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+        lines:
+          start: 201
+          end: 260
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+        handler: hentPerson
+        lines:
+          start: 261
+          end: 311
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+        handler: lagreOgDeaktiverGammel
+        lines:
+          start: 324
+          end: 334
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonopplysningGrunnlag.kt
+        handler: PersonopplysningGrunnlag
+        lines:
+          start: 1
+          end: 97
+      runtimeUnknowns:
+      - Pinned PDL/codebook/Aareg contracts and cache/retry runtime
+      - Actual proxy/ORM flush context; Error mapping outside source Exception advice
+      externalReview:
+        status: NOT_REQUESTED
+        evidence: null
+    localEffects:
+    - id: registeredBasis
+      target: PO_PERSON_GRUNNLAG/PERSON graph
+      action: deactivate +empty/populated saves/cascade
+      when: Fresh basis branch
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+    - id: registeredUnit
+      target: ARBEIDSFORDELING_PA_BEHANDLING/LOGG/OPPGAVE
+      action: unit/log/localflag callbacks
+      when: As source distribution branches
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+    - id: registeredStats
+      target: SAKSSTATISTIKK_MELLOMLAGRING
+      action: save source event
+      when: Basis and unit callback successful
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+    externalEffects:
+    - id: registeredPdl
+      target: PDL/graphql
+      action: Applicant/child/otherparent/relatedperson queries
+      when: Corresponding sourcebranch/cache misses
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+    - id: registeredMembership
+      target: familie-integrasjoner codebook/aareg
+      action: Nationality codebook and EØS employment reads
+      when: Nonnordic membership /automatic EØS employment
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+    - id: registeredUnitRemote
+      target: familie-integrasjoner unit/task
+      action: Unitquery or reassignment PATCH
+      when: Source unit rules
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+    evidenceRef: reviews/stage-1-shared-person-basis.yaml
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: registerregisterEligibility
+  kind: ACTION
+  action: WRITE
+  target: 'VilkårsvurderingForNyBehandlingService.opprettVilkårsvurderingUtenomHovedflyt: ordered cause ENDRE_MIGRERINGSDATO,HELMANUELL,SATSENDRING,otherexceptSØKNAD/BIRTH
+    init,else noinit; source initial/copy/rule/migration branches attached'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+    handler: utførStegOgAngiNeste
+    lines:
+      start: 22
+      end: 56
+  sourceTrace:
+    artifactKind: SOURCE_TRACE_EVIDENCE
+    status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+    notAnIndependentEndpointDefinition: true
+    scope:
+    - initierVilkårsvurderingForBehandling
+    - opprettVilkårsvurderingUtenomHovedflyt and migration/Satsendring branches
+    - initial/copy/person/condition helper tree
+    - birth automatic condition evaluation
+    initializationOrder:
+    - Required active person basis; automatic &&basis.barna.empty ->IllegalStateException (condition is automatic
+      flag, despite function name birth).
+    - Read active assessment nullable. Generate new initial assessment with already-assessed child actors matched
+      against new basis, then codebook-free metrics (no business path), then determine running undercategory via
+      previous decided grants.any(erUtvidet&&tom>currentMonth).
+    - 'If previous decided exists &&no current active assessment: require previous active assessment; move copied
+      results into initial; if typeREVURDERING cap last-ending condition pertype at death date ONLY when death strictly
+      before oldTom-orinfinity AND strictly after fom; same-date boundaries do not cap. Copy prior changed-payment
+      rows id0/current treatment, THEN deactivate/save old and save new assessment.'
+    - 'Else current active assessment exists: move deep-copied results; if residual source persons remain &&!bekreftEndringerViaFrontend
+      ->FunksjonellFeil (warning formatting uses active FNR may itself fail); else deactivate/save old then save
+      new.'
+    - 'Else lagreInitielt: independently require no active assessment else error; save initial.'
+    initialSelection:
+      order: birth cause first, else !automatic manual, else blank automatic
+      birth: Read annenForelder=singleOrNull ANNENPART; choose maxByOrNull(fødselsdato) among children NOT already
+        assessed (actual max, despite variable name eldste); none ->Feil. For each applicant/child derive allowed
+        condition types, evaluate each via enum dispatch, populate dates and automatic evaluation; nested loops
+        sequential/set sort.
+      manual: For each applicant/child create condition set. fom=birth only GIFT_PARTNERSKAP/UNDER18 else null.
+        tom=death if person.erDød, ELSE18th birthday-1 for UNDER18, else null. UNDER18 OPPFYLT; marriage OPPFYLT
+        if civilstatus empty OR lateststatus(expected UOPPGITT/UGIFT), else IKKE_VURDERT; all other IKKE_VURDERT.
+        automatic flag true only UNDER18/marriage. Source latest civilstatus single list takes single even null
+        fom; multiple ->max valid fom or null.
+      blankAutomatic: Each allowed condition IKKE_VURDERT/erAutomatiskVurdert=true, no dates; parent/lastChanged
+        current treatment.
+    typeSelection:
+      NORMAL:
+        BARN:
+        - UNDER18
+        - BOR_MED_SØKER
+        - GIFT_PARTNERSKAP
+        - BOSATT_I_RIKET
+        - LOVLIG_OPPHOLD
+        SØKER: BOSATT_I_RIKET+LOVLIG_OPPHOLD; addUTVIDET only undercategoryUTVIDET
+        ANNENPART: []
+      INSTITUSJON:
+        BARN: Same five child conditions
+        SØKER: []
+        ANNENPART: []
+      BARN_ENSLIG_MINDREÅRIG:
+        BARN: Samefive+UTVIDET if extended
+        SØKER: []
+        ANNENPART: []
+    moveDeepCopy:
+      source: VilkårsvurderingUtils.flyttResultaterTilInitielt
+      rules:
+      - Uses custom deep kopier; initial copy default omits andreVurderinger, active copy includes them. New parent/person/condition
+        IDs default new; no mutation of persisted active graph in the comparison stage.
+      - Iterate initial persons. No same-actor source person ->copy generated conditions. Existing ->per initial
+        condition type match source periods; when copying from different treatment only OPPFYLT eligible, within
+        same treatment all eligible. No eligible ->keep initial; otherwise copy all eligible and remove them from
+        residual source-copy.
+      - Other assessments copied ONLY within same treatment. Additional extended condition copied when no extended
+        condition already updated AND(actor had extended grants previous ORrunning undercategoryextended); eligible
+        source extended periods same filter.
+      - Remove source-copy person if no residual conditions, otherwise update remaining. Return new initial+residual
+        copies. setSorted... clears/adds sorted set; not direct old DB deletion.
+      - 'Death cap: person basis .single actor match (zero/multiple throws); only person with death and per conditiontype
+        maxTom-orinfinity candidate; strict date inequalities.'
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+        handler: flyttResultaterTilInitielt
+        lines:
+          start: 195
+          end: 242
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+        handler: oppdaterEksisterendePerson
+        lines:
+          start: 243
+          end: 316
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+        handler: filtrerVilkårÅKopiere
+        lines:
+          start: 412
+          end: 419
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingUtils.kt
+        handler: hentVilkårsvurderingMedDødsdatoSomTomDato
+        lines:
+          start: 75
+          end: 99
+    specialCauseOrder:
+    - case: ENDRE_MIGRERINGSDATO
+      action: Require previous treatment and newdate. Pernewbasis person require exactly1 previous matching actor,
+        keep fulfilled conditions, shift selected earliest FOM pertype; copy with new parent; changed interval updates
+        lastChanged current, blank reason becomes Migrering. Save assessment then lagreNedMigreringsdato.
+    - case: HELMANUELL_MIGRERING
+      action: Require newdate. Per allowed condition OPPFYLT/nonautomatic; fom birth for UNDER18/marriage or birth
+        after migration, else migration; tom18th birthday-1 only UNDER18; save then migration date.
+    - case: SATSENDRING
+      action: Require previous and both active bases/assessment. tilKopiForNyBehandling filters persons to matching
+        new-basis actor IDs, conditions fulfilled only, does NOT copy other assessments. Copy changed-payment rows
+        id0/current treatment, save new/deactivate old.
+    - case: Other except SØKNAD/FØDSELSHENDELSE
+      action: Call generic initialization bekreftEndringerViaFrontend=true
+    - case: SØKNAD/FØDSELSHENDELSE
+      action: No out-of-main-flow initialization here (only log); later actual step may initialize
+    migrationDates:
+      fom: If birth after migration OR condition always-frombirth ->birth; else prior comparator-min fom nonnull
+        before migration ->priorfom; else migration.
+      tom: UNDER18 uses periodFom+18years-1 (source uses passed fom), else prior comparator-min tom.
+      selection: Condition type list not distinct; choose minBy periodeFom!! within eachtype; nullFom may throw;
+        copies find shifted result by originalid.
+      persist: lagreNedMigreringsdato first latest storedcase migration else latest decided if migration ->activeassessment
+        minimum nonnullFOM excluding UNDER18/marriage (no fulfilled filter). For manual endre-migreringsdato and
+        prior notnull reject new YearMonth>=previous; else save migration info.
+    automaticConditionRules:
+      UNDER18: Person current age<18 ->OPPFYLT elseIKKE_OPPFYLT; date from max(newbornreference,birth), tom18th
+        birthday-1.
+      BOR_MED_SØKER: Child address list nonempty &&any childaddress where any applicantaddress interval contains
+        full childinterval (null bounds use infinity) and same address equality; unknown-address excluded from equality.
+      GIFT_PARTNERSKAP: Filter valid-fom civilstatus. Exactly1 UOPPGITT ->OPPFYLT first, ELSEany GIFT/REGISTRERT_PARTNER
+        ->IKKE_OPPFYLT, elseOPPFYLT.
+      BOSATT_I_RIKET: Noaddresses->notfulfilled; allinvalidfom->fulfilled; latest valid address starts strictly
+        before referenceMONTH and open-ended->fulfilled; >1invalidfom->notfulfilled; else validfom nonempty &&max
+        uncovered days fromreference through today==0 ->fulfilled else not. Gap helper sorts intervals, closes previousopen
+        atnextfom-1, filters intersecting bounds; no periods gap=Duration reference-today; initial gap chooses leading
+        else trailing else0, zipNext maxgaps.
+      LOVLIG_OPPHOLD_CHILD: Always OPPFYLT (no actor remote check in rule).
+      LOVLIG_OPPHOLD_APPLICANT: 'Strongest currentmembership NORDEN->fulfilled; TREDJELAND: anyUKR->IKKE_VURDERT
+        before permitcheck; else any current permit with type!=OPPLYSNING_MANGLER ->fulfilled else not; EØS ->own
+        ongoing work(anyperiod.tom null inclnullperiod OR>=today) fulfilled; elseotherparentnull->not; not cohabiting
+        currentaddresses->not; other NORDENfulfilled,otherEØS requiresongoingwork,otherthird/stateless/unknown not,othernull
+        IKKE_VURDERT; applicantSTATSLØS/UKJENT requires validpermit else not; nullmembership IKKE_VURDERT.'
+      UTVIDET: Automatic enum dispatch throws Feil unsupported.
+      payload: Rule evaluation and objectMapper.writeValueAsString(ruleinput) occur before result record construction;
+        JSON failure propagates. Result enums source OPPFYLT/IKKE_OPPFYLT/IKKE_VURDERT; no external calls in rule
+        tree.
+    persistence:
+      order: lagreNyOgDeaktiverGammel ->lookup active ->ifnonnull setactivefalse/saveAndFlush ->save new assessment;
+        source service body no own @Transactional annotation. lagreInitielt rejects existing active before save.
+      copyChanges: EndretUtbetalingAndelService.kopier... @Transactional proxy when traversed; sequential prior-row
+        repository saves of copy(id0,new treatment), no subscriber callback in copy method. Empty rows zero saves;
+        midfailure stops, prior saves dependactualtx.
+      cascade: Assessment personResultater PERSIST/MERGE/REFRESH; child PersonResultat conditions/other assessments
+        ALL+orphanRemoval; roles/version callbacks on actual writes; deep comparison copies do not themselves delete
+        old data.
+      remote: No remote calls in init/copy/condition rule computation itself, aside from referenced type-category
+        timeline reads not remote; subsequent shared statistics/parent source may have remote work.
+    loopReview: Source sequential map/forEach/set construction; zero people/conditions may yield empty graph except
+      explicit birth-no-newchild/automatic-nochildren guards; first/middle/last records use matched parent. Uncaught
+      date/single/null/JSON/evaluation failure aborts; earlier saves/independent remote work governed by actual
+      caller tx, no generic compensation.
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+      handler: initierVilkårsvurderingForBehandling
+      lines:
+        start: 148
+        end: 199
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+      handler: opprettVilkårsvurderingUtenomHovedflyt
+      lines:
+        start: 35
+        end: 85
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+      handler: genererNyVilkårsvurderingForBehandling
+      lines:
+        start: 200
+        end: 225
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingUtils.kt
+      handler: VilkårsvurderingForNyBehandlingUtils
+      lines:
+        start: 1
+        end: 270
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/domene/Vilkår.kt
+      handler: hentVilkårFor
+      lines:
+        start: 69
+        end: 90
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårResultatUtils.kt
+      handler: VilkårResultatUtils
+      lines:
+        start: 1
+        end: 47
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingMigreringUtils.kt
+      handler: VilkårsvurderingMigreringUtils
+      lines:
+        start: 1
+        end: 77
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt
+      handler: lagreNyOgDeaktiverGammel
+      lines:
+        start: 40
+        end: 51
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/vilkårsvurdering/Regler.kt
+      handler: Regler
+      lines:
+        start: 1
+        end: 301
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/sivilstand/GrSivilstand.kt
+      handler: GrSivilstand
+      lines:
+        start: 1
+        end: 96
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/bostedsadresse/GrBostedsadresse.kt
+      handler: GrBostedsadresse
+      lines:
+        start: 1
+        end: 144
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/arbeidsforhold/GrArbeidsforhold.kt
+      handler: GrArbeidsforhold
+      lines:
+        start: 1
+        end: 54
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/opphold/GrOpphold.kt
+      handler: GrOpphold
+      lines:
+        start: 1
+        end: 98
+    runtimeUnknowns:
+    - External objectMapper/contract enum versions
+    - Actual caller proxy/ORM transactions and cascade flush timing
+    externalReview:
+      status: NOT_REQUESTED
+      evidence: null
+  localEffects:
+  - id: initialAssessment
+    target: VILKARSVURDERING graph/ENDRET_UTBETALING_ANDEL/BEHANDLING_MIGRERINGSINFO
+    action: initialize/copy/deactivate/save conditional assessment,changes,migrationdate
+    when: Cause branch executes
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 22
+        end: 56
+  evidenceRef: reviews/stage-1-shared-eligibility-initialization.yaml
+- id: registerregisterPriorSchemas
+  kind: DECISION
+  condition:
+    predicate: previousdecided!=null
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 22
+        end: 56
+  then:
+  - id: registerregisterCopyCompetence
+    kind: ACTION
+    action: WRITE
+    target: 'kompetanseService.kopierOgErstattKompetanser(previous.id,current.id): targetread first,sourceread,mapcopy,newparent,deletealltarget,saveallcopies;
+      no subscriber callback'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 22
+        end: 56
+    localEffects:
+    - id: copiedCompetence
+      target: KOMPETANSE
+      action: replace target rows
+      when: Prior exists
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+  - id: registerregisterCopyForeign
+    kind: ACTION
+    action: WRITE
+    target: utenlandskPeriodebeløpService.kopierOgErstattUtenlandskPeriodebeløp same target/source order; zero source
+      empties target; no callbacks
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 22
+        end: 56
+    localEffects:
+    - id: copiedForeign
+      target: UTENLANDSK_PERIODEBELOP
+      action: replace target rows
+      when: Prior exists
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+  - id: registerregisterCopyExchange
+    kind: ACTION
+    action: WRITE
+    target: valutakursService.kopierOgErstattValutakurser same replace order; injected public@Transactional joinscaller;
+      no callbacks
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 22
+        end: 56
+    sourceTrace:
+      evidenceId: SHARED_EOS_COPY
+      status: SOURCE_TRACED_FOR_LISTED_METHODS
+      scope: Kompetanse/UtenlandskPeriodebeløp/Valutakurs kopierOgErstatt wrappers and helper
+      order:
+      - Targetcollection read FIRST
+      - Sourcecollection read SECOND, map kopier() then medBehandlingId(target)
+      - DeleteAll ALL oldtarget rows
+      - SaveAll copied source rows
+      callbacks: NONE; copy method does not call lagreDifferanseOgVarsleAbonnenter. Do not reuse update/delete subscriber
+        flow here.
+      identity: 'Data classes kopier use copy primaryproperties: generated id inherited outside constructor resets;
+        treatmentid assigned target; source values preserved. Utenlandsk children explicitly.toSet; competence/rates
+        retain passed set reference. No source ownership compare or source-target distinction guard in helper.'
+      transaction: All three public injected copy wrappers @Transactional; helper directlyconstructed no proxy;
+        exact active caller/default tx runtime UNKNOWN. Zero source=>deletetarget and saveempty. Source map failure
+        beforedeletes; delete/save failure stops; no catch/retry/remote/async in helper.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/PeriodeOgBarnSkjemaService.kt
+        handler: fun kopierOgErstattSkjemaer
+        lines:
+          start: 48
+          end: 57
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseService.kt
+        handler: fun kopierOgErstattKompetanser
+        lines:
+          start: 36
+          end: 37
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløpService.kt
+        handler: fun kopierOgErstattUtenlandsk
+        lines:
+          start: 30
+          end: 31
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/ValutakursService.kt
+        handler: fun kopierOgErstattValuta
+        lines:
+          start: 32
+          end: 33
+      externalReview:
+        status: NOT_REQUESTED
+        evidence: null
+    localEffects:
+    - id: copiedExchange
+      target: VALUTAKURS
+      action: replace target rows
+      when: Prior exists
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/RegistrerPersongrunnlag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 22
+          end: 56
+    evidenceRef: reviews/stage-1-shared-eos-copy.yaml
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: registerregisterNext
+  kind: ACTION
+  action: COMPUTE
+  target: 'hentNesteSteg normal map: causeomregning→VILKÅRSVURDERING; TEKNISK_OPPHØR/MIGRERING ->Feil; HELMANUELL,ENDRE,TECHNICAL,SMÅBARN,SATS,other→VILKÅRSVURDERING;
+    BIRTH→FILTRERING_FØDSELSHENDELSER; SØKNAD institution→REGISTRERE_INSTITUSJON_OG_VERGE elseREGISTRERE_SØKNAD.
+    Interface pre/post are empty defaults for this target.'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BehandlingSteg.kt
+    handler: hentNesteSteg
+    lines:
+      start: 188
+      end: 377
+  result:
+    next:
+      type: StegType
+- id: registerrunnerReload
+  kind: ACTION
+  action: READ
+  target: Reload required treatment after target pre/execute/post; validate returned nextstep valid for reloadedstatus
+    elseFeil
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  result:
+    treatment:
+      type: Behandling
+- id: registerrunnerProgress
+  kind: ACTION
+  action: WRITE
+  target: 'BehandlingService.leggTilStegPåBehandlingOgSettTidligereStegSomUtført: requiredreload, entity removes
+    laterstates exceptHENLEGG, previous laststate performed unlesssamestep thennotperformed, addtargetifabsent,
+    laststate required; repository.save THENsyncstats; no generic undo of remote'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  localEffects:
+  - id: progressState
+    target: BEHANDLING/BEHANDLING_STEG_TILSTAND
+    action: save step states
+    when: Nextstep valid
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  - id: progressStats
+    target: SAKSSTATISTIKK_MELLOMLAGRING
+    action: save event
+    when: Progress save completed and mapper succeeds
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  evidenceRef: reviews/stage-1-shared-reset-progression.yaml
+  result:
+    treatment:
+      type: Behandling
+- id: creationFeedFirst
+  kind: DECISION
+  condition:
+    predicate: Actual resulting treatment.type==FØRSTEGANGSBEHANDLING
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterNyBehandling
+      lines:
+        start: 84
+        end: 125
+  then:
+  - id: creationStartFeed
+    kind: ASYNC_SCHEDULE
+    continuationRef: task.send-start-behandling-infotrygd
+    with:
+      actor:
+        transform: actualTreatment.fagsak.actor
+        args:
+        - ref: $steps.treatmentCreated.result.treatment
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterNyBehandling
+          lines:
+            start: 84
+            end: 125
+    mechanism: InfotrygdFeedService ->OpprettTaskService ->SendStartBehandlingTilInfotrygdTask.opprettTask serializes
+      activeFNR ->TaskRepositoryWrapper.save
+    durability: PERSISTED_TASK
+    schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+      pending transaction commit
+    activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+    result:
+      task:
+        type: Task
+        identity: Dependency-generated persisted task identity; not HTTP output
+    asyncEffects:
+    - id: creationStartFeedSchedule
+      target: TASK
+      action: Persist task pending transaction commit
+      when: Constructor and save succeed
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterNyBehandling
+        lines:
+          start: 84
+          end: 125
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterNyBehandling
+      lines:
+        start: 84
+        end: 125
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+context:
+  input: NyBehandling caller values preserved; HTTP input not read by reusable service, explicit request object
+    required
+  transaction: Injected public StegService @Transactional REQUIRED normally joins caller; nested samebean calls
+    add no proxy; injected BehandlingService and registration/EØS public @Transactional may join; response construction
+    by HTTP occurs after service returns. Root Journalføring outerjakarta tx can retain enclosing transaction through
+    response.
+  ownership: Required existingcase; suppliedapplicant not compared with case actor in creation; generic step permission
+    checks actual treatment applicant/children
+  failures: No compensating HTTP or remote rollback; earlier remote requests retained/unknown on local rollback,
+    TaskService persistence transaction participation requires actual pinneddependency
+continuationRefs:
+- task.opprett-oppgave
+- task.send-start-behandling-infotrygd
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

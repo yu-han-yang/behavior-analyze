@@ -1,0 +1,209 @@
+behavior:
+  id: B07
+  name: 异步执行决定并完成处理
+  goal: 将已批准决定送往经济系统，等待确认，归档并分发信函，最后关闭处理与更新案件状态。
+  trigger: op.task.implement-payment
+  services: [svc.familie-ba-sak, svc.economy, svc.journal-archive]
+  aggregates: [agg.behandling, agg.fagsak, agg.approval, agg.vedtak]
+  initialState: {agg.behandling: IVERKSETTER_VEDTAK, agg.approval: APPROVED, agg.vedtak: DECIDED}
+
+  chain:
+    - require:
+        condition: 支付份额不超过百分之百，且存在有效 APPROVED 双人控制。
+        aggregate: agg.approval
+        invariant: inv.approval.different-person
+      evidence: [ev.payment.step]
+    - id: send-payment
+      invoke:
+        operation: op.external.economy.implement
+        interaction: ix.ba-to-economy.implement
+        purpose: 生成、保存并发送支付指令；重复请求的 409 视为幂等成功。
+      evidence: [ev.payment.step, ev.payment.service]
+    - createTask:
+        operation: op.task.poll-payment-status
+        interaction: ix.ba-task-payment-status
+        purpose: 排队查询经济系统执行状态。
+      evidence: [ev.payment.task, ev.payment-status.task]
+    - wait:
+        condition: 经济系统返回最终支付状态。
+      evidence: [ev.payment-status.step]
+    - id: poll-payment-ok
+      observe:
+        operation: op.external.economy.status
+        interaction: ix.ba-to-economy.status
+        purpose: 确认状态为 KVITTERT_OK。
+      evidence: [ev.payment-status.step]
+    - createTask:
+        operation: op.task.journal-decision-letter
+        interaction: ix.ba-task-letter-journal
+        purpose: 排队将决定信归档到外部文档系统。
+      evidence: [ev.payment-status.task, ev.letter-journal.task]
+    - invoke:
+        operation: op.external.journal.archive-outgoing
+        interaction: ix.ba-to-journal.archive-outgoing
+        purpose: 为每个收件人创建外发归档记录。
+      evidence: [ev.letter-journal.step]
+    - createTask:
+        operation: op.task.distribute-decision-letter
+        purpose: 排队向收件人分发决定信。
+      evidence: [ev.letter-journal.step, ev.letter-distribute.step]
+    - createTask:
+        operation: op.task.finish-treatment
+        interaction: ix.ba-task-finish
+        purpose: 信函链完成后排队关闭处理。
+      evidence: [ev.letter-distribute.step, ev.finish.task]
+    - id: finish-treatment-running
+      transition:
+        ref: tr.behandling.finish
+        aggregate: agg.behandling
+        from: IVERKSETTER_VEDTAK
+        to: AVSLUTTET
+        operation: op.task.finish-treatment
+        effect: 关闭已完成外部执行与信函处理的处理。
+      evidence: [ev.finish.task, ev.finish.step]
+    - transition:
+        ref: tr.fagsak.mark-running
+        aggregate: agg.fagsak
+        from: ANY
+        to: LØPENDE
+        operation: op.task.finish-treatment
+        effect: 当前或未来仍有支付时保持案件持续。
+      evidence: [ev.finish.step]
+    - return: outcome.implementation.finished-running
+      evidence: [ev.finish.step]
+
+  alternatives:
+    - id: finished-and-closed-case
+      name: 完成处理并关闭无持续支付案件
+      when: 支付确认、信函链均成功，但最新决定没有当前或未来支付。
+      chain:
+        - invoke:
+            operation: op.external.economy.implement
+            interaction: ix.ba-to-economy.implement
+            purpose: 发送支付指令。
+          evidence: [ev.payment.service]
+        - createTask:
+            operation: op.task.poll-payment-status
+            interaction: ix.ba-task-payment-status
+            purpose: 排队支付状态查询。
+          evidence: [ev.payment.task]
+        - wait:
+            condition: 经济系统返回 KVITTERT_OK。
+          evidence: [ev.payment-status.step]
+        - createTask:
+            operation: op.task.journal-decision-letter
+            interaction: ix.ba-task-letter-journal
+            purpose: 排队决定信归档与后续分发。
+          evidence: [ev.payment-status.task, ev.letter-journal.step]
+        - createTask:
+            operation: op.task.finish-treatment
+            interaction: ix.ba-task-finish
+            purpose: 信函处理完成后排队关闭处理。
+          evidence: [ev.letter-distribute.step, ev.finish.task]
+        - transition:
+            ref: tr.behandling.finish
+            aggregate: agg.behandling
+            from: IVERKSETTER_VEDTAK
+            to: AVSLUTTET
+            operation: op.task.finish-treatment
+            effect: 关闭处理。
+          evidence: [ev.finish.step]
+        - transition:
+            ref: tr.fagsak.close-after-treatment
+            aggregate: agg.fagsak
+            from: ANY
+            to: AVSLUTTET
+            operation: op.task.finish-treatment
+            effect: 无持续支付时关闭案件。
+          evidence: [ev.finish.step]
+        - return: outcome.implementation.finished-closed
+          evidence: [ev.finish.step]
+
+    - id: payment-queued
+      name: 经济系统仍排队
+      when: 状态查询返回 LAGT_PÅ_KØ。
+      chain:
+        - invoke:
+            operation: op.external.economy.implement
+            interaction: ix.ba-to-economy.implement
+            purpose: 发送支付指令。
+          evidence: [ev.payment.service]
+        - createTask:
+            operation: op.task.poll-payment-status
+            interaction: ix.ba-task-payment-status
+            purpose: 排队支付状态查询。
+          evidence: [ev.payment.task]
+        - id: wait-payment-retry
+          wait:
+            condition: LAGT_PÅ_KØ 时按已运行时长延后一分钟或十五分钟重试。
+          evidence: [ev.payment-status.step]
+        - return: outcome.implementation.pending
+          evidence: [ev.payment-status.step]
+
+    - id: payment-manual-follow-up
+      name: 支付状态需要人工跟进
+      when: 状态既不是 KVITTERT_OK 也不是 LAGT_PÅ_KØ。
+      chain:
+        - invoke:
+            operation: op.external.economy.implement
+            interaction: ix.ba-to-economy.implement
+            purpose: 发送支付指令。
+          evidence: [ev.payment.service]
+        - createTask:
+            operation: op.task.poll-payment-status
+            interaction: ix.ba-task-payment-status
+            purpose: 排队支付状态查询。
+          evidence: [ev.payment.task]
+        - id: poll-payment-failure
+          observe:
+            operation: op.external.economy.status
+            interaction: ix.ba-to-economy.status
+            purpose: 收到需要人工跟进的非成功状态并将任务标为 MANUELL_OPPFØLGING。
+          evidence: [ev.payment-status.step]
+        - return: outcome.implementation.manual
+          evidence: [ev.payment-status.step]
+
+  outcomes:
+    - id: outcome.implementation.finished-running
+      kind: SUCCESS
+      paths: [main]
+      result: 决定已执行、信函已处理、处理已关闭且案件继续运行。
+      observable: 处理为 AVSLUTTET，案件为 LØPENDE。
+      finalState: {agg.behandling: AVSLUTTET, agg.fagsak: LØPENDE, agg.vedtak: DECIDED}
+      evidence: [ev.finish.step, ev.letter-journal.step]
+    - id: outcome.implementation.finished-closed
+      kind: SUCCESS
+      paths: [finished-and-closed-case]
+      result: 决定链完成，处理和无持续支付案件均已关闭。
+      observable: 处理与案件均为 AVSLUTTET。
+      finalState: {agg.behandling: AVSLUTTET, agg.fagsak: AVSLUTTET, agg.vedtak: DECIDED}
+      evidence: [ev.finish.step]
+    - id: outcome.implementation.pending
+      kind: ACCEPTED
+      paths: [payment-queued]
+      result: 支付仍在经济系统队列中，状态任务计划重试。
+      observable: 处理保持 IVERKSETTER_VEDTAK，任务带新的执行时间。
+      finalState: {agg.behandling: IVERKSETTER_VEDTAK, agg.vedtak: DECIDED}
+      evidence: [ev.payment-status.step]
+    - id: outcome.implementation.manual
+      kind: PARTIAL_FAILURE
+      paths: [payment-manual-follow-up]
+      result: 支付指令已发送但确认失败，后续信函与关闭步骤未执行。
+      observable: 状态任务为 MANUELL_OPPFØLGING，处理保持 IVERKSETTER_VEDTAK。
+      finalState: {agg.behandling: IVERKSETTER_VEDTAK, agg.vedtak: DECIDED}
+      residualState: 外部经济系统可能已接收支付指令；本服务保留待人工处置的任务。
+      failure:
+        failingStep: poll-payment-failure
+        discriminator: StatusFraOppdrag non-KVITTERT_OK and non-LAGT_PÅ_KØ
+        condition: 外部返回不可自动继续的支付状态。
+        violatedRule: 只有 KVITTERT_OK 可以进入信函与完成链。
+      evidence: [ev.payment-status.step]
+
+  bindings:
+    - id: binding.implementation-treatment
+      from: trigger.task.payload.behandlingId
+      to: finish-treatment-running.aggregate.behandlingId
+      meaning: 支付、状态轮询、信函和完成任务沿用同一 behandlingId。
+      evidence: [ev.payment.task, ev.payment-status.task, ev.finish.task]
+  evidence: [ev.payment.task, ev.payment.service, ev.payment-status.step, ev.finish.step]
+  confidence: HIGH

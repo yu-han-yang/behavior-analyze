@@ -1,0 +1,43 @@
+profile: consistency
+aspectKey: consistency
+content:
+  transactionScopes:
+    - id: tx.pause-treatment
+      name: 暂停处理本地事务
+      boundary: SettPåVentService transactional methods
+      operationRefs: [op.behandling.pause, op.behandling.update-pause, op.behandling.resume]
+      resourceRefs: [agg.behandling, agg.pause-record]
+      aggregateRefs: [agg.behandling, agg.pause-record]
+      atomicity: 本地状态更新在单个数据库事务中；外部工作任务更新不与本地数据库原子提交。
+      propagation: REQUIRED
+      evidenceRefs: [ev.pause.service]
+    - id: tx.incoming-journal
+      name: 来文归档本地事务
+      boundary: InnkommendeJournalføringService.journalfør transactional method
+      operationRefs: [op.journal.archive]
+      resourceRefs: [agg.journal-link, agg.behandling, agg.fagsak]
+      aggregateRefs: [agg.journal-link, agg.behandling, agg.fagsak]
+      atomicity: 本地关联与可选案件处理创建可回滚；外部来文和工作任务调用不可纳入同一原子事务。
+      propagation: REQUIRED
+      evidenceRefs: [ev.journal.service]
+  atomicityGroups:
+    - id: atomicity.journal-and-task
+      name: 来文与工作任务非原子效果组
+      memberRefs: [tr.journal-link.create, ix.ba-to-journal.update, ix.ba-to-journal.complete, ix.ba-to-oppgave.complete]
+      guarantee: NON_ATOMIC
+      residualState: 外部来文可能已更新或完成，而本地事务或外部工作任务仍失败。
+      evidenceRefs: [ev.journal.service]
+    - id: atomicity.decision-implementation
+      name: 决定执行异步效果组
+      memberRefs: [tr.behandling.approve, ix.ba-to-economy.implement, ix.ba-to-economy.status, ix.ba-to-journal.archive-outgoing, tr.behandling.finish]
+      guarantee: BEST_EFFORT
+      residualState: 各持久任务提供阶段检查点；非成功支付状态保留 IVERKSETTER_VEDTAK 和人工跟进任务。
+      evidenceRefs: [ev.decision.service, ev.payment.task, ev.payment-status.step, ev.finish.step]
+  idempotencyPolicies:
+    - id: idempotency.payment-command
+      name: 支付指令幂等策略
+      operationRefs: [op.task.implement-payment, op.external.economy.implement]
+      keyExpression: behandlingId and persisted payment instruction identity
+      scope: one treatment implementation
+      duplicateOutcome: HTTP 409 from Oppdrag is treated as already implemented success.
+      evidenceRefs: [ev.payment.service]

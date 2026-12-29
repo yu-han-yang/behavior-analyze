@@ -1,0 +1,279 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-opprett-revurdering-klage",
+    "projectRef": "familie-ba-sak",
+    "name": "Opprett revurdering for klage",
+    "goal": "Create a complaint revision when the case has a decided treatment and no open treatment.",
+    "triggers": [
+      {
+        "operationRef": "op.http.ekstern-klage-controller.opprett-revurdering-klage",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-create-complaint-revision",
+        "kind": "MAIN",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "complaintRevision",
+            "stateDimension": "status"
+          },
+          "decision": {
+            "aggregateRef": "Vedtak",
+            "instanceRef": "complaintRevisionDecision",
+            "stateDimension": "activeFlag"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT",
+          "decision": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "validate-complaint-case",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "save-revision",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-complaint-revision-status-utredes",
+            "from": "NON_EXISTENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "initialize-decision",
+            "kind": "TRANSITION",
+            "stateRef": "decision",
+            "stateMutationRef": "sm-complaint-revision-decision-active",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "return-created-response",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "UTREDES",
+          "decision": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "sc-open-treatment-no-change",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "complaintRevision",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "detect-open-treatment",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage"
+            ]
+          },
+          {
+            "id": "return-not-created-response",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "NON_EXISTENT"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "sc-no-decided-treatment-no-change",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "complaintRevision",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "detect-no-decided-treatment",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage"
+            ]
+          },
+          {
+            "id": "return-not-created-response",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "NON_EXISTENT"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "sc-creation-exception-no-change",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "complaintRevision",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "catch-treatment-creation-exception",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage"
+            ]
+          },
+          {
+            "id": "return-not-created-with-error",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "NON_EXISTENT"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-eligible",
+        "condition": "A decided treatment exists and no open treatment exists.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-create-complaint-revision"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "br-open-treatment",
+        "condition": "An open treatment already exists.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-open-treatment-no-change"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "br-no-decision",
+        "condition": "No decided treatment exists on the case.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-no-decided-treatment-no-change"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "br-creation-exception",
+        "condition": "The delegated treatment creation throws and KlageService converts it to a not-created response.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-creation-exception-no-change"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#EksternKlageController.opprettRevurderingKlage",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

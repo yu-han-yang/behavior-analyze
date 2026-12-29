@@ -1,0 +1,197 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+scope: Shared permission/interceptor source navigation; endpoint definitions remain
+  flow authority
+baselineRef: source-manifest.yaml
+status: SOURCE_TRACED_WITH_RUNTIME_BOUNDARIES
+authentication:
+  declaration: '@ProtectedWithClaims(issuer=azuread) where present'
+  transport: UNKNOWN external security library and versions
+  exception: JwtTokenUnauthorizedException -> 401 via repository advice38-41
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 38
+      end: 46
+interceptor:
+  registered: WebConfig.addInterceptors17-25
+  exclusions:
+  - /api/task/**
+  - /api/v2/task/**
+  - /internal
+  - /testverktoy
+  - /api/feature
+  logic: hentRolletilgangFraSikkerhetscontext(minimum VEILEDER); result UKJENT ->
+    sendError403 and false; otherwise superclass preHandle
+  unknown: Exact excluded path-pattern matching/runtime interceptor order version-dependent
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: WebConfig
+    lines:
+      start: 17
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: RolletilgangInterceptor
+    lines:
+      start: 19
+      end: 31
+securityContext:
+  principal: 'hentSaksbehandler: token-context runCatching; missing NAVident/claim
+    or failure -> VL'
+  system: principal == VL
+  highestRole: SYSTEM if VL; otherwise groups check first BESLUTTER then SAKSBEHANDLER
+    then VEILEDER else UKJENT
+  minimumRole: SYSTEM if VL; otherwise highest.nivå>=requested.nivå -> requested role,
+    null threshold or insufficient -> UKJENT
+  machine: oid != null && oid == sub && roles contains access_as_application (left-to-right
+    short circuit)
+  email: preferred_username or VL; failure -> VL
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: SikkerhetContext
+    lines:
+      start: 13
+      end: 91
+treatmentAccess:
+  entry: TilgangService.validerTilgangTilBehandling(behandlingId,event)
+  order:
+  - 'harSaksbehandlerTilgang: system -> true immediately; no callback/audit/remote
+    access'
+  - Otherwise get cache validerTilgangTilBehandling; absent cache throws IllegalStateException
+  - cache.get(Pair(behandlingId,principal), loader); cache hit skips loader; null
+    result throws
+  - 'Loader: PersongrunnlagService.hentSøkerOgBarnPåBehandling queries active applicant/child
+    actor projection; empty -> null'
+  - When projection null fallback fetch treatment by id; missing -> Feil; use treatment.fagsak.actor.activeFNR
+  - For each projected actor choose exactly one active personident (single); none/multiple
+    fails
+  - Audit each ident (UPDATE for waiting endpoints) before access call
+  - Access map values .all(harTilgang), short circuit at first denied; empty map gives
+    true, no check every requested ident returned
+  - If final Boolean false throw RolleTilgangskontrollFeil -> source advice403
+  identity: Checks person's access through supplied treatment or cached Boolean; no
+    assertion path child resource belongs to treatment unless endpoint/service separately
+    compares.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+    handler: TilgangService
+    lines:
+      start: 59
+      end: 85
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+    handler: TilgangService
+    lines:
+      start: 141
+      end: 148
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: PersongrunnlagService
+    lines:
+      start: 77
+      end: 79
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 39
+      end: 42
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+    handler: Aktør
+    lines:
+      start: 62
+      end: 64
+personAccess:
+  entry: FamilieIntegrasjonerTilgangskontrollService.sjekkTilgangTilPersoner
+  cache: Per principal and distinct input ident; preserve existing cached values;
+    load only misses if nonempty
+  remote: Client system context -> synthetic true results; otherwise POST FAMILIE_INTEGRASJONER_API_URL/tilgang/v2/personer
+    with raw missing-ident list and Nav-Tema BAR; associateBy personIdent
+  merge: Cache loaded entries one by one then cachedValues+loadedValues; partial cache
+    writes survive later failures (in-memory, not local database writes)
+  wrapper: 'kallEksternTjeneste catches Exception -> handleException: RessursException
+    unchanged; HttpClientErrorException unchanged; other -> IntegrasjonException;
+    no source retry'
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+    handler: CacheConfig
+    lines:
+      start: 70
+      end: 96
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+    handler: FamilieIntegrasjonerTilgangskontrollService
+    lines:
+      start: 37
+      end: 41
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollClient.kt
+    handler: FamilieIntegrasjonerTilgangskontrollClient
+    lines:
+      start: 24
+      end: 46
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+    handler: EksternTjenesteKaller
+    lines:
+      start: 13
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+    handler: EksternTjenesteKaller
+    lines:
+      start: 82
+      end: 136
+audit:
+  rule: log requires HTTP request context before checking machine token; machine skips
+    CEF; otherwise createAuditLogString calls getCallId -> missing MDC callId throws
+  effect: Audit log transport only, not database persistence; normally do not model
+    formatting/log-only branches as independent business conditions. Exceptions can
+    abort before domain write.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+    handler: AuditLogger
+    lines:
+      start: 34
+      end: 61
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+    handler: AuditLogger
+    lines:
+      start: 72
+      end: 74
+actionRole:
+  rule: verifiserHarTilgangTilHandling reads highest role, minimum.nivå > highest.nivå
+    -> RolleTilgangskontrollFeil, otherwise continue
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+    handler: TilgangService
+    lines:
+      start: 33
+      end: 42
+databaseRoleCallback:
+  rule: RollestyringMotDatabase @PrePersist/@PreUpdate/@PreRemove -> highest role
+    level>=SAKSBEHANDLER; failure RolleTilgangskontrollFeil. Applies only entities
+    declaring this listener; do not assert all tables use it.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+    handler: RollestyringMotDatabase
+    lines:
+      start: 18
+      end: 34
+exceptions:
+  rule: Feil and FunksjonellFeil default HttpStatus.OK; not equivalent success. Role
+    failure advice explicitly403; generic Exception500; RessursException preserves
+    status/body; Forbidden403; PDL notfound200 failure; exception resolution runtime-version-dependent.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 10
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 38
+      end: 135
+unresolved:
+- id: ACCESS_RUNTIME
+  question: Exact security/filter, cache library/proxy and exception selection behavior
+  evidenceBoundary: Repository annotations/config/callback implementations traced;
+    external versions absent
+  blocking: false
+  scope: Only source-level ordering and explicit branches proven
+  next: Pinned dependency/runtime evidence
+  status: OPEN

@@ -1,0 +1,101 @@
+--- a/endpoint-facts/continuations/task.konsistensavstem-data.yaml
++++ b/endpoint-facts/continuations/task.konsistensavstem-data.yaml
+@@ -109,7 +109,7 @@
+           executionUnresolved: EFFECT_EXECUTION_ID
+           state: NOT_EXECUTED
+           when:
+-            predicate: sendData actual boundary not entered
++            predicate: Actual finance POST dispatch boundary not reached; excludes dispatch with unknown outcome
+             args: *id004
+             evidence: *id006
+           reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+@@ -121,11 +121,10 @@
+           executionUnresolved: EFFECT_EXECUTION_ID
+           state: RETAINED
+           when:
+-            predicate: sendData actual remote wire returned; source transport observation retained, not guaranteed finance
+-              application
++            predicate: Actual finance HTTP response was observed for this POST; retains response observation only
+             args: *id004
+             evidence: *id006
+-          reason: Local transaction exit does not reverse confirmed remote operation
++          reason: A later local failure does not erase the observed client response; finance application is not inferred.
+         - effectRef: *id007
+           sourceStep: sendData
+           evidence: *id006
+@@ -134,7 +133,7 @@
+           executionUnresolved: EFFECT_EXECUTION_ID
+           state: UNKNOWN
+           when:
+-            predicate: sendData actual provider/local-save entered with phase/commit unconfirmed
++            predicate: Actual finance POST dispatch was reached and no HTTP response was observed
+             args: *id004
+             evidence: *id006
+           reason: Do not infer remote nonapplication or compensation
+@@ -522,6 +521,27 @@
+         response:
+           type: String
+           semantics: Declared ØkonomiKlient return, ignored by service before marker
++      onFailure:
++      - when:
++          predicate: Finance data client invocation throws before returning to AvstemmingService
++          args: *id004
++          evidence: *id006
++        handling: PROPAGATE
++        handlerEvidence: []
++        result:
++          http: *id011
++          business: *id012
++          background: *id013
++          failures:
++          - kind: TECHNICAL
++            reason: Finance data client failed; a dispatched POST with unknown outcome stays UNKNOWN.
++            step: sendData
++            exception: Source wrapper preserves RessursException and HttpClientErrorException; other provider exceptions follow the wrapper.
++            propagation: Uncaught from this invocation; setSentFlag and markSent are not reached.
++            evidence: *id006
++          effectDisposition: *id014
++          failureCollections: *id015
++        control: *id016
+     else:
+     - id: dryRunLog
+       kind: ACTION
+@@ -614,6 +634,27 @@
+       saved:
+         type: DataChunk
+         semantics: Returned save value ignored by service; no commit confirmation
++    onFailure:
++    - when:
++        predicate: This DataChunkRepository.save invocation throws after the local sent flag mutation
++        args: *id004
++        evidence: *id008
++      handling: PROPAGATE
++      handlerEvidence: []
++      result:
++        http: *id011
++        business: *id012
++        background: *id013
++        failures:
++        - kind: TECHNICAL
++          reason: Saving the current chunk marker failed; a prior finance client response remains observed.
++          step: markSent
++          exception: Repository, callback or provider exception; exact class is not fixed by this source.
++          propagation: Uncaught from this invocation; does not establish local commit, rollback or remote compensation.
++          evidence: *id008
++        effectDisposition: *id014
++        failureCollections: *id015
++      control: *id016
+   - id: done
+     kind: END
+     result:
+@@ -639,8 +680,10 @@
+       - missingChunk
+       - sentFlag
+       - alreadySentLog
++      - sendData
+       - dryRunLog
+       - setSentFlag
++      - markSent
+       availability: REACHED_PREFIX
+   result:
+     sourceFailures:

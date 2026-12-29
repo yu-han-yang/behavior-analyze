@@ -1,0 +1,758 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope: Decision letter PDF complete visible chain; manualletter separatelyownedcore; no standaloneEndpoint/Behavior
+orderedSteps:
+- id: letterScope
+  kind: ACTION
+  action: SYNC_CALL
+  target: DokumentGenereringService.genererBrevForVedtak realtry catchesThrowable; not newtransaction
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+    handler: DokumentGenereringService
+    lines:
+      start: 27
+      end: 50
+  flow:
+  - id: letterTooLate
+    kind: DECISION
+    condition:
+      predicate: '!treatment.skalBehandlesAutomatisk && treatment.steg>BESLUTTE_VEDTAK'
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+    then:
+    - id: letterGuardFailure
+      kind: ACTION
+      action: COMPUTE
+      target: ThrowFunksjonellFeil; preserve throughoutercatch
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+      onFailure:
+      - when:
+          predicate: Notallowedafterapprover
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+            handler: DokumentGenereringService
+            lines:
+              start: 27
+              end: 50
+        handling: PROPAGATE
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: DokumentGenereringService
+          lines:
+            start: 27
+            end: 50
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Notallowedafterapprover
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            step: letterGuardFailure
+            exception: FunksjonellFeil
+            reason: Notallowedafterapprover
+            propagation: PROPAGATE
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+              handler: DokumentGenereringService
+              lines:
+                start: 27
+                end: 50
+          effectDisposition: []
+        control:
+          kind: PROPAGATE_FAILURE
+    else: []
+    merge: Next sibling when selected branch completes normally
+  - id: letterLanguage
+    kind: ACTION
+    action: READ
+    target: Read applicant målform from activebasis; missingbasis/personthrows; NB->bokmaal NN->nynorsk
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+      handler: DokumentGenereringService
+      lines:
+        start: 27
+        end: 50
+    result:
+      language: String
+  - id: letterCause
+    kind: SWITCH
+    select:
+      predicate: treatment.opprettetÅrsak
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+    cases:
+    - when:
+        literal: DØDSFALL_BRUKER
+      flow:
+      - id: deathletterBasis
+        kind: ACTION
+        action: READ
+        target: PersongrunnlagService.hentAktivThrows ?:Feil; getactiveTotrinnskontroll optional viarepository;
+          no newwrite
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 375
+            end: 389
+        result:
+          basis: PersonopplysningGrunnlag
+          dual: Totrinnskontroll?
+      - id: deathletterSignatures
+        kind: ACTION
+        action: COMPUTE
+        target: 'Orderedwhen: step<=SEND_TIL_BESLUTTER OR dualnull ->currentprincipal signature +literalBeslutter;
+          else dual.erBesluttet() (=beslutternonnull)->storedhandler/storedapprover!!; else stepBESLUTTE ->storedhandler
+          and(currentSignature==storedhandler?Beslutter:currentSignature), calling signatureagain onfalse; elseFeil.
+          Stepgetter.last() maythrow beforeORfallback.'
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 391
+            end: 423
+        result:
+          handler: String
+          approver: String
+        sourceEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+          handler: SaksbehandlerContext
+          lines:
+            start: 13
+            end: 21
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/domene/Totrinnskontroll.kt
+          handler: Totrinnskontroll
+          lines:
+            start: 60
+            end: 62
+        context: Signature=currentgroups containsrole.kode6 ->emptystring elseSikkerhetContext principalname/SYSTEMfallback
+      - id: deathletterUnit
+        kind: ACTION
+        action: READ
+        target: Read requiredArbeidsfordelingPåBehandling ?:IllegalStateException; name only; no automaticunitdetermination
+          here
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 381
+            end: 389
+        result:
+          unit: String
+      - id: letterDeath
+        kind: ACTION
+        action: READ
+        target: hentOpphørsperioder current/prior payments (complete deathrulesbelow); max periodeFom ?:Feil; constructDødsfall
+          data signatures, applicantname/FNR,deceasedtitlecase/effectmonth; no normaltemplate/missingreasonsguard
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 224
+            end: 248
+        result:
+          letter: Dødsfall
+    - when:
+        literal: KORREKSJON_VEDTAKSBREV
+      flow:
+      - id: correctionletterBasis
+        kind: ACTION
+        action: READ
+        target: PersongrunnlagService.hentAktivThrows ?:Feil; getactiveTotrinnskontroll optional viarepository;
+          no newwrite
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 375
+            end: 389
+        result:
+          basis: PersonopplysningGrunnlag
+          dual: Totrinnskontroll?
+      - id: correctionletterSignatures
+        kind: ACTION
+        action: COMPUTE
+        target: 'Orderedwhen: step<=SEND_TIL_BESLUTTER OR dualnull ->currentprincipal signature +literalBeslutter;
+          else dual.erBesluttet() (=beslutternonnull)->storedhandler/storedapprover!!; else stepBESLUTTE ->storedhandler
+          and(currentSignature==storedhandler?Beslutter:currentSignature), calling signatureagain onfalse; elseFeil.
+          Stepgetter.last() maythrow beforeORfallback.'
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 391
+            end: 423
+        result:
+          handler: String
+          approver: String
+        sourceEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+          handler: SaksbehandlerContext
+          lines:
+            start: 13
+            end: 21
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/domene/Totrinnskontroll.kt
+          handler: Totrinnskontroll
+          lines:
+            start: 60
+            end: 62
+        context: Signature=currentgroups containsrole.kode6 ->emptystring elseSikkerhetContext principalname/SYSTEMfallback
+      - id: correctionletterUnit
+        kind: ACTION
+        action: READ
+        target: Read requiredArbeidsfordelingPåBehandling ?:IllegalStateException; name only; no automaticunitdetermination
+          here
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 381
+            end: 389
+        result:
+          unit: String
+      - id: letterCorrection
+        kind: ACTION
+        action: COMPUTE
+        target: ConstructKorreksjonVedtaksbrev signatures/applicantname/FNR only; no normaltemplate/periodreasonrequirement
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 250
+            end: 267
+        result:
+          letter: KorreksjonVedtaksbrev
+    default:
+      flow:
+      - id: letterTemplate
+        kind: ACTION
+        action: READ
+        target: BrevmalService source result/automatic/manual/type/institution/ongoing rules; sourcecase table below;
+          thiscall precedes perioddata
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevmalService.kt
+          handler: BrevmalService
+          lines:
+            start: 18
+            end: 218
+        result:
+          template: Brevmal
+      - id: letterPeriods
+        kind: ACTION
+        action: READ
+        target: Query persisted periods by actualvedtak.id; keep at leastone ofnational/freeText/EØS nonempty, sortednullablefom;
+          zero ->FunksjonellFeil missingreason
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 269
+            end: 279
+        result:
+          periods: List<VedtaksperiodeMedBegrunnelser>
+      - id: letterBasis
+        kind: ACTION
+        action: READ
+        target: PersongrunnlagService.hentAktivThrows ?:Feil; getactiveTotrinnskontroll optional viarepository;
+          no newwrite
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 375
+            end: 389
+        result:
+          basis: PersonopplysningGrunnlag
+          dual: Totrinnskontroll?
+      - id: letterSignatures
+        kind: ACTION
+        action: COMPUTE
+        target: 'Orderedwhen: step<=SEND_TIL_BESLUTTER OR dualnull ->currentprincipal signature +literalBeslutter;
+          else dual.erBesluttet() (=beslutternonnull)->storedhandler/storedapprover!!; else stepBESLUTTE ->storedhandler
+          and(currentSignature==storedhandler?Beslutter:currentSignature), calling signatureagain onfalse; elseFeil.
+          Stepgetter.last() maythrow beforeORfallback.'
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 391
+            end: 423
+        result:
+          handler: String
+          approver: String
+        sourceEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+          handler: SaksbehandlerContext
+          lines:
+            start: 13
+            end: 21
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/domene/Totrinnskontroll.kt
+          handler: Totrinnskontroll
+          lines:
+            start: 60
+            end: 62
+        context: Signature=currentgroups containsrole.kode6 ->emptystring elseSikkerhetContext principalname/SYSTEMfallback
+      - id: letterUnit
+        kind: ACTION
+        action: READ
+        target: Read requiredArbeidsfordelingPåBehandling ?:IllegalStateException; name only; no automaticunitdetermination
+          here
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 381
+            end: 389
+        result:
+          unit: String
+      - id: letterPeriodData
+        kind: ACTION
+        action: READ
+        target: BrevPeriodeService sourceordered complete minimization/generator preinputs; mandatoryassessment,changedpayments,basis,prior,competence,Sanity,
+          eachperiod read/mapping/loggingfailures
+        with:
+          periods:
+            ref: $steps.letterPeriods.result.periods
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 281
+            end: 285
+        result:
+          periods: List<BrevperiodeData>
+        sourceTraceRef: reviews/stage-1-shared-letter-period-data.yaml
+      - id: letterActualGenerator
+        kind: ACTION
+        action: COMPUTE
+        target: 'Evaluate Unleash NY_GENERERING_AV_BREVOBJEKTER &&false: NEVERexecute newbranch, but flagcallstillruns/canthrow.
+          Actualelse sortsBrevperiodeData (generalAVSLAG alwayslast; samefomAVSLAG afterother); mapNotNull oldgenererBrevPeriode
+          (emptyreasons->null)'
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 287
+            end: 300
+        result:
+          periods: List<BrevPeriode>
+        sourceTraceRef: reviews/stage-1-shared-letter-period-data.yaml
+      - id: letterCorrections
+        kind: ACTION
+        action: READ
+        target: Query activecorrecteddecision thenallrefundrows; requiredactiveassessment for opplysningsplikt;
+          missingassessment error; parentdata.first().målform (emptylistthrows) passed forhjemler
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 302
+            end: 345
+        result:
+          correction: KorrigertVedtak?
+          refunds: List<RefusjonEøs>
+      - id: letterHjemler
+        kind: ACTION
+        action: COMPUTE
+        target: Sanitynationalread; join selected reasonhjemler and all selectedEØS sanityhjemler. Ordinaryset adds17,18
+          iffirstOPPLYSNINGSPLIKT IKKE_OPPFYLT; addsfreeTextlegislation; toInt/sort maythrow. Optionalcorrecteddecision->forvaltningslov35;
+          anyrefund->EØS987article60. Orderedgroups UKseparation,ordinary,folketrygd,EØS883,EØS987,forvaltningslov;
+          zerooverall->FunksjonellFeil; no fakefallback
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevUtil.kt
+          handler: BrevUtil
+          lines:
+            start: 71
+            end: 245
+        extraEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 329
+            end: 354
+      - id: letterOrganization
+        kind: ACTION
+        action: SYNC_CALL
+        target: If case.institusjon?.orgNummer nonnull ->OrganisasjonService ->IntegrasjonClient GET /organisasjon/{org},
+          unwrap; no retry/cacheannotation. Construct commonfields handler/approver/unit/hjemler/name=orgname elseapplicantname,
+          applicantactiveFNR, periods, orgnumber/gjelderapplicantiforg, correcteddecisiondate optional
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 314
+            end: 327
+        result:
+          common: VedtakFellesfelter
+        extraEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+          handler: IntegrasjonClient
+          lines:
+            start: 476
+            end: 485
+      - id: letterStoppedGuard
+        kind: DECISION
+        condition:
+          predicate: template in VEDTAK_OPPHØRT/INSTITUSJON AND common.perioder.size>1
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+            handler: BrevService
+            lines:
+              start: 208
+              end: 222
+        then:
+        - id: letterInvalidStopped
+          kind: ACTION
+          action: COMPUTE
+          target: ThrowFunksjonellFeil multiplejustifiedperiods forstoppedtemplate
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+            handler: BrevService
+            lines:
+              start: 208
+              end: 222
+          onFailure:
+          - when:
+              predicate: Multipleperiodsin stoppedletter
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+                handler: BrevService
+                lines:
+                  start: 208
+                  end: 222
+            handling: PROPAGATE
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+              handler: BrevService
+              lines:
+                start: 208
+                end: 222
+            result:
+              http:
+                status: 200
+                bodyPresent: true
+              business:
+                status: BUSINESS_FAILURE
+                code: null
+                meaning: Multipleperiodsin stoppedletter
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: BUSINESS
+                step: letterInvalidStopped
+                exception: FunksjonellFeil
+                reason: Multipleperiodsin stoppedletter
+                propagation: PROPAGATE
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+                  handler: BrevService
+                  lines:
+                    start: 208
+                    end: 222
+              effectDisposition: []
+            control:
+              kind: PROPAGATE_FAILURE
+        else: []
+        merge: Next sibling when selected branch completes normally
+      - id: letterSpecific
+        kind: ACTION
+        action: READ
+        target: Sourcewhen(template) executes only required additionalreads inexactconstructororder; table below
+          lists eachcase; elseFeil. LazyEEAnotice evaluated once onlyforcases accessingit
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 89
+            end: 197
+        result:
+          letter: Vedtaksbrev
+        sourceTraceRef: reviews/stage-1-shared-letter-data.yaml
+  - id: letterPdf
+    kind: ACTION
+    action: SYNC_CALL
+    target: BrevKlient.genererBrev ->POST {FAMILIE_BREV_API_URL}/api/{SANITY_DATASET}/dokument/{language}/{selected.mal.apiNavn}/pdf
+      withselected.data. data.toBrevString evaluatedforlog beforeHTTP; conversionmaythrow. ReturnrawByteArray; no
+      archive/sendTask here
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+      handler: BrevKlient
+      lines:
+        start: 22
+        end: 29
+    result:
+      bytes: ByteArray
+    externalEffects:
+    - id: pdfRequest
+      target: familie-brev PDFendpoint
+      action: POST
+      when:
+        predicate: Selectedletter built
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: DokumentGenereringService
+          lines:
+            start: 27
+            end: 50
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+      confirmation: ByteArrayreturn confirmsgeneratedPDF; timeoutremoteeffectUNKNOWN; no evidenceofdelivery
+  result:
+    bytes:
+      type: ByteArray
+      normalFrom: $steps.letterPdf.result.bytes
+  onFailure:
+  - when:
+      predicate: Throwablecatch preservesFunksjonellFeil unchanged
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+    handling: SOURCE_CATCH
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+      handler: DokumentGenereringService
+      lines:
+        start: 27
+        end: 50
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Throwablecatch preservesFunksjonellFeil unchanged
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: letterScope
+        exception: FunksjonellFeil
+        reason: Throwablecatch preservesFunksjonellFeil unchanged
+        propagation: SOURCE_CATCH
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: DokumentGenereringService
+          lines:
+            start: 27
+            end: 50
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+    exceptionMapping: Rethrow exactexception status/controlleradvice
+  - when:
+      predicate: CatchallotherThrowable includingFeil/Error ->NEWFeil HTTP500 withoriginalcause
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+    handling: SOURCE_CATCH
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+      handler: DokumentGenereringService
+      lines:
+        start: 27
+        end: 50
+    result:
+      http:
+        status: 500
+        bodyPresent: true
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: CatchallotherThrowable includingFeil/Error ->NEWFeil HTTP500 withoriginalcause
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: letterScope
+        exception: Throwable exceptFunksjonellFeil
+        reason: CatchallotherThrowable includingFeil/Error ->NEWFeil HTTP500 withoriginalcause
+        propagation: SOURCE_CATCH
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: DokumentGenereringService
+          lines:
+            start: 27
+            end: 50
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+    exceptionMapping: GeneratedFeil message mayreadtreatment.toString; no genericremoteundo
+templateRules:
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevmalService.kt
+    handler: BrevmalService
+    lines:
+      start: 18
+      end: 218
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevUtil.kt
+    handler: BrevUtil
+    lines:
+      start: 26
+      end: 47
+  precedence: Death/correction directcause outside normal. Normal IKKE_VURDERT->Feil. automatic flag ->birth (caseLØPENDE
+    choosesexistingchild elsefirstchild), 6/18/smallchild causes chooseautomatictemplate; otherautomaticcause->Feil.
+    Confirm template.erVedtaksbrev elseFeil.
+  manual: 'FIRST: granted/mixed result variants incl AVSLÅTT_OG_ENDRET/OPPHØRT ->firsttemplate, pureAVSLÅTT ->rejection;
+    allremainingresultcategories ->FunksjonellFeil. REVIEW: granted/mixed+ENDRET_UTBETALING+ENDRET_OG_OPPHØRT ->if
+    any grant.tom>YearMonth.now thenchange else stopwithchange; OPPHØRT/FORTSATT_OPPHØRT ->stopped; FORTSATT_INNVILGET/ENDRET_OG_FORTSATT_INNVILGET
+    ->continued; pureAVSLÅTT ->reject; ENDRET_UTEN_UTBETALING/dismissed/unassessed ->FunksjonellFeil. Institution
+    detection case.institusjon!=null, samebranches suffixtemplateinstitution. Migration/technical types->FunksjonellFeil.
+    Lazyongoing query executedonly mixedREVIEWbranch.'
+templateAdditionalReads:
+  FIRST: arrears,annualcontrol,refundavklart,refundunavklart,lazyEEAnotice bothinverseandpositive
+  FIRST_INSTITUTION: institutionarrears only
+  CHANGE: arrears,isKlage,overpayment,annualcontrol,feilutbetaltvalutatext(optional),refundavklart,refundunavklart,lazyEEAnotice
+  CHANGE_INSTITUTION: institutionarrears,isKlage,overpayment,annualcontrol
+  STOP: overpayment
+  STOP_INSTITUTION: overpayment
+  STOP_WITH_CHANGE: arrears,overpayment,refundavklart,refundunavklart
+  STOP_WITH_CHANGE_INSTITUTION: institutionarrears,overpayment
+  REJECTION: Noadditionalreads
+  REJECTION_INSTITUTION: Noadditionalreads
+  CONTINUED: arrears,annualcontrol,refundavklart,refundunavklart,lazyEEAnotice
+  CONTINUED_INSTITUTION: institutionarrears
+  AUTO_6_18_SMALL: Noadditionalreads
+  AUTO_NEW_CHILD_FIRST: arrears
+  AUTO_NEW_CHILD_PREVIOUS: arrears
+  default: Feil unsupportedtemplate
+additionalHelpers:
+  arrears: ActiveKorrigertEtterbetaling?.amount.toBigDecimal elseloadstoredsimulation→fullRestmapper(shared); positiveonly
+    returnsformattedInt amount, else null. Overpayment independentlyreloadsstoredsimulation andmanualflag, >0; no
+    refreshsimulation via thesehelpers.
+  annual: Feature EØS_INFORMASJON_OM_ÅRLIG_KONTROLL defaultfalse; false immediatefalse; true categoryEØS && persistedperiod.any{tom?.aftercurrentmonth
+    !=false}; nulltom countsongoing.
+  eeaNotice: Readnullableactiveassessment and any BOSATT_I_RIKET with ANNEN_FORELDER_OMFATTET_AV_NORSK_LOVGIVNING;
+    result NOTin[AVSLÅTT,ENDRET_OG_OPPHØRT,OPPHØRT]; Feature EØS_PRAKSISENDRING_SEPTEMBER2023 defaulttrue queriedevenifpredicatesfalse
+    beforefinal&&. Lazy property evaluatesonceperletter onlyifreferenced.
+  refund: Readbasisoptional.målform; ISO2dailycache queriedBEFORErefundrepositoryevenempty; filter avklart equality,
+    mapdates/amount/countryname; missingcountrymap->Feil; toSet.takeIfnonempty elsenull. Calledseparatelytrue thenfalse
+    inlistedtemplateorder.
+  feilvaluta: Readbasisoptional.målform; queryallrows, monthvsdaytext pererPerMåned, toSet/nullifempty; pureformatting
+    notindependentguard.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+    handler: BrevService
+    lines:
+      start: 359
+      end: 373
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+    handler: VedtaksperiodeService
+    lines:
+      start: 559
+      end: 636
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/domene/Vilkårsvurdering.kt
+    handler: Vilkårsvurdering
+    lines:
+      start: 87
+      end: 94
+  sharedSimulation: reviews/stage-1-shared-simulation.yaml
+deathPeriods:
+  service: If treatment.resultatFORTSATT_INNVILGET ->[] (latermaxthrows). Else latestdecidedcase treatment (sourcequerynot
+    necessarilydifferentcurrent), optionalpriorbasis+combinedshares; currentbasisnull->[]. Currentcombinedshares;
+    puregenerator thenpartitionbefore TIDENES_MORGEN(default) andcombinefromboundary.
+  map: Map previous paymentperiods onlyifpriorbasisnonnull; mapcurrent via sharedpaymentresponse (actor match/timelineguards).
+    CONCAT reductionwhereprevnon-null&&currentnull, gapsbetweencurrentpaymentintervals, and openendafterlastpayment
+    IFmaxendmonth<nextcurrentmonth; no currentpayments=>maxdefaultTIDENES_ENDE so no addedopenend. Sortfom.
+  merge: Empty->[]. Else sortfom thenfold seededfirst AND iterates allincludingfirst. Mergeonly next.fom <=previous.tom
+    ?:TIDENES_ENDE (overlap, not nextdayadjacency); mergedend maxifbothnonnull elsenull. Otherappend. Maxeffectfom
+    chosenfordeathletter, missing->Feil.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+    handler: VedtaksperiodeService
+    lines:
+      start: 517
+      end: 557
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Opphørsperiode.kt
+    handler: Opphørsperiode
+    lines:
+      start: 35
+      end: 179
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevUtil.kt
+    handler: BrevUtil
+    lines:
+      start: 247
+      end: 254
+  sourceTraceRef: reviews/stage-1-shared-payment-response.yaml
+effectsAndTransaction: No @Transactional onBrevService/DokumentGenereringService; source reads/DTOconstruct/externalread/PDF
+  call only, possible reducedactorresolutionmanagedmutation. Injectednestedread helper annotations mayjoinactualcaller;
+  sourcecaller tx/pastwrites mustremainexplicit. PDFresponse failure doesnotimply prior callerwrites rollback, dependsactualcallerboundary.
+  No Task/archivesend added.
+checks:
+- Allcause/default branches and template sourcepriority
+- LazyEEAnotice onlyselectedtemplates; false newgeneratorbranch stillflagquery
+- Missingreasons appliesnormalletters only; deathrequiresmaxopphørsfom
+- Getter/constructor/logserialization errors beforePDF; ThrowablemappingpreservesonlyFunksjonellFeil
+- Zero/first/middle/last period/child loops failfast asshared; no compensationtemplate
+sharedEvidenceRefs:
+- reviews/stage-1-shared-letter-period-data.yaml
+- reviews/stage-1-shared-simulation.yaml
+- reviews/stage-1-shared-payment-response.yaml
+- reviews/stage-1-shared-decision-periods.yaml
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

@@ -1,0 +1,257 @@
+dslVersion: 0.2.2
+kind: Endpoint
+id: op.http.fagsak-controller.har-apen-tilbakekreving
+method: GET
+routes:
+- /api/fagsaker/{fagsakId}/har-apen-tilbakekreving
+purpose: Query remote familie-tilbake for whether this case has an open recovery treatment; no explicit handler
+  case/person or role service check.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+  handler: FagsakController.harÅpenTilbakekreving
+  lines:
+    start: 196
+    end: 202
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: fagsakId
+  location: PATH
+  name: fagsakId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Forwarded remote external case ID; no local required-case query in this handler path
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: harÅpenTilbakekreving
+    lines:
+      start: 196
+      end: 202
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+      handler: harÅpenTilbakekreving
+      lines:
+        start: 196
+        end: 202
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: harÅpenTilbakekreving
+    lines:
+      start: 196
+      end: 202
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: harÅpenTilbakekreving
+    lines:
+      start: 196
+      end: 202
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: ResponseEntity<Ressurs<Boolean>>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Query remote familie-tilbake for whether this case has an open recovery treatment; no explicit handler
+    case/person or role service check.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: harÅpenTilbakekreving
+    lines:
+      start: 196
+      end: 202
+- id: open
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: Boolean
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: FinnesBehandlingsresponsDto.finnesÅpenBehandling; true/false both normal response.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+    handler: harÅpenTilbakekrevingsbehandling
+    lines:
+      start: 62
+      end: 73
+flow:
+- id: entry
+  kind: ACTION
+  action: READ
+  target: azuread validation and body/path binding; role interceptor accepts SYSTEM or >=VEILEDER, rejects UKJENT
+    with sendError403 before handler
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: harÅpenTilbakekreving
+    lines:
+      start: 196
+      end: 202
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: preHandle
+    lines:
+      start: 17
+      end: 31
+  details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+    UNKNOWN
+- id: remoteOpen
+  kind: ACTION
+  action: SYNC_CALL
+  target: GET fagsystem/BA/fagsak/<fagsakId>/finnesApenBehandling/v1 -> kallEksternTjenesteRessurs/getDataOrThrow
+    -> finnesÅpenBehandling
+  with:
+    fagsakId:
+      ref: $endpoint.inputs.fagsakId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+    handler: harÅpenTilbakekrevingsbehandling
+    lines:
+      start: 62
+      end: 73
+  externalEffects:
+  - id: remoteOpen_queryOpenRecovery
+    target: FAMILIE_TILBAKE_API_URL/fagsystem/BA/fagsak/{fagsakId}/finnesApenBehandling/v1
+    action: Remote query
+    when: Handler entered
+    evidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+      handler: harÅpenTilbakekrevingsbehandling
+      lines:
+        start: 62
+        end: 73
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return remote Boolean; false is normal query result
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition:
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.har-apen-tilbakekreving
+        effectId: remoteOpen_queryOpenRecovery
+        iterations: []
+      state: UNKNOWN
+      when:
+        predicate: The GET request was attempted, but its response was not observed because the call raised or timed out;
+          the remote receipt/completion of this read is unknown
+        args: []
+        evidence: *id001
+      reason: The remote GET was attempted; a timeout/error leaves response observation unknown. This source provides
+        no evidence of a remote business-state write or local rollback semantics.
+      evidence: *id001
+    - effectRef:
+        definitionRef: op.http.fagsak-controller.har-apen-tilbakekreving
+        effectId: remoteOpen_queryOpenRecovery
+        iterations: []
+      state: RETAINED
+      when:
+        predicate: The remote GET returned a Ressurs value accepted by getDataOrThrow before the DTO Boolean was read;
+          this confirms a response observation, not a remote state mutation
+        args: []
+        evidence: &id002
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: harÅpenTilbakekrevingsbehandling
+          lines:
+            start: 62
+            end: 73
+      reason: The successful read response observation remains part of the completed call; this source defines no remote
+        write or compensation and no local transaction applies.
+      evidence: *id002
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-A-fagsak-remote.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-A-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: External Ressurs/DTO declaration, JSON wrapper fields and exact wire serialization, framework binding/proxy/cache
+    ordering depend on missing pinned dependencies.
+  evidenceBoundary: Repository sources and call sites traced; build metadata/dependency sources unavailable
+  blocking: true
+  scope: Downstream JSON field binding and runtime library guarantees
+  allowed: Source-declared request/response types and explicit repository control flow
+  forbidden: Assume /data or dependency fields; infer transaction activation from annotation alone
+  next: Supply pinned dependencies or actual wire/proxy configuration evidence
+  status: OPEN
+failureBoundary:
+  mapping: JwtTokenUnauthorizedException401; RolleTilgangskontrollFeil403; Feil/FunksjonellFeil use their httpStatus
+    (default200); RessursException passes remote status/body; Forbidden403; uncaught generic Exception500
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 1
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 1
+      end: 99
+objectIdentity:
+  target: Remote case id forwarded from path
+  ownership: No handler person/case check; global authentication/role interceptor applies
+  requiredRecords: Local fagsak existence not queried here
+transaction:
+  scope: No controller/service transaction
+  localWrites: None explicit in this path
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: harÅpenTilbakekreving
+    lines:
+      start: 196
+      end: 202
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+    handler: harÅpenTilbakekrevingsbehandling
+    lines:
+      start: 62
+      end: 73

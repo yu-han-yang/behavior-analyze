@@ -1,0 +1,113 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.skyggesak-send
+  projectRef: familie-ba-sak
+  name: Send pending Skyggesak
+  goal: Call the remote Skyggesak endpoint and mark the local outbox row sent only on acknowledgement.
+  triggers:
+  - operationRef: op.scheduled-job.skyggesak-scheduler.opprett-skyggesaker
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#opprettSkyggesaker
+  scenarios:
+  - id: deliver-pending-skyggesak
+    kind: MAIN
+    stateBindings:
+      skyggesak:
+        aggregateRef: Skyggesak
+        instanceRef: readySkyggesakRow
+        stateDimension: deliveryState
+    initialState: &id002
+      skyggesak: PENDING
+    steps:
+    - id: create-remote-skyggesak
+      kind: INTERACTION
+      interactionRef: oi.local-client-call.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-skyggesak-skyggesakscheduler.47.opprettskyggesak
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#sendSkyggesaker
+    - id: transition-1-skyggesak
+      kind: TRANSITION
+      stateRef: skyggesak
+      stateMutationRef: sm.skyggesak.mark-sent
+      from: PENDING
+      to: SENT
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#sendSkyggesaker
+    finalState:
+      skyggesak: SENT
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#opprettSkyggesaker
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#sendSkyggesaker
+  - id: retain-pending-row-after-remote-failure
+    kind: ALTERNATIVE
+    stateBindings:
+      skyggesak:
+        aggregateRef: Skyggesak
+        instanceRef: readySkyggesakRow
+        stateDimension: deliveryState
+    initialState: &id004
+      skyggesak: PENDING
+    steps:
+    - id: source-guard
+      kind: DECISION
+      description: runCatching logs the exception and leaves sendtTidspunkt null for a later scheduler run.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#opprettSkyggesaker
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#sendSkyggesaker
+    finalState:
+      skyggesak: PENDING
+    outcome:
+      kind: ACCEPTED
+    evidence: *id001
+  - id: skip-on-nonleader
+    kind: ALTERNATIVE
+    stateBindings:
+      skyggesak:
+        aggregateRef: Skyggesak
+        instanceRef: readySkyggesakRow
+        stateDimension: deliveryState
+    initialState: &id005
+      skyggesak: PENDING
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: LeaderClient.isLeader false returns without selecting or sending rows.
+      evidence: *id001
+    finalState:
+      skyggesak: PENDING
+    outcome:
+      kind: ACCEPTED
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-deliver-pending-skyggesak
+    condition: Source path for deliver-pending-skyggesak
+    sourceCondition: scenario arm deliver-pending-skyggesak
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - deliver-pending-skyggesak
+    evidence: *id003
+  - id: branch-2-retain-pending-row-after-remote-failure
+    condition: Source path for retain-pending-row-after-remote-failure
+    sourceCondition: scenario arm retain-pending-row-after-remote-failure
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - retain-pending-row-after-remote-failure
+    evidence: *id001
+  - id: branch-3-skip-on-nonleader
+    condition: Source path for skip-on-nonleader
+    sourceCondition: scenario arm skip-on-nonleader
+    expectedInitialState: *id005
+    disposition: SCENARIO
+    scenarioRefs:
+    - skip-on-nonleader
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#opprettSkyggesaker
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#sendSkyggesaker
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

@@ -1,0 +1,813 @@
+dslVersion: 0.2.0
+kind: Continuation
+id: task.iverksett-mot-oppdrag.on-completion
+purpose: Independent processing-framework completion hook constructs status and BISYS tasks in source order.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt
+  handler: IverksettMotOppdragTask
+  lines: &id001
+    start: 38
+    end: 62
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: AsyncTaskStep.onCompletion override, not called explicitly by doTask
+  activation: External processing engine lifecycle UNKNOWN; no fabricated guaranteed callback ordering after commit
+  correlation: Same original Task object/payload/metadata; execution attempt identity external
+executionBoundary:
+  root: One task worker invocation
+  http: Independent of HTTP request
+  transaction: No worker @Transactional; task engine outer context UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt
+      handler: IverksettMotOppdragTask
+      lines: *id001
+  semantics: Persisted task input; do not read unbound HTTP locals
+  evidence: *id002
+outputs: &id003 []
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: Decode IverksettingTaskDTO from same task payload again
+  with:
+    task: &id029
+      ref: $continuation.inputs.task
+  evidence: *id002
+  result:
+    dto:
+      type: IverksettingTaskDTO
+      nullable: false
+- id: completionIdentityLookupPersonident
+  kind: ACTION
+  action: READ
+  target: personidentRepository.findByFødselsnummerOrNull(ident); catch logs/rethrows same Exception
+  with:
+    ident:
+      transform: PersonIdentFromIverksettingDTO
+      args:
+      - &id028
+        ref: $steps.decode.result.dto
+      evidence: *id002
+    lagre:
+      literal: false
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+    handler: PersonidentService
+    lines:
+      start: 87
+      end: 97
+- id: completionIdentityKnownIdent
+  kind: DECISION
+  condition:
+    predicate: Personident lookup !=null
+    args: *id003
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: PersonidentService
+      lines:
+        start: 95
+        end: 119
+  then:
+  - id: completionIdentityIdentActor
+    kind: ACTION
+    action: COMPUTE
+    target: Use personident.aktør; skip PDL and further creation
+    with: &id004 {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: PersonidentService
+      lines:
+        start: 95
+        end: 97
+  else:
+  - id: completionIdentityLookupActor
+    kind: ACTION
+    action: READ
+    target: aktørIdRepository.findByAktørIdOrNull(original ident)
+    with: *id004
+    evidence: &id005
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: PersonidentService
+      lines:
+        start: 99
+        end: 102
+  - id: completionIdentityKnownActor
+    kind: DECISION
+    condition:
+      predicate: Actor lookup !=null
+      args: *id003
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: PersonidentService
+        lines:
+          start: 99
+          end: 119
+    then:
+    - id: completionIdentityUseActor
+      kind: ACTION
+      action: COMPUTE
+      target: Use existing actor; skip PDL
+      with: *id004
+      evidence: *id005
+    else:
+    - id: completionIdentityPdlCache
+      kind: DECISION
+      condition:
+        predicate: Active proxy @Cacheable identer returns value for (ident,false)
+        args: *id003
+        evidence: &id006
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+          handler: PdlIdentRestClient
+          lines:
+            start: 31
+            end: 40
+      then:
+      - id: completionIdentityPdlCached
+        kind: ACTION
+        action: READ
+        target: Use cached list
+        with: *id004
+        evidence: *id006
+      else:
+      - id: completionIdentityPdlPost
+        kind: ACTION
+        action: SYNC_CALL
+        target: POST PDL graphql hentIdenter query(historikk:true), then filter !historisk for caller false
+        with: *id004
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+          handler: PdlIdentRestClient
+          lines:
+            start: 31
+            end: 65
+        externalEffects:
+        - id: completionIdentityPdlRead
+          target: PDL graphql
+          action: POST_QUERY
+          when: No known identity and cache miss
+          evidence: &id007
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+            handler: PdlIdentRestClient
+            lines:
+              start: 42
+              end: 65
+        headers: Content-Type/Accept application/json, Tema BAR, behandlingsnummer Tema.BAR; jwtBearer external
+          auth config
+        remoteFailure: 'kallEksternTjeneste catches Exception: RessursException and HttpClientErrorException pass
+          through; other->IntegrasjonException'
+      - id: completionIdentityPdlErrors
+        kind: DECISION
+        condition:
+          predicate: errors!=null && errors.isNotEmpty()
+          args: *id003
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/domene/PdlBaseResponse.kt
+            handler: PdlBaseResponse
+            lines:
+              start: 5
+              end: 16
+        then:
+        - id: completionIdentityPdlNotFound
+          kind: DECISION
+          condition:
+            predicate: errors.any extensions.code==not_found
+            args: *id003
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+              handler: PdlUtil
+              lines:
+                start: 12
+                end: 22
+          then:
+          - id: completionIdentityNotFound
+            kind: END
+            result:
+              http: &id020
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: PDL person absent -> source advice200 Ressurs.failure
+              background: &id021
+                status: NOT_APPLICABLE
+                continuationRefs: *id003
+              failures:
+              - kind: TECHNICAL
+                reason: PDL person absent -> source advice200 Ressurs.failure
+                step: completionIdentityNotFound
+                exception: PdlNotFoundException
+                propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+                evidence: &id019
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+                  handler: PersonidentService
+                  lines:
+                    start: 76
+                    end: 119
+              effectDisposition: &id022
+              - effectRef: &id008
+                  definitionRef: task.iverksett-mot-oppdrag.on-completion
+                  effectId: completionIdentityPdlRead
+                  iterations: *id003
+                  executionId: UNKNOWN
+                sourceStep: completionIdentityPdlPost
+                evidence: *id007
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: NOT_EXECUTED
+                when:
+                  predicate: Within this execution and selected iteration, producing step completionIdentityPdlPost;
+                    original producing condition remains authoritative; effect-producing operation was not reached/issued
+                  args: *id003
+                  evidence: *id007
+                reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+              - effectRef: *id008
+                sourceStep: completionIdentityPdlPost
+                evidence: *id007
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: RETAINED
+                when:
+                  predicate: Within this execution and selected iteration, producing step completionIdentityPdlPost;
+                    original producing condition remains authoritative; actual described remote effect acknowledged
+                    according to this source client; mere HTTP transport success does not establish a different
+                    business effect
+                  args: *id003
+                  evidence: *id007
+                reason: Local transaction exit does not reverse confirmed remote operation
+              - effectRef: *id008
+                sourceStep: completionIdentityPdlPost
+                evidence: *id007
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: UNKNOWN
+                when:
+                  predicate: Within this execution and selected iteration, producing step completionIdentityPdlPost;
+                    original producing condition remains authoritative; request may have been issued but its described
+                    effect is unconfirmed, including timeout/current failure
+                  args: *id003
+                  evidence: *id007
+                reason: Do not infer remote nonapplication or compensation
+              - effectRef: &id010
+                  definitionRef: task.iverksett-mot-oppdrag.on-completion
+                  effectId: saveStatusRow
+                  iterations: *id003
+                  executionId: UNKNOWN
+                sourceStep: saveStatus
+                evidence: &id009
+                - path: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt
+                  handler: IverksettMotOppdragTask
+                  lines:
+                    start: 60
+                    end: 60
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: NOT_EXECUTED
+                when: &id011
+                  predicate: Within this execution and selected iteration, producing step saveStatus; original producing
+                    condition remains authoritative; effect-producing operation was not reached/issued
+                  args: *id003
+                  evidence: *id009
+                reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+              - effectRef: *id010
+                sourceStep: saveStatus
+                evidence: *id009
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: UNKNOWN
+                when: &id013
+                  predicate: Within this execution and selected iteration, producing step saveStatus; original producing
+                    condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                    flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                    in force
+                  args: *id003
+                  evidence: *id009
+                reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                  UNKNOWN is bounded to actual persistence context, not unread call chain.
+              - effectRef: &id012
+                  definitionRef: task.iverksett-mot-oppdrag.on-completion
+                  effectId: saveStatusJob
+                  iterations: *id003
+                  executionId: UNKNOWN
+                sourceStep: saveStatus
+                evidence: *id009
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: NOT_EXECUTED
+                when: *id011
+                reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+              - effectRef: *id012
+                sourceStep: saveStatus
+                evidence: *id009
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: UNKNOWN
+                when: *id013
+                reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                  UNKNOWN is bounded to actual persistence context, not unread call chain.
+              - effectRef: &id015
+                  definitionRef: task.iverksett-mot-oppdrag.on-completion
+                  effectId: saveBisysRow
+                  iterations: *id003
+                  executionId: UNKNOWN
+                sourceStep: saveBisys
+                evidence: &id014
+                - path: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt
+                  handler: IverksettMotOppdragTask
+                  lines:
+                    start: 61
+                    end: 61
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: NOT_EXECUTED
+                when: &id016
+                  predicate: Within this execution and selected iteration, producing step saveBisys; original producing
+                    condition remains authoritative; effect-producing operation was not reached/issued
+                  args: *id003
+                  evidence: *id014
+                reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+              - effectRef: *id015
+                sourceStep: saveBisys
+                evidence: *id014
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: UNKNOWN
+                when: &id018
+                  predicate: Within this execution and selected iteration, producing step saveBisys; original producing
+                    condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                    flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                    in force
+                  args: *id003
+                  evidence: *id014
+                reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                  UNKNOWN is bounded to actual persistence context, not unread call chain.
+              - effectRef: &id017
+                  definitionRef: task.iverksett-mot-oppdrag.on-completion
+                  effectId: saveBisysJob
+                  iterations: *id003
+                  executionId: UNKNOWN
+                sourceStep: saveBisys
+                evidence: *id014
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: NOT_EXECUTED
+                when: *id016
+                reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+              - effectRef: *id017
+                sourceStep: saveBisys
+                evidence: *id014
+                sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+                  service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+                  transaction.
+                executionUnresolved: EFFECT_EXECUTION_ID
+                state: UNKNOWN
+                when: *id018
+                reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                  UNKNOWN is bounded to actual persistence context, not unread call chain.
+            raise:
+              exception: PdlNotFoundException
+              evidence: *id019
+          else:
+          - id: completionIdentityPdlRequestError
+            kind: END
+            result:
+              http: *id020
+              business:
+                status: UNKNOWN
+                meaning: PDL reported error -> PdlRequestException
+              background: *id021
+              failures:
+              - kind: TECHNICAL
+                reason: PDL reported error -> PdlRequestException
+                step: completionIdentityPdlRequestError
+                exception: PdlRequestException
+                propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+                evidence: *id019
+              effectDisposition: *id022
+            raise: &id023
+              exception: PdlRequestException
+              evidence: *id019
+          merge: Next sibling on normal branch completion
+        else:
+        - id: completionIdentityPdlMissingData
+          kind: DECISION
+          condition:
+            predicate: mapped pdlIdenter ==null
+            args: *id003
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+              handler: PdlUtil
+              lines:
+                start: 29
+                end: 39
+          then:
+          - id: completionIdentityNoData
+            kind: END
+            result:
+              http: *id020
+              business:
+                status: UNKNOWN
+                meaning: PDL no errors but missing mapped data
+              background: *id021
+              failures:
+              - kind: TECHNICAL
+                reason: PDL no errors but missing mapped data
+                step: completionIdentityNoData
+                exception: PdlRequestException
+                propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+                evidence: *id019
+              effectDisposition: *id022
+            raise: *id023
+          else: *id003
+          merge: Next sibling on normal branch completion
+        merge: Next sibling on normal branch completion
+      merge: Next sibling on normal branch completion
+    - id: completionIdentityUniqueFnr
+      kind: DECISION
+      condition:
+        predicate: Exactly one FOLKEREGISTERIDENT in filtered PDL list
+        args: *id003
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: PersonidentService
+          lines:
+            start: 185
+            end: 189
+      then: *id003
+      else:
+      - id: completionIdentityMissingFnr
+        kind: END
+        result:
+          http: *id020
+          business:
+            status: UNKNOWN
+            meaning: No unique current FOLKEREGISTERIDENT
+          background: *id021
+          failures:
+          - kind: TECHNICAL
+            reason: No unique current FOLKEREGISTERIDENT
+            step: completionIdentityMissingFnr
+            exception: Error
+            propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+            evidence: *id019
+          effectDisposition: *id022
+        raise: &id024
+          exception: Error
+          evidence: *id019
+      merge: Next sibling on normal branch completion
+    - id: completionIdentityUniqueActor
+      kind: DECISION
+      condition:
+        predicate: Exactly one AKTORID with historisk==false
+        args: *id003
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: PersonidentService
+          lines:
+            start: 191
+            end: 193
+      then: *id003
+      else:
+      - id: completionIdentityMissingActor
+        kind: END
+        result:
+          http: *id020
+          business:
+            status: UNKNOWN
+            meaning: No unique current AKTORID
+          background: *id021
+          failures:
+          - kind: TECHNICAL
+            reason: No unique current AKTORID
+            step: completionIdentityMissingActor
+            exception: Error
+            propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+            evidence: *id019
+          effectDisposition: *id022
+        raise: *id024
+      merge: Next sibling on normal branch completion
+    - id: completionIdentityResolvedFnrLookup
+      kind: ACTION
+      action: READ
+      target: Lookup resolved FNR in personidentRepository
+      with: *id004
+      evidence: &id025
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: PersonidentService
+        lines:
+          start: 108
+          end: 111
+    - id: completionIdentityResolvedFnrExists
+      kind: DECISION
+      condition:
+        predicate: Resolved personident exists
+        args: *id003
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: PersonidentService
+          lines:
+            start: 108
+            end: 118
+      then:
+      - id: completionIdentityResolvedFnrActor
+        kind: ACTION
+        action: COMPUTE
+        target: Use existing personident.aktør
+        with: *id004
+        evidence: *id025
+      else:
+      - id: completionIdentityResolvedActorLookup
+        kind: ACTION
+        action: READ
+        target: Lookup resolved aktør ID
+        with: *id004
+        evidence: &id026
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: PersonidentService
+          lines:
+            start: 113
+            end: 118
+      - id: completionIdentityResolvedActorExists
+        kind: DECISION
+        condition:
+          predicate: Resolved actor exists
+          args: *id003
+          evidence: *id026
+        then:
+        - id: completionIdentityAlreadyActiveFnr
+          kind: DECISION
+          condition:
+            predicate: Existing actor has active matching FNR
+            args: *id003
+            evidence: &id027
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+              handler: PersonidentService
+              lines:
+                start: 165
+                end: 182
+          then: *id003
+          else:
+          - id: completionIdentityTransientUpdate
+            kind: ACTION
+            action: COMPUTE
+            target: Deactivate previous active identities and set gjelderTil now; add new Personident; lagre=false
+              skips both saveAndFlush calls
+            with: *id004
+            evidence: *id027
+            durability: In-memory entity mutation; persistence if managed by an ambient unit of work UNKNOWN
+          merge: Next sibling on normal branch completion
+        else:
+        - id: completionIdentityTransientActor
+          kind: ACTION
+          action: COMPUTE
+          target: Construct Aktør and new Personident; lagre=false skips saveAndFlush; actor constructor requires13digits
+          with: *id004
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 150
+              end: 163
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+            handler: Aktør
+            lines:
+              start: 22
+              end: 47
+        merge: Next sibling on normal branch completion
+      merge: Next sibling on normal branch completion
+    merge: Next sibling on normal branch completion
+  merge: Next sibling on normal branch completion
+- id: completionIdentityHasActive
+  kind: DECISION
+  condition:
+    predicate: Resulting actor has any active personident
+    args: *id003
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: PersonidentService
+      lines:
+        start: 76
+        end: 84
+  then: *id003
+  else:
+  - id: completionIdentityNoActive
+    kind: END
+    result:
+      http: *id020
+      business:
+        status: UNKNOWN
+        meaning: Actor has no active FNR
+      background: *id021
+      failures:
+      - kind: TECHNICAL
+        reason: Actor has no active FNR
+        step: completionIdentityNoActive
+        exception: Feil
+        propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+        evidence: *id019
+      effectDisposition: *id022
+    raise:
+      exception: Feil
+      evidence: *id019
+  merge: Next sibling on normal branch completion
+- id: completionIdentityIdentityResult
+  kind: ACTION
+  action: COMPUTE
+  target: Merge selected actor value for next step; later aktivFødselsnummer requires exactly one active identity
+  with: *id004
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+    handler: Aktør
+    lines:
+      start: 62
+      end: 62
+  result:
+    actor: Aktør selected from preceding branches
+- id: resolvedActiveFnr
+  kind: ACTION
+  action: COMPUTE
+  target: PersonidentService.hentAktør uses hentOgLagreAktør(lagre=false); final active identity guard then actor.aktivFødselsnummer()
+    single active
+  with:
+    actor:
+      ref: $steps.completionIdentityIdentityResult.result.actor
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+    handler: PersonidentService
+    lines:
+      start: 77
+      end: 87
+  result:
+    fnr:
+      type: String
+      nullable: false
+- id: constructStatus
+  kind: ACTION
+  action: COMPUTE
+  target: StatusFraOppdragDTO aktørId=original DTO.personIdent (FNR value, despite actor name); personIdent=resolved
+    active FNR, fagsystemBA, same treatment/decision ids; Task.properties=parent task.metadata
+  with:
+    dto: *id028
+    task: *id029
+    activeFnr:
+      ref: $steps.resolvedActiveFnr.result.fnr
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt
+    handler: IverksettMotOppdragTask
+    lines:
+      start: 41
+      end: 53
+  result:
+    task:
+      type: Task<StatusFraOppdragDTO>
+      nullable: false
+- id: constructBisys
+  kind: ACTION
+  action: COMPUTE
+  target: Construct raw Task type sendMeldingOmOpphørTilBisys,payload DTO.behandlingsId.toString; no properties
+    constructor here unlike companion helper
+  with:
+    dto: *id028
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt
+    handler: IverksettMotOppdragTask
+    lines:
+      start: 55
+      end: 58
+  result:
+    task:
+      type: Task<Long string>
+      nullable: false
+- id: saveStatus
+  kind: ASYNC_SCHEDULE
+  continuationRef: task.status-fra-oppdrag
+  with:
+    task:
+      ref: $steps.constructStatus.result.task
+  mechanism: TaskRepositoryWrapper.save -> TaskService.save
+  durability: PERSISTED_TASK
+  schedulePoint: Task save accepted; not actual worker completion
+  activation: Processing library after actual persistence/commit/eligibility, runtime UNKNOWN
+  evidence: *id009
+  localEffects:
+  - id: saveStatusRow
+    target: Task store
+    action: SAVE
+    when: Constructed task then save reached
+    evidence: *id009
+    phase: PENDING_COMMIT_OR_UNKNOWN
+  asyncEffects:
+  - id: saveStatusJob
+    target: task.status-fra-oppdrag
+    action: SCHEDULE
+    when: Actual task commit + processing engine dispatch
+    evidence: *id009
+- id: saveBisys
+  kind: ASYNC_SCHEDULE
+  continuationRef: task.send-melding-til-bisys
+  with:
+    task:
+      ref: $steps.constructBisys.result.task
+  mechanism: TaskRepositoryWrapper.save -> TaskService.save
+  durability: PERSISTED_TASK
+  schedulePoint: Task save accepted; not actual worker completion
+  activation: Processing library after actual persistence/commit/eligibility, runtime UNKNOWN
+  evidence: *id014
+  localEffects:
+  - id: saveBisysRow
+    target: Task store
+    action: SAVE
+    when: Constructed task then save reached
+    evidence: *id014
+    phase: PENDING_COMMIT_OR_UNKNOWN
+  asyncEffects:
+  - id: saveBisysJob
+    target: task.send-melding-til-bisys
+    action: SCHEDULE
+    when: Actual task commit + processing engine dispatch
+    evidence: *id014
+- id: success
+  kind: END
+  result:
+    http: *id020
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Hook returned after sequential task saves; failure in second save can leave first pending/committed
+        according actual engine transaction
+    background: *id021
+    failures: *id003
+    effectDisposition: *id022
+continuations:
+- id: task.status-fra-oppdrag
+  definitionRef: endpoint-facts/continuations/task.status-fra-oppdrag.yaml
+  with: *id004
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+- id: task.send-melding-til-bisys
+  definitionRef: endpoint-facts/continuations/task.send-melding-til-bisys.yaml
+  with: *id004
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-economic-finalization-workers.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN

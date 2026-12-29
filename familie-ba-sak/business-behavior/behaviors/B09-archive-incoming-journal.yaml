@@ -1,0 +1,180 @@
+behavior:
+  id: B09
+  name: 归档来文并完成关联任务
+  goal: 将来文关联到同一案件的处理，完成外部来文归档，随后完成对应工作任务。
+  trigger: op.journal.archive
+  services: [svc.familie-ba-sak, svc.journal-archive, svc.oppgave]
+  aggregates: [agg.journal-link, agg.external-journalpost, agg.external-work-item, agg.fagsak, agg.behandling]
+  initialState: {agg.external-journalpost: ANY, agg.external-work-item: OPEN}
+
+  chain:
+    - observe:
+        operation: op.external.journal.get
+        interaction: ix.ba-to-journal.get
+        purpose: 加载来文、接收日期和既有关联状态。
+      evidence: [ev.journal.service]
+    - id: validate-journal-request
+      require:
+        condition: 所有文档有标题，接收日期存在，且所选处理属于同一案件。
+        aggregate: agg.journal-link
+        invariant: inv.journal.same-case
+      evidence: [ev.journal.controller, ev.journal.service, ev.journal.test]
+    - id: link-journal
+      transition:
+        ref: tr.journal-link.create
+        aggregate: agg.journal-link
+        from: ABSENT
+        to: LINKED
+        operation: op.journal.archive
+        effect: 为每个选定处理保存 DbJournalpost 关联。
+      evidence: [ev.journal.service, ev.journal.entity, ev.journal.test]
+    - invoke:
+        operation: op.external.journal.update
+        interaction: ix.ba-to-journal.update
+        purpose: 更新外部来文的案件、人员、主题与文档标题。
+      evidence: [ev.journal.service]
+    - id: complete-journal
+      transition:
+        ref: tr.external-journalpost.complete
+        aggregate: agg.external-journalpost
+        from: ANY
+        to: FERDIGSTILT
+        operation: op.external.journal.complete
+        interaction: ix.ba-to-journal.complete
+        effect: 请求外部归档系统完成来文。
+      evidence: [ev.journal.service]
+    - id: complete-journal-task
+      transition:
+        ref: tr.external-work-item.complete
+        aggregate: agg.external-work-item
+        from: OPEN
+        to: COMPLETED
+        operation: op.external.oppgave.complete
+        interaction: ix.ba-to-oppgave.complete
+        effect: 仅在来文完成后完成关联工作任务。
+      evidence: [ev.journal.service, ev.work-item.service]
+    - return: outcome.journal.archived
+      evidence: [ev.journal.controller]
+
+  alternatives:
+    - id: already-completed-recovery
+      name: 来文已完成的恢复路径
+      when: 更新或完成来文调用失败，但重新查询显示外部来文已是 FERDIGSTILT。
+      chain:
+        - observe:
+            operation: op.external.journal.get
+            interaction: ix.ba-to-journal.get
+            purpose: 加载来文并确认请求上下文。
+          evidence: [ev.journal.service]
+        - id: link-journal-recovery
+          transition:
+            ref: tr.journal-link.create
+            aggregate: agg.journal-link
+            from: ABSENT
+            to: LINKED
+            operation: op.journal.archive
+            effect: 保存本地处理关联。
+          evidence: [ev.journal.service]
+        - observe:
+            operation: op.external.journal.get
+            interaction: ix.ba-to-journal.get
+            purpose: 失败后重新查询并确认来文已 FERDIGSTILT。
+          evidence: [ev.journal.service]
+        - transition:
+            ref: tr.external-work-item.complete
+            aggregate: agg.external-work-item
+            from: OPEN
+            to: COMPLETED
+            operation: op.external.oppgave.complete
+            interaction: ix.ba-to-oppgave.complete
+            effect: 将已完成来文对应的工作任务补充完成。
+          evidence: [ev.journal.service, ev.work-item.service]
+        - return: outcome.journal.recovered
+          evidence: [ev.journal.service]
+
+    - id: invalid-journal-request
+      name: 来文归档业务校验失败
+      when: 文档标题、接收日期或同案件约束不满足。
+      chain:
+        - id: validate-journal-request-failure
+          require:
+            condition: 标题、接收日期和同案件约束必须完整。
+            aggregate: agg.journal-link
+            invariant: inv.journal.same-case
+          evidence: [ev.journal.controller, ev.journal.service, ev.journal.test]
+        - return: outcome.journal.rejected
+          evidence: [ev.error.mapping]
+
+    - id: external-journal-failure
+      name: 外部来文未完成
+      when: 外部更新或完成调用失败，重新查询仍不是 FERDIGSTILT。
+      chain:
+        - observe:
+            operation: op.external.journal.get
+            interaction: ix.ba-to-journal.get
+            purpose: 加载来文。
+          evidence: [ev.journal.service]
+        - id: external-journal-attempt
+          invoke:
+            operation: op.external.journal.update
+            interaction: ix.ba-to-journal.update
+            purpose: 尝试更新并完成外部来文。
+          evidence: [ev.journal.service]
+        - observe:
+            operation: op.external.journal.get
+            interaction: ix.ba-to-journal.get
+            purpose: 确认来文仍未完成并重新抛出原异常。
+          evidence: [ev.journal.service]
+        - return: outcome.journal.partial
+          evidence: [ev.journal.service]
+
+  outcomes:
+    - id: outcome.journal.archived
+      kind: SUCCESS
+      paths: [main]
+      result: 本地关联、外部来文和工作任务全部完成。
+      observable: 关联可查询，外部来文 FERDIGSTILT，任务已完成。
+      finalState: {agg.journal-link: LINKED, agg.external-journalpost: FERDIGSTILT, agg.external-work-item: COMPLETED}
+      evidence: [ev.journal.service, ev.journal.test]
+    - id: outcome.journal.recovered
+      kind: SUCCESS
+      paths: [already-completed-recovery]
+      result: 已由前次尝试完成的来文被识别，工作任务得到补充完成。
+      observable: 调用成功且工作任务最终完成。
+      finalState: {agg.journal-link: LINKED, agg.external-journalpost: FERDIGSTILT, agg.external-work-item: COMPLETED}
+      evidence: [ev.journal.service]
+    - id: outcome.journal.rejected
+      kind: BUSINESS_FAILURE
+      paths: [invalid-journal-request]
+      result: 未建立关联，也未请求完成外部任务。
+      observable: API 返回具体业务校验错误。
+      finalState: {agg.external-work-item: OPEN}
+      failure:
+        failingStep: validate-journal-request-failure
+        discriminator: JournalføringController or InnkommendeJournalføringService validation
+        condition: 请求缺少标题、接收日期或跨案件选择处理。
+        violatedRule: 一个归档操作必须具有完整文档元数据并只作用于一个案件。
+      evidence: [ev.journal.controller, ev.journal.service, ev.journal.test]
+    - id: outcome.journal.partial
+      kind: PARTIAL_FAILURE
+      paths: [external-journal-failure]
+      result: 外部来文未确认完成，关联任务保持开放。
+      observable: 原外部异常重新抛出；调用方无法确认外部更新是否完全未发生。
+      finalState: {agg.external-work-item: OPEN}
+      residualState: 本地事务回滚，但外部来文更新属于非原子远端效果，可能存在已更新但未完成的残留状态。
+      failure:
+        failingStep: external-journal-attempt
+        discriminator: InnkommendeJournalføringService external failure and status not FERDIGSTILT
+        condition: 外部来文操作失败且恢复查询未确认完成。
+        violatedRule: 完成工作任务前必须确认来文 FERDIGSTILT。
+      evidence: [ev.journal.service]
+
+  bindings:
+    - id: binding.journal-identities
+      from: trigger.path.journalpostId+oppgaveId
+      to: link-journal.aggregate.journalpostId
+      meaning: 本地关联、外部来文调用与任务完成沿用触发请求的标识。
+      evidence: [ev.journal.controller, ev.journal.service]
+  invariants: [inv.journal.same-case]
+  evidence: [ev.journal.controller, ev.journal.service, ev.journal.test]
+  confidence: HIGH

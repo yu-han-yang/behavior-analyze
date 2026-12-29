@@ -1,0 +1,798 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope: Autovedtak automatic control then automatic decision log then required active decision then generate+store
+  letter; no generic Beslutte or date update implied
+orderedSteps:
+- id: autoControlManual
+  kind: DECISION
+  condition:
+    predicate: '!treatment.skalBehandlesAutomatisk'
+    args: []
+    evidence:
+    - &id001
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt
+      handler: TotrinnskontrollService
+      lines:
+        start: 1
+        end: 107
+  then:
+  - id: autoControlManualFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Cannot create automatic control for manual treatment
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Cannot create automatic control for manual treatment
+        step: autoControlManualFailure
+        exception: Feil
+        propagation: Uncaught; generic runner catches Exception only to record metrics then rethrows; matching API
+          advice for HTTP only
+        evidence:
+        - *id001
+      - kind: TECHNICAL
+        reason: Source-caught failure retained cumulatively; business fallback/success does not erase the exception
+        step: autoLetterScope
+        exception: Actual matched source exception from when condition
+        when:
+          predicate: The actual source catch at autoLetterScope was observed earlier in this same dynamic execution;
+            preserve its recorded failure even if control resumed
+          args: []
+          evidence: &id002
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+            handler: DokumentGenereringService
+            lines:
+              start: 27
+              end: 50
+        propagation: Source catch policy/control applies; earlier remote/local effects remain separately recorded
+        evidence: *id002
+      - kind: TECHNICAL
+        reason: Source-caught failure retained cumulatively; business fallback/success does not erase the exception
+        step: autoLetterScope
+        exception: Actual matched source exception from when condition
+        when:
+          predicate: The actual source catch at autoLetterScope was observed earlier in this same dynamic execution;
+            preserve its recorded failure even if control resumed
+          args: []
+          evidence: &id003
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+            handler: DokumentGenereringService
+            lines:
+              start: 27
+              end: 50
+        propagation: Source catch policy/control applies; earlier remote/local effects remain separately recorded
+        evidence: *id003
+      effectDisposition: []
+    raise:
+      type: Feil
+      evidence:
+      - *id001
+  else: []
+  emptyBranchMeaning: Empty branch continues to next sibling; merge after either normal branch
+- id: autoControl
+  kind: ACTION
+  action: WRITE
+  target: Create approved control with both names SYSTEM_NAVN, both IDs VL; find oldactive; ifdifferent deactivate/saveAndFlush
+    thennewsave
+  with: {}
+  evidence:
+  - *id001
+  localEffects:
+  - id: autoControl_autoControlWrite
+    target: TOTRINNSKONTROLL
+    action: Deactivate old conditional then save auto control
+    when: Step reached
+    evidence:
+    - *id001
+    phase: UNKNOWN
+    transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+- id: autoDecisionLog
+  kind: ACTION
+  action: WRITE
+  target: Caller writes automatic decision log with GODKJENT; exact Autovedtak caller order must be preserved
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/AutovedtakService.kt
+    handler: AutovedtakService
+    lines:
+      start: 1
+      end: 79
+  localEffects:
+  - id: autoDecisionLog_autoDecisionLogWrite
+    target: LOGG
+    action: INSERT
+    when: Step reached
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/AutovedtakService.kt
+      handler: AutovedtakService
+      lines:
+        start: 1
+        end: 79
+    phase: UNKNOWN
+    transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+- id: autoActiveDecision
+  kind: ACTION
+  action: READ
+  target: 'VedtakService.hentAktivForBehandling(actualtreatmentid) ?: error; automatic approval helper does not
+    independently set date'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/AutovedtakService.kt
+    handler: opprettToTrinnskontrollOgVedtaksbrevForAutomatiskBehandling
+    lines:
+      start: 50
+      end: 63
+  result:
+    decision:
+      type: Vedtak
+- id: autoLetterScope
+  kind: ACTION
+  action: SYNC_CALL
+  target: DokumentGenereringService.genererBrevForVedtak realtry catchesThrowable; not newtransaction
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+    handler: DokumentGenereringService
+    lines:
+      start: 27
+      end: 50
+  flow:
+  - id: autoLetterTooLate
+    kind: DECISION
+    condition:
+      predicate: '!treatment.skalBehandlesAutomatisk && treatment.steg>BESLUTTE_VEDTAK'
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+    then:
+    - id: autoLetterGuardFailure
+      kind: ACTION
+      action: COMPUTE
+      target: ThrowFunksjonellFeil; preserve throughoutercatch
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+      onFailure:
+      - when:
+          predicate: Notallowedafterapprover
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+            handler: DokumentGenereringService
+            lines:
+              start: 27
+              end: 50
+        handling: PROPAGATE
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: DokumentGenereringService
+          lines:
+            start: 27
+            end: 50
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Notallowedafterapprover
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            step: letterGuardFailure
+            exception: FunksjonellFeil
+            reason: Notallowedafterapprover
+            propagation: PROPAGATE
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+              handler: DokumentGenereringService
+              lines:
+                start: 27
+                end: 50
+          effectDisposition: []
+        control:
+          kind: PROPAGATE_FAILURE
+    else: []
+    merge: Next sibling when selected branch completes normally
+  - id: autoLetterLanguage
+    kind: ACTION
+    action: READ
+    target: Read applicant målform from activebasis; missingbasis/personthrows; NB->bokmaal NN->nynorsk
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+      handler: DokumentGenereringService
+      lines:
+        start: 27
+        end: 50
+    result:
+      language: String
+  - id: autoLetterCause
+    kind: SWITCH
+    select:
+      predicate: treatment.opprettetÅrsak
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+    cases:
+    - when:
+        literal: DØDSFALL_BRUKER
+      flow:
+      - id: deathletterBasis
+        kind: ACTION
+        action: READ
+        target: PersongrunnlagService.hentAktivThrows ?:Feil; getactiveTotrinnskontroll optional viarepository;
+          no newwrite
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 375
+            end: 389
+        result:
+          basis: PersonopplysningGrunnlag
+          dual: Totrinnskontroll?
+      - id: deathletterSignatures
+        kind: ACTION
+        action: COMPUTE
+        target: 'Orderedwhen: step<=SEND_TIL_BESLUTTER OR dualnull ->currentprincipal signature +literalBeslutter;
+          else dual.erBesluttet() (=beslutternonnull)->storedhandler/storedapprover!!; else stepBESLUTTE ->storedhandler
+          and(currentSignature==storedhandler?Beslutter:currentSignature), calling signatureagain onfalse; elseFeil.
+          Stepgetter.last() maythrow beforeORfallback.'
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 391
+            end: 423
+        result:
+          handler: String
+          approver: String
+        sourceEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+          handler: SaksbehandlerContext
+          lines:
+            start: 13
+            end: 21
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/domene/Totrinnskontroll.kt
+          handler: Totrinnskontroll
+          lines:
+            start: 60
+            end: 62
+        context: Signature=currentgroups containsrole.kode6 ->emptystring elseSikkerhetContext principalname/SYSTEMfallback
+      - id: deathletterUnit
+        kind: ACTION
+        action: READ
+        target: Read requiredArbeidsfordelingPåBehandling ?:IllegalStateException; name only; no automaticunitdetermination
+          here
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 381
+            end: 389
+        result:
+          unit: String
+      - id: autoLetterDeath
+        kind: ACTION
+        action: READ
+        target: hentOpphørsperioder current/prior payments (complete deathrulesbelow); max periodeFom ?:Feil; constructDødsfall
+          data signatures, applicantname/FNR,deceasedtitlecase/effectmonth; no normaltemplate/missingreasonsguard
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 224
+            end: 248
+        result:
+          letter: Dødsfall
+    - when:
+        literal: KORREKSJON_VEDTAKSBREV
+      flow:
+      - id: correctionletterBasis
+        kind: ACTION
+        action: READ
+        target: PersongrunnlagService.hentAktivThrows ?:Feil; getactiveTotrinnskontroll optional viarepository;
+          no newwrite
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 375
+            end: 389
+        result:
+          basis: PersonopplysningGrunnlag
+          dual: Totrinnskontroll?
+      - id: correctionletterSignatures
+        kind: ACTION
+        action: COMPUTE
+        target: 'Orderedwhen: step<=SEND_TIL_BESLUTTER OR dualnull ->currentprincipal signature +literalBeslutter;
+          else dual.erBesluttet() (=beslutternonnull)->storedhandler/storedapprover!!; else stepBESLUTTE ->storedhandler
+          and(currentSignature==storedhandler?Beslutter:currentSignature), calling signatureagain onfalse; elseFeil.
+          Stepgetter.last() maythrow beforeORfallback.'
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 391
+            end: 423
+        result:
+          handler: String
+          approver: String
+        sourceEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+          handler: SaksbehandlerContext
+          lines:
+            start: 13
+            end: 21
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/domene/Totrinnskontroll.kt
+          handler: Totrinnskontroll
+          lines:
+            start: 60
+            end: 62
+        context: Signature=currentgroups containsrole.kode6 ->emptystring elseSikkerhetContext principalname/SYSTEMfallback
+      - id: correctionletterUnit
+        kind: ACTION
+        action: READ
+        target: Read requiredArbeidsfordelingPåBehandling ?:IllegalStateException; name only; no automaticunitdetermination
+          here
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 381
+            end: 389
+        result:
+          unit: String
+      - id: autoLetterCorrection
+        kind: ACTION
+        action: COMPUTE
+        target: ConstructKorreksjonVedtaksbrev signatures/applicantname/FNR only; no normaltemplate/periodreasonrequirement
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 250
+            end: 267
+        result:
+          letter: KorreksjonVedtaksbrev
+    default:
+      flow:
+      - id: autoLetterTemplate
+        kind: ACTION
+        action: READ
+        target: BrevmalService source result/automatic/manual/type/institution/ongoing rules; sourcecase table below;
+          thiscall precedes perioddata
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevmalService.kt
+          handler: BrevmalService
+          lines:
+            start: 18
+            end: 218
+        result:
+          template: Brevmal
+      - id: autoLetterPeriods
+        kind: ACTION
+        action: READ
+        target: Query persisted periods by actualvedtak.id; keep at leastone ofnational/freeText/EØS nonempty, sortednullablefom;
+          zero ->FunksjonellFeil missingreason
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 269
+            end: 279
+        result:
+          periods: List<VedtaksperiodeMedBegrunnelser>
+      - id: autoLetterBasis
+        kind: ACTION
+        action: READ
+        target: PersongrunnlagService.hentAktivThrows ?:Feil; getactiveTotrinnskontroll optional viarepository;
+          no newwrite
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 375
+            end: 389
+        result:
+          basis: PersonopplysningGrunnlag
+          dual: Totrinnskontroll?
+      - id: autoLetterSignatures
+        kind: ACTION
+        action: COMPUTE
+        target: 'Orderedwhen: step<=SEND_TIL_BESLUTTER OR dualnull ->currentprincipal signature +literalBeslutter;
+          else dual.erBesluttet() (=beslutternonnull)->storedhandler/storedapprover!!; else stepBESLUTTE ->storedhandler
+          and(currentSignature==storedhandler?Beslutter:currentSignature), calling signatureagain onfalse; elseFeil.
+          Stepgetter.last() maythrow beforeORfallback.'
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 391
+            end: 423
+        result:
+          handler: String
+          approver: String
+        sourceEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+          handler: SaksbehandlerContext
+          lines:
+            start: 13
+            end: 21
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/domene/Totrinnskontroll.kt
+          handler: Totrinnskontroll
+          lines:
+            start: 60
+            end: 62
+        context: Signature=currentgroups containsrole.kode6 ->emptystring elseSikkerhetContext principalname/SYSTEMfallback
+      - id: autoLetterUnit
+        kind: ACTION
+        action: READ
+        target: Read requiredArbeidsfordelingPåBehandling ?:IllegalStateException; name only; no automaticunitdetermination
+          here
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 381
+            end: 389
+        result:
+          unit: String
+      - id: autoLetterPeriodData
+        kind: ACTION
+        action: READ
+        target: BrevPeriodeService sourceordered complete minimization/generator preinputs; mandatoryassessment,changedpayments,basis,prior,competence,Sanity,
+          eachperiod read/mapping/loggingfailures
+        with:
+          periods:
+            ref: $steps.autoLetterPeriods.result.periods
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 281
+            end: 285
+        result:
+          periods: List<BrevperiodeData>
+        sourceTraceRef: reviews/stage-1-shared-letter-period-data.yaml
+      - id: autoLetterActualGenerator
+        kind: ACTION
+        action: COMPUTE
+        target: 'Evaluate Unleash NY_GENERERING_AV_BREVOBJEKTER &&false: NEVERexecute newbranch, but flagcallstillruns/canthrow.
+          Actualelse sortsBrevperiodeData (generalAVSLAG alwayslast; samefomAVSLAG afterother); mapNotNull oldgenererBrevPeriode
+          (emptyreasons->null)'
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 287
+            end: 300
+        result:
+          periods: List<BrevPeriode>
+        sourceTraceRef: reviews/stage-1-shared-letter-period-data.yaml
+      - id: autoLetterCorrections
+        kind: ACTION
+        action: READ
+        target: Query activecorrecteddecision thenallrefundrows; requiredactiveassessment for opplysningsplikt;
+          missingassessment error; parentdata.first().målform (emptylistthrows) passed forhjemler
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 302
+            end: 345
+        result:
+          correction: KorrigertVedtak?
+          refunds: List<RefusjonEøs>
+      - id: autoLetterHjemler
+        kind: ACTION
+        action: COMPUTE
+        target: Sanitynationalread; join selected reasonhjemler and all selectedEØS sanityhjemler. Ordinaryset adds17,18
+          iffirstOPPLYSNINGSPLIKT IKKE_OPPFYLT; addsfreeTextlegislation; toInt/sort maythrow. Optionalcorrecteddecision->forvaltningslov35;
+          anyrefund->EØS987article60. Orderedgroups UKseparation,ordinary,folketrygd,EØS883,EØS987,forvaltningslov;
+          zerooverall->FunksjonellFeil; no fakefallback
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevUtil.kt
+          handler: BrevUtil
+          lines:
+            start: 71
+            end: 245
+        extraEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 329
+            end: 354
+      - id: autoLetterOrganization
+        kind: ACTION
+        action: SYNC_CALL
+        target: If case.institusjon?.orgNummer nonnull ->OrganisasjonService ->IntegrasjonClient GET /organisasjon/{org},
+          unwrap; no retry/cacheannotation. Construct commonfields handler/approver/unit/hjemler/name=orgname elseapplicantname,
+          applicantactiveFNR, periods, orgnumber/gjelderapplicantiforg, correcteddecisiondate optional
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 314
+            end: 327
+        result:
+          common: VedtakFellesfelter
+        extraEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+          handler: IntegrasjonClient
+          lines:
+            start: 476
+            end: 485
+      - id: autoLetterStoppedGuard
+        kind: DECISION
+        condition:
+          predicate: template in VEDTAK_OPPHØRT/INSTITUSJON AND common.perioder.size>1
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+            handler: BrevService
+            lines:
+              start: 208
+              end: 222
+        then:
+        - id: autoLetterInvalidStopped
+          kind: ACTION
+          action: COMPUTE
+          target: ThrowFunksjonellFeil multiplejustifiedperiods forstoppedtemplate
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+            handler: BrevService
+            lines:
+              start: 208
+              end: 222
+          onFailure:
+          - when:
+              predicate: Multipleperiodsin stoppedletter
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+                handler: BrevService
+                lines:
+                  start: 208
+                  end: 222
+            handling: PROPAGATE
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+              handler: BrevService
+              lines:
+                start: 208
+                end: 222
+            result:
+              http:
+                status: 200
+                bodyPresent: true
+              business:
+                status: BUSINESS_FAILURE
+                code: null
+                meaning: Multipleperiodsin stoppedletter
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: BUSINESS
+                step: letterInvalidStopped
+                exception: FunksjonellFeil
+                reason: Multipleperiodsin stoppedletter
+                propagation: PROPAGATE
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+                  handler: BrevService
+                  lines:
+                    start: 208
+                    end: 222
+              effectDisposition: []
+            control:
+              kind: PROPAGATE_FAILURE
+        else: []
+        merge: Next sibling when selected branch completes normally
+      - id: autoLetterSpecific
+        kind: ACTION
+        action: READ
+        target: Sourcewhen(template) executes only required additionalreads inexactconstructororder; table below
+          lists eachcase; elseFeil. LazyEEAnotice evaluated once onlyforcases accessingit
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevService.kt
+          handler: BrevService
+          lines:
+            start: 89
+            end: 197
+        result:
+          letter: Vedtaksbrev
+        sourceTraceRef: reviews/stage-1-shared-letter-data.yaml
+  - id: autoLetterPdf
+    kind: ACTION
+    action: SYNC_CALL
+    target: BrevKlient.genererBrev ->POST {FAMILIE_BREV_API_URL}/api/{SANITY_DATASET}/dokument/{language}/{selected.mal.apiNavn}/pdf
+      withselected.data. data.toBrevString evaluatedforlog beforeHTTP; conversionmaythrow. ReturnrawByteArray; no
+      archive/sendTask here
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+      handler: BrevKlient
+      lines:
+        start: 22
+        end: 29
+    result:
+      bytes: ByteArray
+    externalEffects:
+    - id: autoLetterPdf_pdfRequest
+      target: familie-brev PDFendpoint
+      action: POST
+      when:
+        predicate: Selectedletter built
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: DokumentGenereringService
+          lines:
+            start: 27
+            end: 50
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+      confirmation: ByteArrayreturn confirmsgeneratedPDF; timeoutremoteeffectUNKNOWN; no evidenceofdelivery
+  result:
+    bytes:
+      type: ByteArray
+      normalFrom: $steps.autoLetterPdf.result.bytes
+  onFailure:
+  - when:
+      predicate: Throwablecatch preservesFunksjonellFeil unchanged
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+    handling: SOURCE_CATCH
+    handlerEvidence: *id002
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Throwablecatch preservesFunksjonellFeil unchanged
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: letterScope
+        exception: FunksjonellFeil
+        reason: Throwablecatch preservesFunksjonellFeil unchanged
+        propagation: SOURCE_CATCH
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: DokumentGenereringService
+          lines:
+            start: 27
+            end: 50
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+    exceptionMapping: Rethrow exactexception status/controlleradvice
+  - when:
+      predicate: CatchallotherThrowable includingFeil/Error ->NEWFeil HTTP500 withoriginalcause
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: DokumentGenereringService
+        lines:
+          start: 27
+          end: 50
+    handling: SOURCE_CATCH
+    handlerEvidence: *id003
+    result:
+      http:
+        status: 500
+        bodyPresent: true
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: CatchallotherThrowable includingFeil/Error ->NEWFeil HTTP500 withoriginalcause
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: letterScope
+        exception: Throwable exceptFunksjonellFeil
+        reason: CatchallotherThrowable includingFeil/Error ->NEWFeil HTTP500 withoriginalcause
+        propagation: SOURCE_CATCH
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: DokumentGenereringService
+          lines:
+            start: 27
+            end: 50
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+    exceptionMapping: GeneratedFeil message mayreadtreatment.toString; no genericremoteundo
+- id: autoStorePdf
+  kind: ACTION
+  action: WRITE
+  target: 'VedtakService.oppdaterVedtakMedStønadsbrev: assign returned generated bytes to active decision.stønadBrevPdF
+    then repository.save; return saved decision. PDF failure leaves no PDFsave; earlier automaticcontrol/log can
+    persist only according caller tx'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakService.kt
+    handler: oppdaterVedtakMedStønadsbrev
+    lines:
+      start: 41
+      end: 53
+  localEffects:
+  - id: autoPdfWrite
+    target: VEDTAK
+    action: Assign real PDF and save
+    when: Step reached
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakService.kt
+      handler: oppdaterVedtakMedStønadsbrev
+      lines:
+        start: 41
+        end: 53
+evidenceRefs:
+- reviews/stage-1-shared-letter-data.yaml
+sourceEvidence:
+- *id001
+transaction: Injected StegService public REQUIRED by standard proxy; same-bean calls share current boundary. Remote
+  effects survive local rollback; runtime engine/commit UNKNOWN. Generic runner catches Exception, records metrics
+  and rethrows, not Error.
+externalReview:
+  status: NOT_REQUESTED

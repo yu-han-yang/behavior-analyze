@@ -1,0 +1,85 @@
+profile: security
+aspectKey: security
+content:
+  actors:
+    - id: actor.caseworker
+      name: 案件处理人
+      kind: HUMAN
+      roleRefs: [role.caseworker]
+      credentialType: Azure AD claims
+      evidenceRefs: [ev.security]
+    - id: actor.approver
+      name: 决定审批人
+      kind: HUMAN
+      roleRefs: [role.approver]
+      credentialType: Azure AD claims
+      evidenceRefs: [ev.security, ev.approval.service]
+    - id: actor.system
+      name: 系统任务身份
+      kind: SYSTEM
+      roleRefs: [role.system]
+      evidenceRefs: [ev.security]
+  roles:
+    - id: role.caseworker
+      name: SAKSBEHANDLER
+      permissionRefs: [permission.edit-treatment, permission.pause-treatment]
+      evidenceRefs: [ev.security]
+    - id: role.approver
+      name: BESLUTTER
+      permissionRefs: [permission.decide-treatment]
+      evidenceRefs: [ev.security]
+    - id: role.system
+      name: SYSTEM
+      permissionRefs: [permission.run-automation]
+      evidenceRefs: [ev.security]
+  permissions:
+    - id: permission.edit-treatment
+      name: 编辑案件处理
+      action: create and update treatment facts
+      operationRefs: [op.behandling.create, op.behandling.submit-decision, op.behandling.dismiss]
+      aggregateRefs: [agg.behandling]
+      evidenceRefs: [ev.security]
+    - id: permission.pause-treatment
+      name: 暂停与恢复处理
+      action: pause update pause and resume treatment
+      operationRefs: [op.behandling.pause, op.behandling.update-pause, op.behandling.resume]
+      aggregateRefs: [agg.behandling, agg.pause-record]
+      evidenceRefs: [ev.security]
+    - id: permission.decide-treatment
+      name: 审批决定
+      action: approve or reject a proposed decision
+      operationRefs: [op.behandling.decide]
+      aggregateRefs: [agg.behandling, agg.approval, agg.vedtak]
+      evidenceRefs: [ev.security, ev.approval.service]
+    - id: permission.run-automation
+      name: 执行系统自动链
+      action: run scheduled and task operations
+      operationRefs: [op.task.implement-payment, op.task.poll-payment-status, op.task.reconciliation-start, op.task.reconciliation-data, op.task.reconciliation-finish, op.task.rate-change]
+      aggregateRefs: [agg.behandling, agg.reconciliation-batch, agg.rate-run]
+      evidenceRefs: [ev.security]
+  policies:
+    - id: policy.treatment-access
+      name: 案件与人员访问策略
+      effect: ALLOW
+      subjectRefs: [actor.caseworker, actor.approver]
+      condition: 身份具有所需最低角色，并通过目标人员和案件的访问校验。
+      operationRefs: [op.behandling.create, op.behandling.pause, op.behandling.resume, op.behandling.submit-decision, op.behandling.decide, op.behandling.dismiss]
+      aggregateRefs: [agg.fagsak, agg.behandling]
+      evidenceRefs: [ev.security]
+    - id: policy.separation-of-duty
+      name: 双人审批职责分离
+      effect: DENY
+      subjectRefs: [actor.approver]
+      condition: 当前审批人标识等于 Totrinnskontroll.saksbehandlerId。
+      operationRefs: [op.behandling.decide]
+      aggregateRefs: [agg.approval]
+      priority: 100
+      evidenceRefs: [ev.security, ev.approval.service]
+  trustBoundaries:
+    - id: trust.external-services
+      name: 本服务到外部业务服务
+      sourceZone: familie-ba-sak process
+      targetZone: Oppgave Journal archive and Oppdrag services
+      interactionRefs: [ix.ba-to-oppgave.complete, ix.ba-to-journal.update, ix.ba-to-journal.complete, ix.ba-to-economy.implement, ix.ba-to-economy.status]
+      requiredControls: [service credentials, authorization, secure logging]
+      evidenceRefs: [ev.security, ev.journal.service, ev.payment.service]

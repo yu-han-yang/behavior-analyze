@@ -1,0 +1,111 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.planlegg-behandling-fra-hendelse
+  projectRef: familie-ba-sak
+  name: Planlegg behandling fra hendelse
+  goal: Persistere behandlingstask eller returnere kontrollert feil ved opprettelsesfeil.
+  triggers:
+  - operationRef: op.http.behandling-controller.opprett-eller-oppdater-behandling-fra-hendelse
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+  scenarios:
+  - id: task-created
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: eventTreatmentTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-145
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-behandling-fra-hendelse
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettEllerOppdaterBehandlingFraHendelse
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+  - id: save-failed
+    kind: FAILURE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: eventTreatmentTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: handle-exception
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+    outcome:
+      kind: BUSINESS_FAILURE
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+  branchCoverage:
+  - id: saved
+    condition: Tasklagring fullføres.
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: taskRepository.save(task)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt:84
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-behandling-fra-hendelse
+      interactionRefs:
+      - oi-145
+    disposition: SCENARIO
+    scenarioRefs:
+    - task-created
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+  - id: failed
+    condition: Taskopprettelse eller lagring kaster unntak.
+    sourceCondition:
+      kind: THROW
+      expression: 'catch (ex: Throwable)'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt:86
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - save-failed
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

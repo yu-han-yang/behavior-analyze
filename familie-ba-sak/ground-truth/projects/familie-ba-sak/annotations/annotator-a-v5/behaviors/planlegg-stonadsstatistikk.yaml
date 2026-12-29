@@ -1,0 +1,123 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.planlegg-stonadsstatistikk
+  projectRef: familie-ba-sak
+  name: Planlegg stønadsstatistikk
+  goal: Opprette publiseringstask bare når vedtaksmelding ikke tidligere er sendt.
+  triggers:
+  - operationRef: op.http.stonadsstatistikk-controller.send-til-stonadsstatistikk
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+  scenarios:
+  - id: task-created
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: benefitStatisticsTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: check-sent
+      kind: INTERACTION
+      interactionRef: oi-219
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-220
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-stonadsstatistikk
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#sendTilStønadsstatistikk
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+  - id: already-sent
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: benefitStatisticsTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: check-sent
+      kind: INTERACTION
+      interactionRef: oi-219
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+    - id: skip-existing
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+  branchCoverage:
+  - id: not-sent
+    condition: Ingen vedtaksmelding er sendt.
+    sourceCondition:
+      kind: PREDICATE
+      expression: '!statistikkClient.harSendtVedtaksmeldingForBehandling(it)'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt:45
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-stonadsstatistikk
+      interactionRefs:
+      - oi-219
+      - oi-220
+    disposition: SCENARIO
+    scenarioRefs:
+    - task-created
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+  - id: already-sent
+    condition: Vedtaksmelding er allerede sendt.
+    sourceCondition:
+      kind: PREDICATE
+      expression: '!statistikkClient.harSendtVedtaksmeldingForBehandling(it)'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt:45
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs:
+      - oi-219
+    disposition: SCENARIO
+    scenarioRefs:
+    - already-sent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikk
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

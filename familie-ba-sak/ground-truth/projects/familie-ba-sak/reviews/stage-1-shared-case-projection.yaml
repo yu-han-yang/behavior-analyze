@@ -1,0 +1,2397 @@
+evidenceId: SHARED_CASE_PROJECTION
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+notAnIndependentEndpointDefinition: true
+sourceEvidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+  handler: FagsakService
+  lines:
+    start: 1
+    end: 525
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+  handler: FagsakRepository
+  lines:
+    start: 1
+    end: 195
+- path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestFagsak.kt
+  handler: RestFagsak
+  lines:
+    start: 1
+    end: 129
+creation:
+  orderedSteps:
+  - id: createActor
+    kind: ACTION
+    action: WRITE
+    target: PersonidentService.hentOgLagreAktør([object Object])
+    with:
+      ident:
+        ref: $endpoint.inputs.personIdent
+      lagre:
+        literal: true
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: PersonidentService
+      lines:
+        start: 76
+        end: 127
+    result:
+      actor:
+        type: Aktør
+        availableWhen: Resolution completes; hentAktør requires at least one active ident
+    branches:
+    - when: personidentRepository.findByFødselsnummerOrNull(input) != null
+      then: Return its actor even if historical/inactive identifier
+      else: Lookup actor ID by input
+    - when: actorIdRepository.findByAktørIdOrNull(input) != null
+      then: Return actor
+      else: PDL public hentIdenter(input,false) through identer shortCache; GraphQL query historikk:true then filter
+        !historisk
+    - when: PDL path
+      then: Require single FOLKEREGISTERIDENT and single nonhistorical AKTORID; violation throws Error (outside
+        generic Exception advice); local active-FNR lookup first, then active actor lookup, then new graph
+      else: No PDL request on local hit
+    - when: Existing actor lacks same fnr&&active
+      then: Deactivate ALL old active identifiers/set gjelderTil; when lagre flush; construct 11-digit new Personident
+        and add; when lagre flush
+      else: Return without mutation
+    - when: New actor
+      then: 13-digit Aktør and 11-digit Personident constructors; persist only when lagre
+      else: Existing graph may be managed even lagre=false
+    localEffects:
+    - id: createActorManagedIdentityChange
+      target: AKTOER/PERSONIDENT graph
+      action: Deactivate old active IDs/add active new ID on resolution branch; explicit flush only when lagre=true
+      when: PDL resolution reaches existing actor without same active FNR, or new graph with lagre=true
+      phase: UNKNOWN
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: PersonidentService
+        lines:
+          start: 76
+          end: 127
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: PersonidentService
+        lines:
+          start: 135
+          end: 193
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+        handler: Aktør
+        lines:
+          start: 41
+          end: 64
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Personident.kt
+        handler: Personident
+        lines:
+          start: 40
+          end: 45
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentRepository.kt
+        handler: PersonidentRepository
+        lines:
+          start: 6
+          end: 9
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/AktørIdRepository.kt
+        handler: AktørIdRepository
+        lines:
+          start: 6
+          end: 9
+      transaction: Actual caller/session; lagre=false can still mutate managed graph
+    externalEffects:
+    - id: createActorPdlRead
+      target: PDL_URL/graphql
+      action: Identifier query; JSON Tema BAR/behandlingsnummer, nonhistorical result filtering
+      when: Both initial local lookups miss and identer cache miss
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+        handler: PdlIdentRestClient
+        lines:
+          start: 31
+          end: 73
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+        handler: PdlUtil
+        lines:
+          start: 12
+          end: 40
+    failure: Source Exception wrappers do not catch Error; controller-specific runCatching may catch Throwable.
+      Constructor failure can follow old-ID mutations.
+    evidenceRef: reviews/stage-1-shared-personident.yaml
+  - id: effectiveType
+    kind: ACTION
+    action: COMPUTE
+    target: 'input.fagsakType ?: NORMAL; nullable null also uses NORMAL'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      type:
+        type: FagsakType
+  - id: institutionCase
+    kind: DECISION
+    condition:
+      predicate: effectiveType.type==INSTITUSJON
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+    then:
+    - id: institutionOrgMissing
+      kind: DECISION
+      condition:
+        predicate: input.institusjon?.orgNummer==null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: FagsakService
+          lines:
+            start: 1
+            end: 525
+      then:
+      - id: missingOrg
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Institution case requires organization number
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Institution case requires organization number
+            step: missingOrg
+            exception: FunksjonellFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+              handler: FagsakService
+              lines:
+                start: 1
+                end: 525
+          effectDisposition: []
+        raise:
+          type: FunksjonellFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+            handler: FagsakService
+            lines:
+              start: 1
+              end: 525
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: existingInstitutionCase
+      kind: ACTION
+      action: READ
+      target: 'finnFagsakForInstitusjonOgOrgnummer(actor,org): type institution, nonarchived, status!=AVSLUTTET'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+        handler: FagsakRepository
+        lines:
+          start: 1
+          end: 195
+      result:
+        case:
+          type: Fagsak?
+    else:
+    - id: existingNormalCase
+      kind: ACTION
+      action: READ
+      target: 'finnFagsakForAktør(actor,type): nonarchived; closed is accepted for noninstitution'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+        handler: FagsakRepository
+        lines:
+          start: 1
+          end: 195
+      result:
+        case:
+          type: Fagsak?
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: mergeExisting
+    kind: ACTION
+    action: COMPUTE
+    target: Merge mutually exclusive lookup result into nullable existing case
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      case:
+        type: Fagsak?
+  - id: newCase
+    kind: DECISION
+    condition:
+      predicate: mergeExisting.case==null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+    then:
+    - id: constructCase
+      kind: ACTION
+      action: COMPUTE
+      target: New Fagsak(actor,type); source defaults statusOPPRETTET, archivedfalse, generated sequence ID; no
+        external case creation
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/Fagsak.kt
+        handler: Fagsak
+        lines:
+          start: 1
+          end: 89
+      result:
+        case:
+          type: Fagsak
+    - id: newInstitution
+      kind: DECISION
+      condition:
+        predicate: effectiveType.type==INSTITUSJON
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: FagsakService
+          lines:
+            start: 1
+            end: 525
+      then:
+      - id: loadInstitution
+        kind: ACTION
+        action: READ
+        target: InstitusjonRepository.findByOrgNummer
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/institusjon/InstitusjonService.kt
+          handler: hentEllerOpprettInstitusjon
+          lines:
+            start: 15
+            end: 23
+        result:
+          institution:
+            type: Institusjon?
+      - id: newInstitutionMissing
+        kind: DECISION
+        condition:
+          predicate: loadInstitution.institution==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+            handler: FagsakService
+            lines:
+              start: 1
+              end: 525
+        then:
+        - id: saveInstitution
+          kind: ACTION
+          action: WRITE
+          target: Construct org/tss institution and saveAndFlush; existing institution tss is not updated
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/institusjon/InstitusjonService.kt
+            handler: hentEllerOpprettInstitusjon
+            lines:
+              start: 15
+              end: 23
+          localEffects:
+          - id: institutionInsert
+            target: INSTITUSJON
+            action: insert
+            when: No existing organization institution
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+              handler: FagsakService
+              lines:
+                start: 1
+                end: 525
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+      - id: attachInstitution
+        kind: ACTION
+        action: COMPUTE
+        target: Assign loaded/new institution to new case; no caller-provided name persistence
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: FagsakService
+          lines:
+            start: 1
+            end: 525
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: saveCase
+      kind: ACTION
+      action: WRITE
+      target: FagsakService.lagre -> FagsakRepository.save with PESSIMISTIC_FORCE_INCREMENT
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+        handler: FagsakRepository
+        lines:
+          start: 1
+          end: 195
+      localEffects:
+      - id: caseInsert
+        target: FAGSAK
+        action: save new case
+        when: Existing case absent
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: FagsakService
+          lines:
+            start: 1
+            end: 525
+    - id: caseStatistics
+      kind: ACTION
+      action: WRITE
+      target: SaksstatistikkEventPublisher.publiserSaksstatistikk(case.id) -> synchronous mapper/listener/outbox
+        save; source PDL/unit reads and runtime pom version may fail before shadow insert
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+      localEffects:
+      - id: caseStatsOutbox
+        target: SAKSSTATISTIKK_MELLOMLAGRING
+        action: save event outbox
+        when: New case save completed and event mapper succeeds
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: FagsakService
+          lines:
+            start: 1
+            end: 525
+      evidenceRef: reviews/stage-1-shared-statistics.yaml
+    - id: saveShadow
+      kind: ACTION
+      action: WRITE
+      target: SkyggesakService.opprettSkyggesak -> SkyggesakRepository.save(Skyggesak(case.id)); task is NOT scheduled
+        by this method
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakService.kt
+        handler: opprettSkyggesak
+        lines:
+          start: 10
+          end: 13
+      localEffects:
+      - id: shadowInsert
+        target: SKYGGESAK
+        action: insert
+        when: After successful case statistics
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: FagsakService
+          lines:
+            start: 1
+            end: 525
+    else:
+    - id: returnExisting
+      kind: ACTION
+      action: COMPUTE
+      target: Use existing nonarchived case unchanged; no new case/statistics/shadow/institution
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: mergeCase
+    kind: ACTION
+    action: COMPUTE
+    target: Return existing/new case; actual persisted case ID drives projection
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      case:
+        type: Fagsak
+  transaction: Public FagsakService.hentEllerOpprettFagsak(FagsakRequest) wraps identity/create and entire minimal
+    response; nested samebean overload has no new boundary
+minimal:
+  orderedSteps:
+  - id: viewCase
+    kind: ACTION
+    action: READ
+    target: 'FagsakService.hentPåFagsakId -> repository.finnFagsak(id,arkivert=false) ?: FunksjonellFeil'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      case:
+        type: Fagsak
+  - id: viewActive
+    kind: ACTION
+    action: READ
+    target: BehandlingHentOgPersisterService.finnAktivForFagsak; repository active=true
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      treatment:
+        type: Behandling?
+  - id: viewPrevious
+    kind: ACTION
+    action: READ
+    target: 'hentSisteBehandlingSomErVedtatt: closed non-dismissed treatments max activation timestamp; absent null'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      treatment:
+        type: Behandling?
+  - id: viewHasPrevious
+    kind: DECISION
+    condition:
+      predicate: viewPrevious.treatment != null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+    then:
+    - id: viewPayments
+      kind: ACTION
+      action: COMPUTE
+      target: 'VedtaksperiodeService.hentUtbetalingsperioder: required active person basis + grants/change combinator;
+        overlap validates change.period before catch; grant timeline group/combine/filter/map; every grant actor
+        must match applicant/child else IllegalStateException'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+        handler: hentUtbetalingsperioder
+        lines:
+          start: 498
+          end: 504
+      result:
+        periods:
+          type: List<Utbetalingsperiode>
+      evidenceRef: reviews/stage-1-shared-payment-response.yaml
+      algorithm:
+        evidenceId: SHARED_PAYMENT_RESPONSE
+        status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+        owner: domain_endpoints
+        notAnIndependentEndpointDefinition: true
+        scope:
+        - finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+        - finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+        - mapTilUtbetalingsperioder
+        - called source validators/timeline transformations
+        orderedFacts:
+        - order: 1
+          action: Both public @Transactional methods read grants for behandlingId and change rows by behandlingId,
+            then construct in-memory combinator
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: fun finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+            lines:
+              start: 22
+              end: 29
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun lagKombinator
+            lines:
+              start: 47
+              end: 52
+        - order: 2
+          action: Per grant/per change pairing filters overlaps with left-to-right short circuit actor equality
+            -> change fom nonnull -> change tom nonnull -> change.periode overlaps grant period
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun overlapper
+            lines:
+              start: 86
+              end: 95
+          failure: change.periode invokes validerUtfyltEndring BEFORE downstream catch wrappers. Thus even FunksjonellFeil
+            may escape during pairing.
+        - order: 3
+          action: Change-list method maps each paired change through period validator then reason validator, each
+            within utenAndelerVedValideringsfeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: fun finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+            lines:
+              start: 27
+              end: 50
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+            lines:
+              start: 161
+              end: 169
+          branches:
+            validatorReturns: same wrapper
+            FunksjonellFeil: copy(andeler=emptyList()) only; persisted record/links not changed
+            otherException: Uncaught, abort current read and no partial response
+          sequence: Second callback runs even if first cleared links; active vilkår repository argument evaluated
+            before reason validator's possible early null-reason return
+        - order: 4
+          action: mapTilUtbetalingsperioder groups by actor/type, maps grant periods to month timelines, combines
+            all timelines, filters null/empty contents, maps each resulting interval
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+            handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+            lines:
+              start: 74
+              end: 97
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Opphørsperiode.kt
+            handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.tilKombinert
+            lines:
+              start: 83
+              end: 100
+        - order: 5
+          action: Period output contains converted first/last dates, grant types, sum of calculated monthly amounts,
+            count of distinct actors found among children, and details
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+            handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+            lines:
+              start: 74
+              end: 97
+          details: Each grant actor must match a source applicant/child; first match used; missing -> IllegalStateException
+            abort. erPåvirketAvEndring=isNotEmpty; endringsårsak=singleOrNull()?.årsak (multiple ->null); RestPerson
+            mapper invoked
+          detailEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+            handler: fun Collection<AndelTilkjentYtelseMedEndreteUtbetalinger>.lagUtbetalingsperiodeDetaljer
+            lines:
+              start: 107
+              end: 123
+        validation:
+          filled:
+            rules:
+            - 'Required fields short-circuit: person, prosent, fom, tom, årsak, søknadstidspunkt, begrunnelse nonnull/nonempty'
+            - fom <= tom
+            - DELT_BOSTED -> agreement date nonnull
+            failure: FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+              handler: fun validerUtfyltEndring
+              lines:
+                start: 88
+                end: 120
+          period:
+            rules:
+            - Run filled validation
+            - Filter same actor grants and get min stønadFom/max stønadTom
+            - Missing extent OR requested fom before min OR requested tom after max -> FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: fun validerPeriodeInnenforTilkjentytelse
+              lines:
+                start: 59
+                end: 84
+          reason:
+            'null': Early return from validator only
+            DELT_BOSTED: Missing assessment/person -> [] then containment fails; applicant aggregates fulfilled
+              DELT_BOSTED assessments across persons, groups and merges overlapping intervals; child requires exactly
+              one matching person-result (single failure not caught as FunksjonellFeil). Convert dates, skip missing
+              fom/reversed range; merge adjacent month ranges; requested full change period must fit any merged
+              range.
+            ETTERBETALING_3ÅR: prosent !=0 -> FunksjonellFeil; else tom after request/fallback treatment-created/fallback
+              today minus3years YearMonth ->FunksjonellFeil
+            ALLEREDE_UTBETALT: tom after current YearMonth ->FunksjonellFeil
+            ENDRE_MOTTAKER: fom before current YearMonth ->FunksjonellFeil; then tom same-or-before current YearMonth
+              ->FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: fun validerÅrsak(
+              lines:
+                start: 90
+                end: 121
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: private fun validerEndreMottaker
+              lines:
+                start: 126
+                end: 138
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: private fun validerEtterbetaling3År
+              lines:
+                start: 144
+                end: 168
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: internal fun validerDeltBosted
+              lines:
+                start: 166
+                end: 194
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: fun finnDeltBostedPerioder
+              lines:
+                start: 307
+                end: 354
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: fun finnTilOgMedDato
+              lines:
+                start: 378
+                end: 397
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: fun hentGyldigEtterbetalingFom
+              lines:
+                start: 41
+                end: 44
+        timeline:
+          empty: No timelines -> fraOgMed null -> empty time range -> empty mapped/folded periods -> empty payment
+            result
+          first: Construct first period from first timepoint with content
+          middle: Adjacent equal-content timepoints extend previous period; changed/nonadjacent content starts a
+            new period
+          last: Last period retained by fold; no extra flush required
+          validation: perioder caches sorted intervals and rejects start>end, invalid infinite middle endpoints,
+            and overlapping adjacent intervals with TidslinjeFeilException (IllegalStateException)
+          failure: Uncaught arithmetic/date/timeline/person-matching errors abort mapping. No partial payload response.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/tidsrom/Tidsrom.kt
+            handler: 'fun <T : Tidsenhet> Iterable<Tidslinje<*, T>>.tidsrom'
+            lines:
+              start: 46
+              end: 51
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeFraTidspunkt.kt
+            handler: 'fun <T : Tidsenhet, I> Iterable<Tidspunkt<T>>.tidslinjeFraTidspunkt'
+            lines:
+              start: 13
+              end: 27
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/Tidslinje.kt
+            handler: protected open fun valider
+            lines:
+              start: 31
+              end: 78
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeKombinator.kt
+            handler: 'fun <I, R, T : Tidsenhet> Collection<Tidslinje<I, T>>.kombiner'
+            lines:
+              start: 66
+              end: 75
+        effects:
+          localPersistence: NONE in these method bodies and source helper chain; wrapper copy and DTO mutation are
+            in memory
+          external: NONE in grant/change repository and pure timeline/validation chain; RestPerson mapper inspected
+            by root
+          transaction: Injected public methods have default @Transactional; reads may join caller or own transaction
+            depending actual proxy. Caught FunksjonellFeil here does not itself represent DB delete or compensation;
+            no blanket rollback inference.
+        handoff: Root incorporates these facts into endpoint response flows; no separate Endpoint/CALL/Behavior
+          generated.
+        externalReview:
+          status: NOT_REQUESTED
+          evidence: null
+    else:
+    - id: viewEmptyPayments
+      kind: ACTION
+      action: COMPUTE
+      target: emptyList<Utbetalingsperiode>()
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+      result:
+        periods:
+          type: List<Utbetalingsperiode>
+          value: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: viewIdentity
+    kind: ACTION
+    action: COMPUTE
+    target: case.aktør.aktivFødselsnummer single active; underBehandling active!=null && (status==UTREDES ||(step>=BESLUTTE
+      &&step!=BEHANDLING_AVSLUTTET)); Kotlin short circuit step last() only when needed; empty states can throw
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+  - id: viewCategory
+    kind: ACTION
+    action: READ
+    target: 'BehandlingstemaService.hentLøpendeKategori: latest decided absent ->NASJONAL; else eligibility timelines
+      wrapper catches NPE only then child own current-month any EØS ->EØS elseNASJONAL'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt
+      handler: hentLøpendeKategori
+      lines:
+        start: 97
+        end: 107
+    evidenceRef: reviews/stage-1-shared-eligibility-timelines.yaml
+  - id: viewSubcategory
+    kind: ACTION
+    action: READ
+    target: 'hentLøpendeUnderkategori: latest decided absent ->null; else grants any UTVIDET and stønadTom>current
+      month ->UTVIDET elseORDINÆR'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt
+      handler: hentLøpendeUnderkategori
+      lines:
+        start: 127
+        end: 131
+  - id: viewInstitution
+    kind: DECISION
+    condition:
+      predicate: viewCase.case.institusjon != null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+    then:
+    - id: viewOrganization
+      kind: ACTION
+      action: SYNC_CALL
+      target: OrganisasjonService.hentOrganisasjon(orgNummer)->IntegrasjonClient GET /organisasjon/{org}; getDataOrThrow;
+        map org/tss/navn
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/organisasjon/OrganisasjonService.kt
+        handler: OrganisasjonService
+        lines:
+          start: 1
+          end: 14
+      externalEffects:
+      - id: viewOrganizationRequest
+        target: familie-integrasjoner /organisasjon/{org}
+        action: GET organization
+        when: Case institution nonnull
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: FagsakService
+          lines:
+            start: 1
+            end: 525
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: viewBase
+    kind: ACTION
+    action: COMPUTE
+    target: Construct RestBaseFagsak in constructor order; merge payments branch; conditional institution constructed
+      after category and subcategory queries
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      base:
+        type: RestBaseFagsak
+  - id: viewRecoveries
+    kind: ACTION
+    action: SYNC_CALL
+    target: TilbakekrevingsbehandlingService->TilbakekrevingKlient GET /fagsystem/BA/fagsak/{id}/behandlinger/v1
+      -> getDataOrThrow; map all eight local recovery DTO fields in source encounter order
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingsbehandlingService.kt
+      handler: hentRestTilbakekrevingsbehandlinger
+      lines:
+        start: 9
+        end: 24
+    result:
+      recoveries:
+        type: List<RestTilbakekrevingsbehandling>
+    externalEffects:
+    - id: viewRecoveryRequest
+      target: familie-tilbake /fagsystem/BA/fagsak/{id}/behandlinger/v1
+      action: GET treatments
+      when: After base projection
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+  - id: viewTreatments
+    kind: ACTION
+    action: READ
+    target: 'BehandlingHentOgPersisterService.hentBehandlinger(fagsakId): all non-archived treatments belonging
+      to case; repository ordering only'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      treatments:
+        type: List<Behandling>
+  - id: viewMapTreatments
+    kind: LOOP
+    over:
+      ref: $steps.viewTreatments.result.treatments
+    item: item
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: viewDecisionDate
+      kind: ACTION
+      action: READ
+      target: 'VedtakRepository.finnVedtaksdatoForBehandling(current treatment.id): active=true nullable date'
+      with:
+        behandlingId:
+          transform: property.id
+          args:
+          - ref: $loop.viewMapTreatments.item
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+            handler: FagsakService
+            lines:
+              start: 1
+              end: 525
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakRepository.kt
+        handler: finnVedtaksdatoForBehandling
+        lines:
+          start: 19
+          end: 20
+      result:
+        date:
+          type: LocalDateTime?
+    - id: viewTreatmentDto
+      kind: ACTION
+      action: COMPUTE
+      target: Behandling.tilRestVisningBehandling maps11 source fields; nullable active decision date; undercategory
+        explicit enum conversion
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestVisningBehandling.kt
+        handler: tilRestVisningBehandling
+        lines:
+          start: 26
+          end: 44
+      result:
+        dto:
+          type: RestVisningBehandling
+    onEmpty:
+      flow: []
+      meaning: No items evaluated; continue to next sibling
+    exit:
+      normal: After last item, continue
+      early: No source break unless explicit body control
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: Not evaluated
+      completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+  - id: viewMigration
+    kind: ACTION
+    action: READ
+    target: 'BehandlingService.hentMigreringsdatoPåFagsak: latest non-dismissed migration record lookup on fagsak;
+      nullable'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      handler: hentMigreringsdatoPåFagsak
+      lines:
+        start: 301
+        end: 305
+    result:
+      date:
+        type: LocalDate?
+  - id: viewProject
+    kind: ACTION
+    action: COMPUTE
+    target: RestBaseFagsak.tilRestMinimalFagsak copies base incl institution and adds treatment/recovery lists and
+      migration date
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestFagsak.kt
+      handler: RestFagsak
+      lines:
+        start: 1
+        end: 129
+    result:
+      dto:
+        type: RestMinimalFagsak
+full:
+  orderedSteps:
+  - id: viewCase
+    kind: ACTION
+    action: READ
+    target: 'FagsakService.hentPåFagsakId -> repository.finnFagsak(id,arkivert=false) ?: FunksjonellFeil'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      case:
+        type: Fagsak
+  - id: viewActive
+    kind: ACTION
+    action: READ
+    target: BehandlingHentOgPersisterService.finnAktivForFagsak; repository active=true
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      treatment:
+        type: Behandling?
+  - id: viewPrevious
+    kind: ACTION
+    action: READ
+    target: 'hentSisteBehandlingSomErVedtatt: closed non-dismissed treatments max activation timestamp; absent null'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      treatment:
+        type: Behandling?
+  - id: viewHasPrevious
+    kind: DECISION
+    condition:
+      predicate: viewPrevious.treatment != null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+    then:
+    - id: viewPayments
+      kind: ACTION
+      action: COMPUTE
+      target: 'VedtaksperiodeService.hentUtbetalingsperioder: required active person basis + grants/change combinator;
+        overlap validates change.period before catch; grant timeline group/combine/filter/map; every grant actor
+        must match applicant/child else IllegalStateException'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+        handler: hentUtbetalingsperioder
+        lines:
+          start: 498
+          end: 504
+      result:
+        periods:
+          type: List<Utbetalingsperiode>
+      evidenceRef: reviews/stage-1-shared-payment-response.yaml
+      algorithm:
+        evidenceId: SHARED_PAYMENT_RESPONSE
+        status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+        owner: domain_endpoints
+        notAnIndependentEndpointDefinition: true
+        scope:
+        - finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+        - finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+        - mapTilUtbetalingsperioder
+        - called source validators/timeline transformations
+        orderedFacts:
+        - order: 1
+          action: Both public @Transactional methods read grants for behandlingId and change rows by behandlingId,
+            then construct in-memory combinator
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: fun finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+            lines:
+              start: 22
+              end: 29
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun lagKombinator
+            lines:
+              start: 47
+              end: 52
+        - order: 2
+          action: Per grant/per change pairing filters overlaps with left-to-right short circuit actor equality
+            -> change fom nonnull -> change tom nonnull -> change.periode overlaps grant period
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun overlapper
+            lines:
+              start: 86
+              end: 95
+          failure: change.periode invokes validerUtfyltEndring BEFORE downstream catch wrappers. Thus even FunksjonellFeil
+            may escape during pairing.
+        - order: 3
+          action: Change-list method maps each paired change through period validator then reason validator, each
+            within utenAndelerVedValideringsfeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: fun finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+            lines:
+              start: 27
+              end: 50
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+            lines:
+              start: 161
+              end: 169
+          branches:
+            validatorReturns: same wrapper
+            FunksjonellFeil: copy(andeler=emptyList()) only; persisted record/links not changed
+            otherException: Uncaught, abort current read and no partial response
+          sequence: Second callback runs even if first cleared links; active vilkår repository argument evaluated
+            before reason validator's possible early null-reason return
+        - order: 4
+          action: mapTilUtbetalingsperioder groups by actor/type, maps grant periods to month timelines, combines
+            all timelines, filters null/empty contents, maps each resulting interval
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+            handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+            lines:
+              start: 74
+              end: 97
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Opphørsperiode.kt
+            handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.tilKombinert
+            lines:
+              start: 83
+              end: 100
+        - order: 5
+          action: Period output contains converted first/last dates, grant types, sum of calculated monthly amounts,
+            count of distinct actors found among children, and details
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+            handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+            lines:
+              start: 74
+              end: 97
+          details: Each grant actor must match a source applicant/child; first match used; missing -> IllegalStateException
+            abort. erPåvirketAvEndring=isNotEmpty; endringsårsak=singleOrNull()?.årsak (multiple ->null); RestPerson
+            mapper invoked
+          detailEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+            handler: fun Collection<AndelTilkjentYtelseMedEndreteUtbetalinger>.lagUtbetalingsperiodeDetaljer
+            lines:
+              start: 107
+              end: 123
+        validation:
+          filled:
+            rules:
+            - 'Required fields short-circuit: person, prosent, fom, tom, årsak, søknadstidspunkt, begrunnelse nonnull/nonempty'
+            - fom <= tom
+            - DELT_BOSTED -> agreement date nonnull
+            failure: FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+              handler: fun validerUtfyltEndring
+              lines:
+                start: 88
+                end: 120
+          period:
+            rules:
+            - Run filled validation
+            - Filter same actor grants and get min stønadFom/max stønadTom
+            - Missing extent OR requested fom before min OR requested tom after max -> FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: fun validerPeriodeInnenforTilkjentytelse
+              lines:
+                start: 59
+                end: 84
+          reason:
+            'null': Early return from validator only
+            DELT_BOSTED: Missing assessment/person -> [] then containment fails; applicant aggregates fulfilled
+              DELT_BOSTED assessments across persons, groups and merges overlapping intervals; child requires exactly
+              one matching person-result (single failure not caught as FunksjonellFeil). Convert dates, skip missing
+              fom/reversed range; merge adjacent month ranges; requested full change period must fit any merged
+              range.
+            ETTERBETALING_3ÅR: prosent !=0 -> FunksjonellFeil; else tom after request/fallback treatment-created/fallback
+              today minus3years YearMonth ->FunksjonellFeil
+            ALLEREDE_UTBETALT: tom after current YearMonth ->FunksjonellFeil
+            ENDRE_MOTTAKER: fom before current YearMonth ->FunksjonellFeil; then tom same-or-before current YearMonth
+              ->FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: fun validerÅrsak(
+              lines:
+                start: 90
+                end: 121
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: private fun validerEndreMottaker
+              lines:
+                start: 126
+                end: 138
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: private fun validerEtterbetaling3År
+              lines:
+                start: 144
+                end: 168
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: internal fun validerDeltBosted
+              lines:
+                start: 166
+                end: 194
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: fun finnDeltBostedPerioder
+              lines:
+                start: 307
+                end: 354
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: fun finnTilOgMedDato
+              lines:
+                start: 378
+                end: 397
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: fun hentGyldigEtterbetalingFom
+              lines:
+                start: 41
+                end: 44
+        timeline:
+          empty: No timelines -> fraOgMed null -> empty time range -> empty mapped/folded periods -> empty payment
+            result
+          first: Construct first period from first timepoint with content
+          middle: Adjacent equal-content timepoints extend previous period; changed/nonadjacent content starts a
+            new period
+          last: Last period retained by fold; no extra flush required
+          validation: perioder caches sorted intervals and rejects start>end, invalid infinite middle endpoints,
+            and overlapping adjacent intervals with TidslinjeFeilException (IllegalStateException)
+          failure: Uncaught arithmetic/date/timeline/person-matching errors abort mapping. No partial payload response.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/tidsrom/Tidsrom.kt
+            handler: 'fun <T : Tidsenhet> Iterable<Tidslinje<*, T>>.tidsrom'
+            lines:
+              start: 46
+              end: 51
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeFraTidspunkt.kt
+            handler: 'fun <T : Tidsenhet, I> Iterable<Tidspunkt<T>>.tidslinjeFraTidspunkt'
+            lines:
+              start: 13
+              end: 27
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/Tidslinje.kt
+            handler: protected open fun valider
+            lines:
+              start: 31
+              end: 78
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeKombinator.kt
+            handler: 'fun <I, R, T : Tidsenhet> Collection<Tidslinje<I, T>>.kombiner'
+            lines:
+              start: 66
+              end: 75
+        effects:
+          localPersistence: NONE in these method bodies and source helper chain; wrapper copy and DTO mutation are
+            in memory
+          external: NONE in grant/change repository and pure timeline/validation chain; RestPerson mapper inspected
+            by root
+          transaction: Injected public methods have default @Transactional; reads may join caller or own transaction
+            depending actual proxy. Caught FunksjonellFeil here does not itself represent DB delete or compensation;
+            no blanket rollback inference.
+        handoff: Root incorporates these facts into endpoint response flows; no separate Endpoint/CALL/Behavior
+          generated.
+        externalReview:
+          status: NOT_REQUESTED
+          evidence: null
+    else:
+    - id: viewEmptyPayments
+      kind: ACTION
+      action: COMPUTE
+      target: emptyList<Utbetalingsperiode>()
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+      result:
+        periods:
+          type: List<Utbetalingsperiode>
+          value: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: viewIdentity
+    kind: ACTION
+    action: COMPUTE
+    target: case.aktør.aktivFødselsnummer single active; underBehandling active!=null && (status==UTREDES ||(step>=BESLUTTE
+      &&step!=BEHANDLING_AVSLUTTET)); Kotlin short circuit step last() only when needed; empty states can throw
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+  - id: viewCategory
+    kind: ACTION
+    action: READ
+    target: 'BehandlingstemaService.hentLøpendeKategori: latest decided absent ->NASJONAL; else eligibility timelines
+      wrapper catches NPE only then child own current-month any EØS ->EØS elseNASJONAL'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt
+      handler: hentLøpendeKategori
+      lines:
+        start: 97
+        end: 107
+    evidenceRef: reviews/stage-1-shared-eligibility-timelines.yaml
+  - id: viewSubcategory
+    kind: ACTION
+    action: READ
+    target: 'hentLøpendeUnderkategori: latest decided absent ->null; else grants any UTVIDET and stønadTom>current
+      month ->UTVIDET elseORDINÆR'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt
+      handler: hentLøpendeUnderkategori
+      lines:
+        start: 127
+        end: 131
+  - id: viewInstitution
+    kind: DECISION
+    condition:
+      predicate: viewCase.case.institusjon != null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+    then:
+    - id: viewOrganization
+      kind: ACTION
+      action: SYNC_CALL
+      target: OrganisasjonService.hentOrganisasjon(orgNummer)->IntegrasjonClient GET /organisasjon/{org}; getDataOrThrow;
+        map org/tss/navn
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/organisasjon/OrganisasjonService.kt
+        handler: OrganisasjonService
+        lines:
+          start: 1
+          end: 14
+      externalEffects:
+      - id: viewOrganizationRequest
+        target: familie-integrasjoner /organisasjon/{org}
+        action: GET organization
+        when: Case institution nonnull
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: FagsakService
+          lines:
+            start: 1
+            end: 525
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: viewBase
+    kind: ACTION
+    action: COMPUTE
+    target: Construct RestBaseFagsak in constructor order; merge payments branch; conditional institution constructed
+      after category and subcategory queries
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      base:
+        type: RestBaseFagsak
+  - id: viewRecoveries
+    kind: ACTION
+    action: SYNC_CALL
+    target: TilbakekrevingsbehandlingService->TilbakekrevingKlient GET /fagsystem/BA/fagsak/{id}/behandlinger/v1
+      -> getDataOrThrow; map all eight local recovery DTO fields in source encounter order
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingsbehandlingService.kt
+      handler: hentRestTilbakekrevingsbehandlinger
+      lines:
+        start: 9
+        end: 24
+    result:
+      recoveries:
+        type: List<RestTilbakekrevingsbehandling>
+    externalEffects:
+    - id: viewRecoveryRequest
+      target: familie-tilbake /fagsystem/BA/fagsak/{id}/behandlinger/v1
+      action: GET treatments
+      when: After base projection
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: FagsakService
+        lines:
+          start: 1
+          end: 525
+  - id: viewTreatments
+    kind: ACTION
+    action: READ
+    target: 'BehandlingHentOgPersisterService.hentBehandlinger(fagsakId): all non-archived treatments belonging
+      to case; repository ordering only'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+    result:
+      treatments:
+        type: List<Behandling>
+  - id: viewMapTreatments
+    kind: LOOP
+    over:
+      ref: $steps.viewTreatments.result.treatments
+    item: item
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: rspTreatment
+      kind: ACTION
+      action: READ
+      target: 'Required treatment by id; repository ?: Feil'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspApplication
+      kind: ACTION
+      action: READ
+      target: SøknadGrunnlagService.hentAktiv nullable repository query
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspPersons
+      kind: ACTION
+      action: READ
+      target: PersongrunnlagService.hentAktiv nullable repository query; derive søkerOgBarn
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspUnit
+      kind: ACTION
+      action: READ
+      target: 'ArbeidsfordelingService.hentArbeidsfordelingPåBehandling -> repository ?: error'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspDecision
+      kind: ACTION
+      action: READ
+      target: VedtakRepository.findByBehandlingAndAktivOptional
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspAssessment
+      kind: ACTION
+      action: READ
+      target: VilkårsvurderingService.hentAktivForBehandling -> nullable personResultater
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspShares
+      kind: ACTION
+      action: READ
+      target: AndelTilkjentYtelseRepository.finnAndelerTilkjentYtelseForBehandlinger([treatment.id])
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspDualControl
+      kind: ACTION
+      action: READ
+      target: TotrinnskontrollRepository.findByBehandlingAndAktiv
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspRecovery
+      kind: ACTION
+      action: READ
+      target: TilbakekrevingRepository.findByBehandlingId
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspCompetence
+      kind: ACTION
+      action: READ
+      target: KompetanseRepository.finnFraBehandlingId
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspExchange
+      kind: ACTION
+      action: READ
+      target: ValutakursRepository.finnFraBehandlingId
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspForeignAmounts
+      kind: ACTION
+      action: READ
+      target: UtenlandskPeriodebeløpRepository.finnFraBehandlingId
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspChangeReadTx
+      kind: TRANSACTION
+      manager: UNKNOWN default manager
+      propagation: DEFAULT_REQUIRED_IF_STANDARD_PROXY_APPLIES
+      scope: Injected AndelerTilkjentYtelseOgEndreteUtbetalingerService public @Transactional read method; may join
+        existing caller
+      begin: At source public method proxy if active
+      commit: Normal method return; no source persistence in read helper
+      rollback: Propagated uncaught failures according to actual advice; local copy fallback on caught FunksjonellFeil
+        is not delete/rollback
+      body:
+      - id: rspCombinator
+        kind: ACTION
+        action: READ
+        target: Read shares then change rows for treatment; construct in-memory combinator
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: fun finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+          lines:
+            start: 22
+            end: 29
+      - id: rspPairChanges
+        kind: LOOP
+        over: Each persisted change in repository order
+        item: item
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: rspPairShares
+          kind: LOOP
+          over: Each grant for current change
+          item: item
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: rspPairMatches
+            kind: DECISION
+            condition:
+              predicate: actor equality && change.fom!=null && change.tom!=null && change.periode overlaps grant.periode
+                (left-to-right)
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                handler: private fun overlapper
+                lines:
+                  start: 86
+                  end: 95
+            then:
+            - id: rspLinkPair
+              kind: ACTION
+              action: COMPUTE
+              target: Include matching grant in in-memory pair
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                handler: private fun overlapper
+                lines:
+                  start: 86
+                  end: 95
+            else: []
+            emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+          onEmpty:
+            flow: []
+            meaning: No items evaluated; continue to next sibling
+          exit:
+            normal: After last item, continue
+            early: No source break unless explicit body control
+          onItemFailure:
+            handling: PROPAGATE
+            remaining: Not evaluated
+            completed: Preserve prior local/external effects under actual transaction rules; never assume remote
+              rollback
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun overlapper
+            lines:
+              start: 86
+              end: 95
+        onEmpty:
+          flow: []
+          meaning: No items evaluated; continue to next sibling
+        exit:
+          normal: After last item, continue
+          early: No source break unless explicit body control
+        onItemFailure:
+          handling: PROPAGATE
+          remaining: Not evaluated
+          completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: private fun overlapper
+          lines:
+            start: 86
+            end: 95
+      - id: rspValidateChanges
+        kind: LOOP
+        over: Each paired change
+        item: item
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: rspPeriodValidation
+          kind: ACTION
+          action: COMPUTE
+          target: Validate required fields, same-actor grant extent and full requested interval containment; FunksjonellFeil
+            is caught by wrapper -> copy(andeler=[]); other exceptions propagate
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+            lines:
+              start: 161
+              end: 169
+          onFailure:
+          - when: FunksjonellFeil thrown within period validator callback only
+            handling: SOURCE_CATCH
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+              handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+              lines:
+                start: 161
+                end: 169
+            result:
+              business:
+                status: SUCCESS
+                meaning: In-memory links cleared for response
+            control:
+              kind: NEXT
+        - id: rspReasonArgument
+          kind: ACTION
+          action: READ
+          target: Evaluate active vilkår repository argument even if reason may be null; then reason validator runs,
+            also after first callback cleared links
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+            lines:
+              start: 161
+              end: 169
+        - id: rspReason
+          kind: SWITCH
+          select: change.årsak
+          cases:
+          - when: 'null'
+            flow: []
+          - when: DELT_BOSTED
+            flow:
+            - id: rspSharedResidence
+              kind: ACTION
+              action: COMPUTE
+              target: Require change period fit merged fulfilled residence intervals; child requires exactly one
+                person result; IllegalArgumentException not caught as FunksjonellFeil
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+                handler: fun validerÅrsak(
+                lines:
+                  start: 90
+                  end: 121
+              validation: Missing assessment/person -> [] then containment fails; applicant aggregates fulfilled
+                DELT_BOSTED assessments across persons, groups and merges overlapping intervals; child requires
+                exactly one matching person-result (single failure not caught as FunksjonellFeil). Convert dates,
+                skip missing fom/reversed range; merge adjacent month ranges; requested full change period must
+                fit any merged range.
+          - when: ETTERBETALING_3ÅR
+            flow:
+            - id: rspThreeYears
+              kind: ACTION
+              action: COMPUTE
+              target: Require prosent=0 then tom<= request/fallback created/fallback today minus3years YearMonth
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+                handler: private fun validerEtterbetaling3År
+                lines:
+                  start: 144
+                  end: 168
+          - when: ALLEREDE_UTBETALT
+            flow:
+            - id: rspPaid
+              kind: ACTION
+              action: COMPUTE
+              target: Reject tom after current YearMonth
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+                handler: fun validerÅrsak(
+                lines:
+                  start: 90
+                  end: 121
+          - when: ENDRE_MOTTAKER
+            flow:
+            - id: rspRecipient
+              kind: ACTION
+              action: COMPUTE
+              target: Reject fom before current YearMonth then tom same/before current YearMonth
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+                handler: private fun validerEndreMottaker
+                lines:
+                  start: 126
+                  end: 138
+          default: []
+          defaultMeaning: Other enum branches fall through source when/no extra action; see source validator
+          onFailure:
+          - when: FunksjonellFeil within reason callback
+            handling: SOURCE_CATCH
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+              handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+              lines:
+                start: 161
+                end: 169
+            result:
+              business:
+                status: SUCCESS
+                meaning: copy(andeler=[]) for response only
+            control:
+              kind: NEXT
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: fun validerÅrsak(
+            lines:
+              start: 90
+              end: 121
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: private fun validerEndreMottaker
+            lines:
+              start: 126
+              end: 138
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: private fun validerEtterbetaling3År
+            lines:
+              start: 144
+              end: 168
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: internal fun validerDeltBosted
+            lines:
+              start: 166
+              end: 194
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: fun finnDeltBostedPerioder
+            lines:
+              start: 307
+              end: 354
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: fun finnTilOgMedDato
+            lines:
+              start: 378
+              end: 397
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+            handler: fun hentGyldigEtterbetalingFom
+            lines:
+              start: 41
+              end: 44
+        onEmpty:
+          flow: []
+          meaning: No items evaluated; continue to next sibling
+        exit:
+          normal: After last item, continue
+          early: No source break unless explicit body control
+        onItemFailure:
+          handling: PROPAGATE
+          remaining: Not evaluated
+          completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+          lines:
+            start: 161
+            end: 169
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: fun finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+        lines:
+          start: 22
+          end: 29
+    - id: rspCurrencyOverpay
+      kind: ACTION
+      action: READ
+      target: Read/map currency overpayment periods
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspRefund
+      kind: ACTION
+      action: READ
+      target: Read/map EEA refund periods
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspRecipients
+      kind: ACTION
+      action: READ
+      target: Read/map manual recipient DTOs
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspConstructorStart
+      kind: ACTION
+      action: COMPUTE
+      target: 'Constructor evaluation starts: behandlingId; behandling.steg getter -> behandlingStegTilstand.last()
+        (empty throws); map step states; status/result/type/category/underkategori/årsaks/time/endretAv/unit'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspHasApplication
+      kind: DECISION
+      condition:
+        predicate: søknadsgrunnlag != null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+          handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+          lines:
+            start: 68
+            end: 148
+      then:
+      - id: rspParseApplication
+        kind: ACTION
+        action: COMPUTE
+        target: hentSøknadDto parses stored JSON; parse failure aborts response
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+          handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+          lines:
+            start: 68
+            end: 148
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: rspHasPersons
+      kind: DECISION
+      condition:
+        predicate: person basis != null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+          handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+          lines:
+            start: 68
+            end: 148
+      then:
+      - id: rspPeople
+        kind: LOOP
+        over: basis.søkerOgBarn
+        item: item
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: rspPerson
+          kind: ACTION
+          action: COMPUTE
+          target: tilRestPerson including active FNR single() and registerhistory; DTO only, no source persistence
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+            handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+            lines:
+              start: 68
+              end: 148
+          mappingFacts: Aktør.aktivFødselsnummer is single active ID (zero/multiple throws). RestPerson construction
+            includes register history and optional death date.
+        - id: rspCitizenships
+          kind: LOOP
+          over: restPerson.registerhistorikk?.statsborgerskap or empty
+          item: item
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: rspCountryCache
+            kind: ACTION
+            action: READ
+            target: StatsborgerskapService.hentLand -> IntegrasjonClient.hentLand @Cacheable dailyCache; hit skips
+              method/remote
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+              handler: IntegrasjonClient
+              lines:
+                start: 73
+                end: 88
+          - id: rspCountryMiss
+            kind: DECISION
+            condition:
+              predicate: No cached country
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+                handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+                lines:
+                  start: 68
+                  end: 148
+            then:
+            - id: rspBadCountryCode
+              kind: DECISION
+              condition:
+                predicate: landkode.length !=3
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                  handler: IntegrasjonClient
+                  lines:
+                    start: 73
+                    end: 88
+              then:
+              - id: rspCountryFailure
+                kind: END
+                result:
+                  http:
+                    status: 200
+                    bodyPresent: true
+                  business:
+                    status: BUSINESS_FAILURE
+                    code: null
+                    meaning: Country code must contain exactly three letters
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: BUSINESS
+                    reason: Country code must contain exactly three letters
+                    step: rspCountryFailure
+                    exception: Feil
+                    propagation: No local catch; matching ApiExceptionHandler advice
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                      handler: IntegrasjonClient
+                      lines:
+                        start: 73
+                        end: 88
+                  effectDisposition: []
+                raise:
+                  type: Feil
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                    handler: IntegrasjonClient
+                    lines:
+                      start: 73
+                      end: 88
+              else: []
+              emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+            - id: rspCountryRemote
+              kind: ACTION
+              action: SYNC_CALL
+              target: GET /kodeverk/landkoder/{code} -> kallEksternTjenesteRessurs/getDataOrThrow
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+              externalEffects:
+              - id: rspCountryLookup
+                target: FAMILIE_INTEGRASJONER_API_URL/kodeverk/landkoder/{code}
+                action: Read country label
+                when: Current person/citizenship cache miss and code length valid
+                iterations:
+                - loopId: rspPeople
+                  index:
+                    ref: $loop.rspPeople.index
+                - loopId: rspCitizenships
+                  index:
+                    ref: $loop.rspCitizenships.index
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+                  handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+                  lines:
+                    start: 68
+                    end: 148
+            else: []
+            emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+          - id: rspCountryLabel
+            kind: ACTION
+            action: COMPUTE
+            target: 'Set returned history value: label contains uoppgitt -> label(code), else capitalize; no persisted
+              nationality update'
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+              handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+              lines:
+                start: 68
+                end: 148
+          onEmpty:
+            flow: []
+            meaning: No items evaluated; continue to next sibling
+          exit:
+            normal: After last item, continue
+            early: No source break unless explicit body control
+          onItemFailure:
+            handling: PROPAGATE
+            remaining: Not evaluated
+            completed: Preserve prior local/external effects under actual transaction rules; never assume remote
+              rollback
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+            handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+            lines:
+              start: 68
+              end: 148
+        onEmpty:
+          flow: []
+          meaning: No items evaluated; continue to next sibling
+        exit:
+          normal: After last item, continue
+          early: No source break unless explicit body control
+        onItemFailure:
+          handling: PROPAGATE
+          remaining: Not evaluated
+          completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+          handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+          lines:
+            start: 68
+            end: 148
+      else:
+      - id: rspNoPersons
+        kind: ACTION
+        action: COMPUTE
+        target: personer=[]
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+          handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+          lines:
+            start: 68
+            end: 148
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: rspPersonAssessmentMap
+      kind: ACTION
+      action: COMPUTE
+      target: Map optional personResultater or []; erVurdert=result!=IKKE_VURDERT || version>0, ordered short circuit;
+        nested condition/other projections, no persisted version returned
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspBirthFilter
+      kind: ACTION
+      action: READ
+      target: Query birth-filter result rows now (constructor argument order) -> map
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+    - id: rspNoPaymentBasis
+      kind: DECISION
+      condition:
+        predicate: person basis == null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+          handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+          lines:
+            start: 68
+            end: 148
+      then:
+      - id: rspNoPayment
+        kind: ACTION
+        action: COMPUTE
+        target: utbetalingsperioder=[]
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+          handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+          lines:
+            start: 68
+            end: 148
+      else:
+      - id: rspGrantReadTx
+        kind: TRANSACTION
+        manager: UNKNOWN default manager
+        propagation: DEFAULT_REQUIRED_IF_STANDARD_PROXY_APPLIES
+        scope: Injected AndelerTilkjentYtelseOgEndreteUtbetalingerService public @Transactional read method; may
+          join existing caller
+        begin: At source public method proxy if active
+        commit: Normal method return; no source persistence in read helper
+        rollback: Propagated uncaught failures according to actual advice; local copy fallback on caught FunksjonellFeil
+          is not delete/rollback
+        body:
+        - id: rspGrantPairs
+          kind: ACTION
+          action: COMPUTE
+          target: Read grants/changes; pair by same actor and bounded overlap with preCatch filled-validation failure
+            as above; no wrapper validators on this grant-list method
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: fun finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+            lines:
+              start: 22
+              end: 29
+        - id: rspTimeline
+          kind: ACTION
+          action: COMPUTE
+          target: Group by actor/type -> month timelines -> combine -> drop null/empty -> intervals; empty input
+            produces empty timeline; invalid/overlapping/infinite-middle intervals throw TidslinjeFeilException
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+            handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+            lines:
+              start: 74
+              end: 97
+          timeline:
+            empty: No timelines -> fraOgMed null -> empty time range -> empty mapped/folded periods -> empty payment
+              result
+            first: Construct first period from first timepoint with content
+            middle: Adjacent equal-content timepoints extend previous period; changed/nonadjacent content starts
+              a new period
+            last: Last period retained by fold; no extra flush required
+            validation: perioder caches sorted intervals and rejects start>end, invalid infinite middle endpoints,
+              and overlapping adjacent intervals with TidslinjeFeilException (IllegalStateException)
+            failure: Uncaught arithmetic/date/timeline/person-matching errors abort mapping. No partial payload
+              response.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/tidsrom/Tidsrom.kt
+              handler: 'fun <T : Tidsenhet> Iterable<Tidslinje<*, T>>.tidsrom'
+              lines:
+                start: 46
+                end: 51
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeFraTidspunkt.kt
+              handler: 'fun <T : Tidsenhet, I> Iterable<Tidspunkt<T>>.tidslinjeFraTidspunkt'
+              lines:
+                start: 13
+                end: 27
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/Tidslinje.kt
+              handler: protected open fun valider
+              lines:
+                start: 31
+                end: 78
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeKombinator.kt
+              handler: 'fun <I, R, T : Tidsenhet> Collection<Tidslinje<I, T>>.kombiner'
+              lines:
+                start: 66
+                end: 75
+        - id: rspPaymentPeriods
+          kind: LOOP
+          over: Each combined nonempty interval
+          item: item
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: rspPaymentFields
+            kind: ACTION
+            action: COMPUTE
+            target: First/last dates, type set, sum calculated monthly amounts, count distinct child actors
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+              handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+              lines:
+                start: 74
+                end: 97
+          - id: rspPeriodDetails
+            kind: LOOP
+            over: Each grant in interval
+            item: item
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: rspMissingActor
+              kind: DECISION
+              condition:
+                predicate: No first applicant/child matching grant actor
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+                  handler: fun Collection<AndelTilkjentYtelseMedEndreteUtbetalinger>.lagUtbetalingsperiodeDetaljer
+                  lines:
+                    start: 107
+                    end: 123
+              then:
+              - id: rspActorFailure
+                kind: END
+                result:
+                  http:
+                    status: 500
+                    bodyPresent: true
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Payment actor missing from person basis
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: rspPeriodDetails
+                    reason: IllegalStateException
+                  effectDisposition: []
+                raise:
+                  type: IllegalStateException
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+                    handler: fun Collection<AndelTilkjentYtelseMedEndreteUtbetalinger>.lagUtbetalingsperiodeDetaljer
+                    lines:
+                      start: 107
+                      end: 123
+              else: []
+              emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+            - id: rspDetail
+              kind: ACTION
+              action: COMPUTE
+              target: Map RestPerson; erPåvirketAvEndring=changes.isNotEmpty; endringsårsak=singleOrNull()?.årsak
+                (multiple -> null)
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+                handler: fun Collection<AndelTilkjentYtelseMedEndreteUtbetalinger>.lagUtbetalingsperiodeDetaljer
+                lines:
+                  start: 107
+                  end: 123
+            onEmpty:
+              flow: []
+              meaning: No items evaluated; continue to next sibling
+            exit:
+              normal: After last item, continue
+              early: No source break unless explicit body control
+            onItemFailure:
+              handling: PROPAGATE
+              remaining: Not evaluated
+              completed: Preserve prior local/external effects under actual transaction rules; never assume remote
+                rollback
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+              handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+              lines:
+                start: 74
+                end: 97
+          onEmpty:
+            flow: []
+            meaning: No items evaluated; continue to next sibling
+          exit:
+            normal: After last item, continue
+            early: No source break unless explicit body control
+          onItemFailure:
+            handling: PROPAGATE
+            remaining: Not evaluated
+            completed: Preserve prior local/external effects under actual transaction rules; never assume remote
+              rollback
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+            handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+            lines:
+              start: 74
+              end: 97
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: fun finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+          lines:
+            start: 22
+            end: 29
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: rspRemainingConstructor
+      kind: ACTION
+      action: COMPUTE
+      target: personsWithShares (unmatched personIdent nullable); changed-payment DTOs; recovery/decision; competence
+        status six-field count then descending fom; dual-control; query active wait and map only frist/årsak; query
+        migration date; exchange/foreign statuses; optional guardian; query active corrections; attach already-mapped
+        currency/recipients/refunds
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+        handler: UtvidetBehandlingService.lagRestUtvidetBehandling
+        lines:
+          start: 68
+          end: 148
+      mappingFacts:
+        person: Aktør.aktivFødselsnummer is single active ID (zero/multiple throws). RestPerson construction includes
+          register history and optional death date.
+        citizenship: PersongrunnlagService54-62 iterates registerhistorikk.statsborgerskap if nonnull; StatsborgerskapService.hentLand
+          -> IntegrasjonClient.hentLand @Cacheable dailyCache; non-three-letter code -> Feil before HTTP on cache
+          miss; GET /kodeverk/landkoder/{code} -> kallEksternTjenesteRessurs.getDataOrThrow. Result mutates returned
+          register-history object only, not stored nationality entity.
+        history: RestRegisterhistorikk.fyllInnTomDatoer sorts by fom, foldRight; if acc empty OR predecessor.tom
+          nonnull OR predecessor.fom null keep; otherwise copy tom=acc.last.fom?.minusDays(1); reverse. Formatting/data
+          projection, no database save.
+        competence: Map barn actors to active identifiers; medUtfyltStatus counts six nonnull fields, adjusts missing
+          inactive activity countries then maps count6->OK,1..5->UFULLSTENDIG,else IKKE_UTFYLT; sort descending
+          fom after mapping.
+        exchange: medUtfyltStatus counts valutakursdato/kurs only, despite other nullable fields.
+        foreignAmount: DTO uses persisted kalkulertMånedligBeløp; does not recalculate on response. Completeness
+          counts beløp/valutakode/intervall.
+        personAssessment: erVurdert = result != IKKE_VURDERT || version>0; short circuit. Version used internally,
+          not exposed as version output.
+        recovery: RestTilbakekreving contains valg,varsel,begrunnelse,tilbakekrevingsbehandlingId; no internal recovery
+          id.
+        responseFailure: Enrichment happens after preceding service return. Earlier committed mutation may survive
+          a response read/mapping/codebook/serialization failure. No controller-wide transaction on waiting controller.
+        treatmentStep: behandling.steg getter uses behandlingStegTilstand.last(); empty list throws before later
+          constructor arguments. Source Behandling.kt94-95.
+    - id: viewTreatmentDto
+      kind: ACTION
+      action: COMPUTE
+      target: Return raw RestUtvidetBehandling DTO from constructor; no nested Ressurs wrapper here
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestFagsak.kt
+        handler: RestFagsak
+        lines:
+          start: 1
+          end: 129
+      result:
+        dto:
+          type: RestUtvidetBehandling
+    onEmpty:
+      flow: []
+      meaning: No items evaluated; continue to next sibling
+    exit:
+      normal: After last item, continue
+      early: No source break unless explicit body control
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: Not evaluated
+      completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+      handler: FagsakService
+      lines:
+        start: 1
+        end: 525
+  - id: viewProject
+    kind: ACTION
+    action: COMPUTE
+    target: RestBaseFagsak.tilRestFagsak copies base fields EXCEPT institusjon; inherited institution remains null
+      even when earlier base fetched organization
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestFagsak.kt
+      handler: RestFagsak
+      lines:
+        start: 1
+        end: 129
+    result:
+      dto:
+        type: RestFagsak
+  difference: Base institution lookup occurs, but RestFagsak mapping omits institution and inherited value remainsnull
+sharedEvidenceRefs:
+- reviews/stage-1-shared-payment-response.yaml
+- reviews/stage-1-shared-response.yaml
+- reviews/stage-1-shared-personident.yaml
+- reviews/stage-1-shared-statistics.yaml
+checks:
+- Existing institution excludes closed, normal accepts closed
+- No /data assumed
+- No requestcase prerequisite
+- Minimal/full response construction order
+- First/middle/last item errors abort response
+- New case view failure before transaction commit
+- Current-month grant cutoff strictgreater
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

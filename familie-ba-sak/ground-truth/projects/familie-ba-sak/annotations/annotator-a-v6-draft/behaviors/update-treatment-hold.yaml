@@ -1,0 +1,205 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_V6_DRAFT_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.update-treatment-hold
+  projectRef: familie-ba-sak
+  name: Update an active treatment hold
+  goal: Replace the deadline and/or reason on the active hold and shift eligible open task deadlines by the deadline difference.
+  triggers:
+  - operationRef: op.http.sett-pa-vent-controller.oppdater-sett-behandling-pa-vent
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+  scenarios:
+  - id: update-deadline-and-reason
+    kind: MAIN
+    stateBindings: &id006
+      deadline: &id001
+        aggregateRef: SettPåVent
+        instanceRef: activeTreatmentHold
+        stateDimension: deadline
+      reason: &id004
+        aggregateRef: SettPåVent
+        instanceRef: activeTreatmentHold
+        stateDimension: reason
+    initialState:
+      deadline: CURRENT_DEADLINE
+      reason: CURRENT_REASON
+    steps:
+    - &id002
+      id: replace-hold-deadline
+      kind: TRANSITION
+      stateRef: deadline
+      stateMutationRef: sm.treatment-hold.deadline.update
+      from: CURRENT_DEADLINE
+      to: REQUESTED_FUTURE_DEADLINE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    - &id005
+      id: replace-hold-reason
+      kind: TRANSITION
+      stateRef: reason
+      stateMutationRef: sm.treatment-hold.reason.update
+      from: CURRENT_REASON
+      to: REQUESTED_REASON
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    - &id003
+      id: shift-open-task-deadlines
+      kind: INTERACTION
+      interactionRef: oi.familie-integrasjoner.update-task-deadline-for-hold
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+    finalState:
+      deadline: REQUESTED_FUTURE_DEADLINE
+      reason: REQUESTED_REASON
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+  - id: update-deadline-only
+    kind: ALTERNATIVE
+    stateBindings:
+      deadline: *id001
+    initialState:
+      deadline: CURRENT_DEADLINE
+    steps:
+    - *id002
+    - *id003
+    finalState:
+      deadline: REQUESTED_FUTURE_DEADLINE
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+  - id: update-reason-only
+    kind: ALTERNATIVE
+    stateBindings:
+      reason: *id004
+    initialState:
+      reason: CURRENT_REASON
+    steps:
+    - *id005
+    finalState:
+      reason: REQUESTED_REASON
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  - id: reject-unchanged-hold
+    kind: FAILURE
+    stateBindings: *id006
+    initialState:
+      deadline: CURRENT_DEADLINE
+      reason: CURRENT_REASON
+    steps:
+    - id: reject-identical-deadline-and-reason
+      kind: VALIDATE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    finalState:
+      deadline: CURRENT_DEADLINE
+      reason: CURRENT_REASON
+    outcome:
+      kind: BUSINESS_FAILURE
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  branchCoverage:
+  - id: deadline-and-reason-changed
+    condition: Requested deadline and reason both differ from the active hold
+    sourceCondition:
+      kind: ELSE
+      expression: aktivSettPåVent.frist = frist
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:80
+    expectedInitialState:
+      deadline: CURRENT_DEADLINE
+      reason: CURRENT_REASON
+    effectRefs:
+      stateMutationRefs:
+      - sm.treatment-hold.deadline.update
+      - sm.treatment-hold.reason.update
+      interactionRefs:
+      - oi.familie-integrasjoner.update-task-deadline-for-hold
+    disposition: SCENARIO
+    scenarioRefs:
+    - update-deadline-and-reason
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  - id: deadline-only-changed
+    condition: Requested deadline differs and requested reason equals the active reason
+    sourceCondition:
+      kind: PREDICATE
+      expression: frist != aktivSettPåVent.frist
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:75
+    expectedInitialState:
+      deadline: CURRENT_DEADLINE
+    effectRefs:
+      stateMutationRefs:
+      - sm.treatment-hold.deadline.update
+      interactionRefs:
+      - oi.familie-integrasjoner.update-task-deadline-for-hold
+    disposition: SCENARIO
+    scenarioRefs:
+    - update-deadline-only
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  - id: reason-only-changed
+    condition: Requested reason differs and requested deadline equals the active deadline
+    sourceCondition:
+      kind: PREDICATE
+      expression: årsak != aktivSettPåVent.årsak
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:74
+    expectedInitialState:
+      reason: CURRENT_REASON
+    effectRefs:
+      stateMutationRefs:
+      - sm.treatment-hold.reason.update
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - update-reason-only
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  - id: no-requested-change
+    condition: Requested deadline and reason both equal the active hold values
+    sourceCondition:
+      kind: PREDICATE
+      expression: frist == aktivSettPåVent.frist && årsak == aktivSettPåVent.årsak
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:67
+    expectedInitialState:
+      deadline: CURRENT_DEADLINE
+      reason: CURRENT_REASON
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-unchanged-hold
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

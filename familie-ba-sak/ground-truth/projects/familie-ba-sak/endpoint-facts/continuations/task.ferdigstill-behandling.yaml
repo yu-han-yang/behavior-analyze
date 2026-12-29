@@ -1,0 +1,1354 @@
+dslVersion: 0.2.0
+kind: Continuation
+id: task.ferdigstill-behandling
+purpose: Execute finalization step and case/closed status, reactivate deferred treatment if applicable; worker separate
+  from HTTP.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt
+  handler: FerdigstillBehandlingTask
+  lines: &id001
+    start: 24
+    end: 31
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Actual task commit and processing engine dispatch; annotation does not prove retry algorithm
+  correlation: Task identity + execution attempt + serialized payload
+executionBoundary:
+  root: One task worker invocation
+  http: Independent of HTTP request
+  transaction: Task wrapper has no annotation; inner public StegService REQUIRED cross-bean; engine outer transaction
+    and callback commit coupling UNKNOWN.
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt
+      handler: FerdigstillBehandlingTask
+      lines: *id001
+  semantics: Persisted task input; do not read unbound HTTP locals
+  evidence: *id002
+outputs: &id004 []
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: objectMapper.readValue task.payload as FerdigstillBehandlingDTO
+  with:
+    task:
+      ref: $continuation.inputs.task
+  evidence: *id002
+  result:
+    dto:
+      type: FerdigstillBehandlingDTO
+      nullable: false
+- id: treatment
+  kind: ACTION
+  action: READ
+  target: BehandlingHentOgPersisterService.hent DTO.behandlingsId; repository optional read or Feil
+  with:
+    dto:
+      ref: $steps.decode.result.dto
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 39
+      end: 42
+  result:
+    behandling:
+      type: Behandling
+      nullable: false
+- id: stepTransaction
+  kind: TRANSACTION
+  manager: UNKNOWN default transaction manager
+  propagation: REQUIRED
+  scope: Cross-bean worker call to public StegService method; joins external task-engine transaction if one exists
+  begin: Cross-bean annotated public method; interception requires configured proxy
+  commit: Normal return follows transaction completion or participation in existing transaction; commit can fail
+  rollback: Spring default runtime exception/Error rollback; checked exceptions/configuration and task-store participation
+    require pinned dependencies; caught exceptions do not automatically erase already committed remote effects
+  body:
+  - id: finishrunnerAccess
+    kind: ACTION
+    action: READ
+    target: 'TilgangService.validerTilgangTilBehandling(actual treatment.id,UPDATE): systemVL true skips callbacks;
+      else Pair(id,NAVident) cache, miss active applicant/childactors thenfallbackrequiredcaseactor, peridentaudit
+      then principalpersoncache+POST, all returnedaccess values true(empty maptrue), denied403'
+    with:
+      treatment:
+        ref: $steps.treatment.result.behandling
+    evidence: &id003
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    evidenceRef: reviews/stage-1-shared-access.yaml
+    externalEffects:
+    - id: runnerAccessRequest
+      target: familie-integrasjoner tilgang/v2/personer
+      action: Permission query
+      when: Non-system cache misses
+      evidence: *id003
+  - id: finishrunnerRole
+    kind: ACTION
+    action: READ
+    target: If manualmigration &&targetBESLUTTE minimumSAKSBEHANDLER else target.tillattFor.minBy(rolelevel) orFeil;
+      source rolefallbackSYSTEM; enforce >=minimum
+    with:
+      target:
+        literal: FERDIGSTILLE_BEHANDLING
+      minimum:
+        literal: SAKSBEHANDLER
+    evidence: *id003
+  - id: finishrunnerWaiting
+    kind: DECISION
+    condition:
+      predicate: status==SATT_PÅ_VENT
+      args: *id004
+      evidence: *id003
+    then:
+    - id: finishrunnerWaitFailure
+      kind: END
+      result:
+        http: &id029
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot execute treatment step while waiting; exception propagates in worker, not HTTP advice
+        background: &id030
+          status: NOT_APPLICABLE
+          continuationRefs: *id004
+        failures:
+        - kind: BUSINESS
+          reason: Cannot execute treatment step while waiting
+          step: runnerWaitFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: &id031
+        - effectRef: &id005
+            definitionRef: task.ferdigstill-behandling
+            effectId: runnerAccessRequest
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishrunnerAccess
+          evidence: *id003
+          sourceTransactionContext: &id006
+          - id: stepTransaction
+            propagation: REQUIRED
+            scope: Cross-bean worker call to public StegService method; joins external task-engine transaction if
+              one exists
+            commit: Normal return follows transaction completion or participation in existing transaction; commit
+              can fail
+            rollback: Spring default runtime exception/Error rollback; checked exceptions/configuration and task-store
+              participation require pinned dependencies; caught exceptions do not automatically erase already committed
+              remote effects
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishrunnerAccess; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id003
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id005
+          sourceStep: finishrunnerAccess
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: RETAINED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishrunnerAccess; original
+              producing condition remains authoritative; actual described remote effect acknowledged according to
+              this source client; mere HTTP transport success does not establish a different business effect
+            args: *id004
+            evidence: *id003
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id005
+          sourceStep: finishrunnerAccess
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishrunnerAccess; original
+              producing condition remains authoritative; request may have been issued but its described effect is
+              unconfirmed, including timeout/current failure
+            args: *id004
+            evidence: *id003
+          reason: Do not infer remote nonapplication or compensation
+        - effectRef: &id008
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishAudit
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishLog
+          evidence: &id007
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 30
+              end: 65
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishLog; original producing
+              condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id008
+          sourceStep: finishfinishLog
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishLog; original producing
+              condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id010
+            definitionRef: task.ferdigstill-behandling
+            effectId: finalMetricsSanity
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishMetrics
+          evidence: &id009
+          - &id034
+            path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingMetrikker.kt
+            handler: oppdaterBehandlingMetrikker
+            lines:
+              start: 111
+              end: 116
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishMetrics; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id009
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id010
+          sourceStep: finishfinishMetrics
+          evidence: *id009
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: RETAINED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishMetrics; original
+              producing condition remains authoritative; actual described remote effect acknowledged according to
+              this source client; mere HTTP transport success does not establish a different business effect
+            args: *id004
+            evidence: *id009
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id010
+          sourceStep: finishfinishMetrics
+          evidence: *id009
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishMetrics; original
+              producing condition remains authoritative; request may have been issued but its described effect is
+              unconfirmed, including timeout/current failure
+            args: *id004
+            evidence: *id009
+          reason: Do not infer remote nonapplication or compensation
+        - effectRef: &id011
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishAwardExtent
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishAwardBounds
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishAwardBounds; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id011
+          sourceStep: finishfinishAwardBounds
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishAwardBounds; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id012
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishCaseStatusWrite
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishCaseStatus
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when: &id013
+            predicate: Within this execution and selected iteration, producing step finishfinishCaseStatus; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id012
+          sourceStep: finishfinishCaseStatus
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when: &id015
+            predicate: Within this execution and selected iteration, producing step finishfinishCaseStatus; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id014
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishCaseStatusStats
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishCaseStatus
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when: *id013
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id014
+          sourceStep: finishfinishCaseStatus
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when: *id015
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id016
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishSingleCaseClose
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishCloseOnlyCase
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishCloseOnlyCase; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id016
+          sourceStep: finishfinishCloseOnlyCase
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishCloseOnlyCase; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id017
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishDeactivateWrite
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishDeactivateCurrent
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishDeactivateCurrent;
+              original producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id017
+          sourceStep: finishfinishDeactivateCurrent
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishDeactivateCurrent;
+              original producing condition remains authoritative; local/Task effect was reached but its actual owning
+              commit/rollback, flush or engine persistence is not confirmed; source-specific transaction exit rules
+              above remain in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id018
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishRestoreWrite
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishRestorePrevious
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishRestorePrevious;
+              original producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id018
+          sourceStep: finishfinishRestorePrevious
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishRestorePrevious;
+              original producing condition remains authoritative; local/Task effect was reached but its actual owning
+              commit/rollback, flush or engine persistence is not confirmed; source-specific transaction exit rules
+              above remain in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id019
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishTreatmentStatus
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishCloseTreatment
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishCloseTreatment;
+              original producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id019
+          sourceStep: finishfinishCloseTreatment
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishCloseTreatment;
+              original producing condition remains authoritative; local/Task effect was reached but its actual owning
+              commit/rollback, flush or engine persistence is not confirmed; source-specific transaction exit rules
+              above remain in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id021
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishWaitingDeactivation
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishDeactivateActive
+          evidence: &id020
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/SnikeIKøenService.kt
+            handler: reaktiverBehandlingPåMaskinellVent
+            lines:
+              start: 47
+              end: 60
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishDeactivateActive;
+              original producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id020
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id021
+          sourceStep: finishfinishDeactivateActive
+          evidence: *id020
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishDeactivateActive;
+              original producing condition remains authoritative; local/Task effect was reached but its actual owning
+              commit/rollback, flush or engine persistence is not confirmed; source-specific transaction exit rules
+              above remain in force
+            args: *id004
+            evidence: *id020
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id022
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishWaitingActivation
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishReactivateWaiting
+          evidence: *id020
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishReactivateWaiting;
+              original producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id020
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id022
+          sourceStep: finishfinishReactivateWaiting
+          evidence: *id020
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishReactivateWaiting;
+              original producing condition remains authoritative; local/Task effect was reached but its actual owning
+              commit/rollback, flush or engine persistence is not confirmed; source-specific transaction exit rules
+              above remain in force
+            args: *id004
+            evidence: *id020
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id023
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishWaitingReset
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishResetWaiting
+          evidence: *id020
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishResetWaiting; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id020
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id023
+          sourceStep: finishfinishResetWaiting
+          evidence: *id020
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishResetWaiting; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id020
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id024
+            definitionRef: task.ferdigstill-behandling
+            effectId: finishWaitingLog
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishfinishReactivateLog
+          evidence: *id020
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishReactivateLog; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id020
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id024
+          sourceStep: finishfinishReactivateLog
+          evidence: *id020
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step finishfinishReactivateLog; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id020
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id025
+            definitionRef: task.ferdigstill-behandling
+            effectId: progressState
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishrunnerProgress
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when: &id026
+            predicate: Within this execution and selected iteration, producing step finishrunnerProgress; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id003
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id025
+          sourceStep: finishrunnerProgress
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when: &id028
+            predicate: Within this execution and selected iteration, producing step finishrunnerProgress; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id003
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id027
+            definitionRef: task.ferdigstill-behandling
+            effectId: progressStats
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: finishrunnerProgress
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when: *id026
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id027
+          sourceStep: finishrunnerProgress
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when: *id028
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+      raise: &id032
+        type: FunksjonellFeil
+        evidence: *id003
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishrunnerMachineWaiting
+    kind: DECISION
+    condition:
+      predicate: status==SATT_PÅ_MASKINELL_VENT
+      args: *id004
+      evidence: *id003
+    then:
+    - id: finishrunnerMachineWaitFailure
+      kind: END
+      result:
+        http: *id029
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot execute machine waiting treatment; exception propagates in worker, not HTTP advice
+        background: *id030
+        failures:
+        - kind: BUSINESS
+          reason: Cannot execute machine waiting treatment
+          step: runnerMachineWaitFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: *id031
+      raise: *id032
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishrunnerClosed
+    kind: DECISION
+    condition:
+      predicate: currentstep==BEHANDLING_AVSLUTTET
+      args: *id004
+      evidence: *id003
+    then:
+    - id: finishrunnerClosedFailure
+      kind: END
+      result:
+        http: *id029
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Step process cannot reopen closed treatment; exception propagates in worker, not HTTP advice
+        background: *id030
+        failures:
+        - kind: BUSINESS
+          reason: Step process cannot reopen closed treatment
+          step: runnerClosedFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: *id031
+      raise: *id032
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishrunnerTooFar
+    kind: DECISION
+    condition:
+      predicate: target is handler/beslutter step &&target.order>currentstep.order
+      args: *id004
+      evidence: *id003
+    then:
+    - id: finishrunnerTooFarFailure
+      kind: END
+      result:
+        http: *id029
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Requested step comes after current source step; exception propagates in worker, not HTTP advice
+        background: *id030
+        failures:
+        - kind: BUSINESS
+          reason: Requested step comes after current source step
+          step: runnerTooFarFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: *id031
+      raise: *id032
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishrunnerDecisionLocked
+    kind: DECISION
+    condition:
+      predicate: currentstep==BESLUTTE_VEDTAK &&target!=BESLUTTE_VEDTAK &&!(target==HENLEGG &&reasonTECHNICAL_MAINTENANCE)
+      args: *id004
+      evidence: *id003
+    then:
+    - id: finishrunnerLockedFailure
+      kind: END
+      result:
+        http: *id029
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Decision step locked for other changes; exception propagates in worker, not HTTP advice
+        background: *id030
+        failures:
+        - kind: BUSINESS
+          reason: Decision step locked for other changes
+          step: runnerLockedFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: *id031
+      raise: *id032
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishfinishReloadDismissed
+    kind: ACTION
+    action: READ
+    target: Required reload.erHenlagt (four dismissal result enums)
+    with: &id033 {}
+    evidence: *id007
+    result:
+      dismissed:
+        type: Boolean
+  - id: finishfinishIllegalStatus
+    kind: DECISION
+    condition:
+      predicate: caller treatment.status!=IVERKSETTER_VEDTAK &&!dismissed
+      args: *id004
+      evidence: *id007
+    then:
+    - id: finishfinishIllegalStatusFailure
+      kind: END
+      result:
+        http: *id029
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot finalize nonimplementing non-dismissed treatment; exception propagates in worker, not
+            HTTP advice
+        background: *id030
+        failures:
+        - kind: BUSINESS
+          reason: Cannot finalize nonimplementing non-dismissed treatment
+          step: finishIllegalStatusFailure
+          exception: IllegalStateException
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id007
+        effectDisposition: *id031
+      raise:
+        type: IllegalStateException
+        evidence: *id007
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishfinishLogRequired
+    kind: DECISION
+    condition:
+      predicate: '!dismissed'
+      args: *id004
+      evidence: *id007
+    then:
+    - id: finishfinishLog
+      kind: ACTION
+      action: WRITE
+      target: LoggService.opprettFerdigstillBehandling ->LOGGsave
+      with: *id033
+      evidence: *id007
+      localEffects:
+      - id: finishAudit
+        target: LOGG
+        action: insert completionlog
+        when: Notdismissed
+        evidence: *id007
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishfinishMetrics
+    kind: ACTION
+    action: READ
+    target: 'Metrics source also reloads treatment; when cached standard counters empty: SanityEØS+standard reads
+      via caches/client publicRetryableException3/5s each in independent catchException ignored, buildenumcountermaps.
+      If actualtreatment notdismissed require activeVedtak elseerror, read its periods/justifications before counting.
+      Formatting/counter loops omitted; no businesswrites.'
+    with: *id033
+    evidence:
+    - *id034
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingMetrikker.kt
+      handler: økBegrunnelseMetrikk
+      lines:
+        start: 127
+        end: 148
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+      handler: SanityService
+      lines:
+        start: 1
+        end: 79
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+      handler: SanityKlient
+      lines:
+        start: 1
+        end: 82
+    externalEffects:
+    - id: finalMetricsSanity
+      target: Sanity data/query/{dataset}
+      action: GET justification data
+      when: Countercache empty and servicereadcachemiss; ordinary Exception caught percall
+      evidence: *id009
+  - id: finishfinishUpdateCase
+    kind: DECISION
+    condition:
+      predicate: caller.status==IVERKSETTER_VEDTAK &&caller.resultat!=AVSLÅTT
+      args: *id004
+      evidence: *id007
+    then:
+    - id: finishfinishAward
+      kind: ACTION
+      action: READ
+      target: Required award for treatment
+      with: *id033
+      evidence: *id007
+      result:
+        award:
+          type: TilkjentYtelse
+    - id: finishfinishMissingBounds
+      kind: DECISION
+      condition:
+        predicate: award.stønadFom==null &&award.stønadTom==null &&award.utbetalingsoppdrag==null
+        args: *id004
+        evidence: *id007
+      then:
+      - id: finishfinishAwardBounds
+        kind: ACTION
+        action: WRITE
+        target: Set stønadTom=maxgrant.tom nullable;stønadFom=mingrant.fom nullable, managed entity mutation without
+          explicitsave inhelper
+        with: *id033
+        evidence: *id007
+        localEffects:
+        - id: finishAwardExtent
+          target: TILKJENT_YTELSE
+          action: set grantbound fields
+          when: All3 missing
+          evidence: *id007
+      else: *id004
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: finishfinishCaseStatus
+      kind: ACTION
+      action: WRITE
+      target: Any grant.stønadTom>=currentYearMonth (inclusive, doesnotcheckfom) ->LØPENDE elseAVSLUTTET; FagsakService.oppdaterStatus->savecase
+        then synchronouscase stats
+      with: *id033
+      evidence: *id007
+      localEffects:
+      - id: finishCaseStatusWrite
+        target: FAGSAK
+        action: save status
+        when: Implementation branchnotAVSLÅTT
+        evidence: *id007
+      - id: finishCaseStatusStats
+        target: SAKSSTATISTIKK_MELLOMLAGRING
+        action: save event
+        when: Mapper succeeds
+        evidence: *id007
+      evidenceRef: reviews/stage-1-shared-statistics.yaml
+    else:
+    - id: finishfinishCaseTreatmentCount
+      kind: ACTION
+      action: READ
+      target: Read nonarchived treatmentlist for actualcase
+      with: *id033
+      evidence: *id007
+      result:
+        count:
+          type: Int
+    - id: finishfinishOnlyTreatment
+      kind: DECISION
+      condition:
+        predicate: count==1
+        args: *id004
+        evidence: *id007
+      then:
+      - id: finishfinishCloseOnlyCase
+        kind: ACTION
+        action: WRITE
+        target: Save case AVSLUTTET then synchronouscase statistics
+        with: *id033
+        evidence: *id007
+        localEffects:
+        - id: finishSingleCaseClose
+          target: FAGSAK/SAKSSTATISTIKK_MELLOMLAGRING
+          action: save case/event
+          when: Exactlyone treatment
+          evidence: *id007
+      else: *id004
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: finishfinishDeactivateCurrent
+      kind: ACTION
+      action: WRITE
+      target: Currentactive query nullable; ifpresent setactivefalse (no explicitsave atthisline)
+      with: *id033
+      evidence: *id007
+      localEffects:
+      - id: finishDeactivateWrite
+        target: BEHANDLING
+        action: managedactivefalse
+        when: Active exists
+        evidence: *id007
+    - id: finishfinishRestorePrevious
+      kind: ACTION
+      action: WRITE
+      target: Latest decided closednondismissed nullable ->active=true,saveTHENpublishstats; zero prior no-op
+      with: *id033
+      evidence: *id007
+      localEffects:
+      - id: finishRestoreWrite
+        target: BEHANDLING/SAKSSTATISTIKK_MELLOMLAGRING
+        action: restore active/save/event
+        when: Prior decided exists
+        evidence: *id007
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishfinishCloseTreatment
+    kind: ACTION
+    action: WRITE
+    target: 'BehandlingService.oppdaterStatusPåBehandling(id,AVSLUTTET): reload, assign/saveTHENstats'
+    with: *id033
+    evidence: *id007
+    localEffects:
+    - id: finishTreatmentStatus
+      target: BEHANDLING/SAKSSTATISTIKK_MELLOMLAGRING
+      action: save closedstatus/event
+      when: Previous steps returned
+      evidence: *id007
+  - id: finishfinishWaitingList
+    kind: ACTION
+    action: READ
+    target: 'SnikeIKøenService: samecase query statusSATT_PÅ_MASKINELL_VENT; empty->false/skip; nonempty.singleOrNull
+      elseIllegalStateException'
+    with: *id033
+    evidence: *id020
+    result:
+      waiting:
+        type: Behandling?
+  - id: finishfinishHasWaiting
+    kind: DECISION
+    condition:
+      predicate: waiting!=null
+      args: *id004
+      evidence: *id020
+    then:
+    - id: finishfinishWaitingGuards
+      kind: ACTION
+      action: READ
+      target: Query currentactive; waiting.aktiv true->error; currentactive!=null&&status!=AVSLUTTET->BehandlingErIkkeAvsluttetException;
+        identity/current+waiting samecase guaranteedquery, not inputnumericcomparison
+      with: *id033
+      evidence: *id020
+    - id: finishfinishDeactivateActive
+      kind: ACTION
+      action: WRITE
+      target: Ifactive!=null setfalse/saveAndFlush; no stats explicitly here
+      with: *id033
+      evidence: *id020
+      localEffects:
+      - id: finishWaitingDeactivation
+        target: BEHANDLING
+        action: saveAndFlush oldactivefalse
+        when: Oldactive exists
+        evidence: *id020
+    - id: finishfinishReactivateWaiting
+      kind: ACTION
+      action: WRITE
+      target: waiting.active=true,activatedTimeNow,status=activeSettPåVentRecord?SATT_PÅ_VENT:UTREDES;saveAndFlush
+      with: *id033
+      evidence: *id020
+      localEffects:
+      - id: finishWaitingActivation
+        target: BEHANDLING
+        action: save active/time/status
+        when: Waiting guards passed
+        evidence: *id020
+    - id: finishfinishResetWaiting
+      kind: ACTION
+      action: WRITE
+      target: 'TilbakestillBehandlingService.tilbakestillBehandlingTilVilkårsvurdering: status UTREDES|SATT_PÅ_VENT
+        required; delete award; optional activeVedtak periodsdelete; optionalrecoverydelete; stepVILKÅRSVURDERING/save+stats'
+      with: *id033
+      evidence: *id020
+      sourceTrace:
+        evidenceId: SHARED_RESET_PROGRESSION
+        status: SOURCE_TRACED_FOR_LISTED_METHODS
+        notAnIndependentEndpointDefinition: true
+        scope:
+        - TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat
+        - TilbakestillBehandlingService.resettStegVedEndringPåVilkår
+        - TilbakestillBehandlingService.tilbakestillBehandlingTilVilkårsvurdering
+        - TilbakestillBehandlingService.tilbakestillDataTilVilkårsvurderingssteg
+        - BehandlingService.leggTilStegPåBehandlingOgSettTidligereStegSomUtført and entity step helpers
+        resultReset:
+          order:
+          - Load treatment (missing ->Feil)
+          - Read last step; empty list ->NoSuchElementException
+          - If last step BEHANDLINGSRESULTAT && IKKE_UTFØRT ->return same treatment before writes, second conjunct
+            short-circuited
+          - Otherwise required active decision lookup ->bulk delete its periods
+          - Optional recovery record exists ->repository.delete; absent->skip
+          - Add/move BEHANDLINGSRESULTAT step via progression helper ->save treatment then publish stats
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingTilBehandlingsresultatService.kt
+            handler: fun tilbakestillBehandlingTilBehandlingsresultat
+            lines:
+              start: 24
+              end: 48
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingTilBehandlingsresultatService.kt
+            handler: private fun Behandling.erTilbakestilt
+            lines:
+              start: 44
+              end: 48
+        eligibilityChangeReset:
+          order:
+          - Load treatment
+          - Required active decision lookup ->bulk delete periods
+          - Optional recovery delete
+          - Set result IKKE_VURDERT ->save treatment ->stats event
+          - Progress treatment to VILKÅRSVURDERING ->another save then stats event
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt
+            handler: fun resettStegVedEndringPåVilkår
+            lines:
+              start: 85
+              end: 100
+        resetToEligibility:
+          guard: status != UTREDES && status != SATT_PÅ_VENT ->Feil before writes; left to right short circuit
+          order:
+          - Optional awarded-benefit aggregate lookup ->delete if present (source ORM cascade REMOVE/orphanRemoval
+            shares)
+          - Optional active decision lookup ->delete periods if present
+          - Optional recovery delete
+          - Progress VILKÅRSVURDERING ->save +event
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt
+            handler: fun tilbakestillBehandlingTilVilkårsvurdering
+            lines:
+              start: 56
+              end: 74
+        resetDataOnly:
+          order:
+          - Required active decision lookup
+          - Bulk delete periods only; no treatment step/result change in this method
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt
+            handler: fun tilbakestillDataTilVilkårsvurderingssteg
+            lines:
+              start: 73
+              end: 80
+        progression:
+          transaction: No @Transactional on BehandlingService class or this method; participates caller context
+            if any. Controller/service caller proxy boundaries must be kept separately.
+          order:
+          - Load treatment
+          - 'If target !=HENLEGG_BEHANDLING: filter all current steps with rekkefølge >target and remove them (empty
+            filter no-op)'
+          - 'Compare current steg (last()) to target: if differs mark current last UTFØRT; else mark current last
+            IKKE_UTFØRT'
+          - If no existing target step add new BehandlingStegTilstand (status UTFØRT for SISTE_STEG, otherwise IKKE_UTFØRT);
+            if exists do not duplicate
+          - 'BehandlingHentOgPersisterService.lagreEllerOppdater default sendTilDvh=true: repository.save first,
+            then publishBehandlingsstatistikk in .also callback'
+          failure: If removing future steps leaves empty collection, subsequent steg/last fails before save; prior
+            managed removals may still be in caller context. Stats/event failure occurs after save call; commit
+            not proven by save.
+          persistence: 'Behandling OneToMany steps cascade ALL/orphanRemoval=true: source targets parent update,
+            step status update, added/deleted step rows; role/listener and BaseEntitet version/audit at provider
+            lifecycle.'
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+            handler: fun leggTilStegPåBehandlingOgSettTidligereStegSomUtført
+            lines:
+              start: 250
+              end: 260
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+            handler: fun leggTilBehandlingStegTilstand
+            lines:
+              start: 180
+              end: 195
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+            handler: private fun leggTilStegOmDetIkkeFinnesFraFør
+            lines:
+              start: 214
+              end: 234
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+            handler: private fun setSisteStegSomUtført
+            lines:
+              start: 230
+              end: 249
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+            handler: '@OneToMany(mappedBy'
+            lines: &id035
+              start: 51
+              end: 54
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+            handler: fun lagreEllerOppdater
+            lines:
+              start: 15
+              end: 22
+        deletion:
+          periods: VedtaksperiodeHentOgPersisterService.slettVedtaksperioderFor ->@Modifying JPQL DELETE FROM Vedtaksperiode
+            WHERE vedtak=:vedtak. Bulk delete is not evidence of ORM callback invocation. SQL migrations set DB
+            ON DELETE CASCADE for standard/free-text/EEA reasoning rows, if schema migrations applied.
+          recovery: findByBehandlingId nullable ->let repository.delete actual entity; no remote recovery service
+            call/compensation
+          benefits: BeregningService.slettTilkjentYtelseForBehandling uses nullable find then entity.delete; TilkjentYtelse
+            shares Cascade.REMOVE +orphanRemoval
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeHentOgPersisterService.kt
+            handler: fun slettVedtaksperioderFor
+            lines:
+              start: 30
+              end: 32
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/domene/VedtaksperiodeRepository.kt
+            handler: '@Modifying'
+            lines:
+              start: 10
+              end: 14
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: fun slettTilbakekrevingPåBehandling
+            lines:
+              start: 84
+              end: 86
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+            handler: fun slettTilkjentYtelseForBehandling
+            lines: *id035
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt
+            handler: '@OneToMany'
+            lines:
+              start: 69
+              end: 76
+          - path: src/main/resources/db/migration/V139__cascade_delete_foreign_keys.sql
+            handler: ALTER TABLE vedtaksbegrunnelse
+            lines:
+              start: 1
+              end: 7
+          - path: src/main/resources/db/migration/V143__cascade_delete_foreign_keys_fritekst.sql
+            handler: ALTER TABLE
+            lines: &id036
+              start: 1
+              end: 6
+          - path: src/main/resources/db/migration/V208__legg_til_eos_begrunnelse_tabell.sql
+            handler: CREATE TABLE
+            lines: *id036
+        statistics: 'Source event listener persistence/PDL/work-assignment effects and future delivery boundary:
+          reviews/stage-1-shared-statistics.yaml; continuation.saksstatistikk.send-pending, never HTTP completed'
+        transaction: Public reset service methods @Transactional. Activated injected proxy can share outer REQUIRED/default
+          manager; exact runtime versions/activation UNKNOWN. No source catch/retry or remote rollback/compensation
+          in listed reset methods. Separate callbacks may already own transactions.
+        outOfScopePending:
+          method: initierOgSettBehandlingTilVilkårsvurdering
+          reason: Initialization delegates to VilkårsvurderingForNyBehandlingService; core agent owns initial/copy
+            eligibility source subtree. Listed reset evidence does not certify that initializer.
+          knownOrder:
+          - Init eligibility with default bekreft=true and previous decided treatment
+          - Required active decision
+          - Delete benefits then periods
+          - Progress eligibility step
+          - Delete recovery
+          - saveAndFlush decision
+        checks:
+          branchBothSides: Reviewed early return/guard/optional row/step existence/target branches
+          loopCases: Removal filter zero/many, membership none short circuit, ordering by source step comparator,
+            intermediate failure propagation
+          effects: Bulk SQL vs entity callback distinction, schema cascade evidence, double event on eligibility-change
+            reset preserved
+        externalReview: &id038
+          status: NOT_REQUESTED
+          evidence: null
+      localEffects:
+      - id: finishWaitingReset
+        target: TILKJENT_YTELSE/ANDEL_TILKJENT_YTELSE/VEDTAKSPERIODE/TILBAKEKREVING/BEHANDLING graph/SAKSSTATISTIKK_MELLOMLAGRING
+        action: source reset deletes/progression/event
+        when: Reactivatedwaiting
+        evidence: *id020
+      evidenceRef: reviews/stage-1-shared-reset-progression.yaml
+    - id: finishfinishReactivateLog
+      kind: ACTION
+      action: WRITE
+      target: LoggService.opprettTattAvMaskinellVent ->LOGGsave; returntrue
+      with: *id033
+      evidence: *id020
+      localEffects:
+      - id: finishWaitingLog
+        target: LOGG
+        action: insert reactivationlog
+        when: Reset completed
+        evidence: *id020
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: finishfinishNext
+    kind: ACTION
+    action: COMPUTE
+    target: hentNesteSteg normalmap FERDIGSTILLE→BEHANDLING_AVSLUTTET except sourceunsupported cause checks; genericrunner
+      validatesnext with reloadedstatus and progresses CLOSED originaltreatment, not reactivated one
+    with: *id033
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BehandlingSteg.kt
+      handler: hentNesteSteg
+      lines:
+        start: 188
+        end: 377
+    result:
+      next:
+        type: StegType
+  - id: finishrunnerReload
+    kind: ACTION
+    action: READ
+    target: Reload required treatment after target pre/execute/post; validate returned nextstep valid for reloadedstatus
+      elseFeil
+    with: *id033
+    evidence: *id003
+    result: &id037
+      treatment:
+        type: Behandling
+  - id: finishrunnerProgress
+    kind: ACTION
+    action: WRITE
+    target: 'BehandlingService.leggTilStegPåBehandlingOgSettTidligereStegSomUtført: requiredreload, entity removes
+      laterstates exceptHENLEGG, previous laststate performed unlesssamestep thennotperformed, addtargetifabsent,
+      laststate required; repository.save THENsyncstats; no generic undo of remote'
+    with: *id033
+    evidence: *id003
+    localEffects:
+    - id: progressState
+      target: BEHANDLING/BEHANDLING_STEG_TILSTAND
+      action: save step states
+      when: Nextstep valid
+      evidence: *id003
+    - id: progressStats
+      target: SAKSSTATISTIKK_MELLOMLAGRING
+      action: save event
+      when: Progress save completed and mapper succeeds
+      evidence: *id003
+    evidenceRef: reviews/stage-1-shared-reset-progression.yaml
+    result: *id037
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: StegService
+    lines:
+      start: 415
+      end: 424
+- id: success
+  kind: END
+  result:
+    http: *id029
+    business:
+      status: SUCCESS
+      code: null
+      meaning: doTask returned after real finalization and step progression
+    background: *id030
+    failures: *id004
+    effectDisposition: *id031
+continuations: *id004
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external: *id038
+  semanticEvidence: reviews/stage-1-BADMIN-economic-finalization-workers.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+sourceTraceRefs:
+- reviews/stage-1-shared-finalization.yaml
+- reviews/stage-1-shared-statistics.yaml

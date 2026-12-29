@@ -1,0 +1,65 @@
+---
+behavior:
+  id: gt.familie-ba-sak.create-corrected-payment
+  projectRef: familie-ba-sak
+  name: Create corrected payment information
+  goal: Persist a new active corrected-payment record and deactivate a prior active
+    version when present.
+  trigger:
+    operationRef: op.http.korrigert-etterbetaling-controller.opprett-korrigert-etterbetaling-pa-behandling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+  scenarios:
+  - id: first-correction
+    kind: MAIN
+    initialState:
+      KorrigertEtterbetaling: NON_EXISTENT
+    steps:
+    - id: create-active-correction
+      kind: TRANSITION
+      aggregateRef: KorrigertEtterbetaling
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    finalState:
+      KorrigertEtterbetaling: ACTIVE
+    outcome:
+      kind: SUCCESS
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  - id: replace-active-correction
+    kind: ALTERNATIVE
+    initialState:
+      ExistingKorrigertEtterbetaling: ACTIVE
+      NewKorrigertEtterbetaling: NON_EXISTENT
+    steps:
+    - id: deactivate-existing-correction
+      kind: TRANSITION
+      aggregateRef: ExistingKorrigertEtterbetaling
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    - id: create-replacement-correction
+      kind: TRANSITION
+      aggregateRef: NewKorrigertEtterbetaling
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    finalState:
+      ExistingKorrigertEtterbetaling: INACTIVE
+      NewKorrigertEtterbetaling: ACTIVE
+    outcome:
+      kind: SUCCESS
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  review:
+    status: VERIFIED
+    annotationStatus: ANNOTATOR_A_VERIFIED
+    contaminationStatus: CLEAN
+

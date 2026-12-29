@@ -1,0 +1,163 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-journalfor-vedtaksbrev",
+    "projectRef": "familie-ba-sak",
+    "name": "Journalfør vedtaksbrev",
+    "goal": "Journal the decision letter for recipients, persist distribution tasks, and advance to distribution.",
+    "triggers": [
+      {
+        "operationRef": "op.task-handler.journalfor-vedtaksbrev-task.do-task",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-journal-vedtaksbrev-success",
+        "kind": "MAIN",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "JOURNALFØR_VEDTAKSBREV"
+        },
+        "steps": [
+          {
+            "id": "validate-task-and-step",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "call-oi-journal-decision-letter",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-journal-decision-letter",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt#journalførDokument"
+            ]
+          },
+          {
+            "id": "call-oi-journal-create-distribution-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-journal-create-distribution-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev"
+            ]
+          },
+          {
+            "id": "advance-treatment-step",
+            "kind": "TRANSITION",
+            "stateRef": "step",
+            "stateMutationRef": "sm-step-journal-to-distribute",
+            "from": "JOURNALFØR_VEDTAKSBREV",
+            "to": "DISTRIBUER_VEDTAKSBREV",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "complete-task",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "DISTRIBUER_VEDTAKSBREV"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "sc-journal-vedtaksbrev-failure",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "JOURNALFØR_VEDTAKSBREV"
+        },
+        "steps": [
+          {
+            "id": "validate-or-call-dependency",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "propagate-task-failure",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "JOURNALFØR_VEDTAKSBREV"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-success",
+        "condition": "Case and recipient data are valid, every journal command returns an id, and distribution task persistence succeeds.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-journal-vedtaksbrev-success"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-failure",
+        "condition": "Case validation, attachment lookup, journal command, or distribution task persistence fails.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-journal-vedtaksbrev-failure"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#JournalførVedtaksbrevTask.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

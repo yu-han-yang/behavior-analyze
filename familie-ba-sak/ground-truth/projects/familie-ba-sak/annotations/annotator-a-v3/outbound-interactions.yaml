@@ -1,0 +1,1028 @@
+{
+  "schemaVersion": "2.1",
+  "projectRef": "familie-ba-sak",
+  "annotatorRef": "annotator-a-v3",
+  "annotationStatus": "ANNOTATOR_A_UNREVIEWED_COMPLETE",
+  "outboundInteractions": [
+    {
+      "id": "oi-extend-open-task-deadlines",
+      "callerServiceRef": "SettPåVentService",
+      "callerOperationRefs": [
+        "op.http.sett-pa-vent-controller.sett-behandling-pa-vent"
+      ],
+      "targetServiceRef": "OppgaveService",
+      "transport": "REST",
+      "operation": "forlengFristÅpneOppgaverPåBehandling",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "OppgaveService returns after each open task deadline has been extended.",
+        "failure": "An exception from OppgaveService propagates from the transactional wait operation."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-sett-behandling-pa-vent"
+        ],
+        "reason": "The wait service extends deadlines for open tasks after persisting wait state."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-reset-open-task-deadlines",
+      "callerServiceRef": "SettPåVentService",
+      "callerOperationRefs": [
+        "op.http.sett-pa-vent-controller.gjenoppta-behandling",
+        "op.task-handler.ta-behandlinger-etter-ventefrist-av-vent-task.do-task"
+      ],
+      "targetServiceRef": "OppgaveService",
+      "transport": "REST",
+      "operation": "settFristÅpneOppgaverPåBehandlingTil",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "OppgaveService returns after setting the deadlines of open treatment tasks.",
+        "failure": "An OppgaveService exception propagates and prevents successful resumption."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-gjenoppta-behandling"
+        ],
+        "reason": "Both manual and deadline-driven resume paths converge on the same deadline-reset client operation."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#settFristÅpneOppgaverPåBehandlingTil"
+      ],
+      "reviewStatus": "UNREVIEWED",
+      "callerConvergence": {
+        "kind": "SAME_CLIENT_OPERATION",
+        "sharedEvidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ],
+        "reason": "The controller and expiration task both call SettPåVentService.gjenopptaBehandling, which invokes one OppgaveService deadline operation."
+      }
+    },
+    {
+      "id": "oi-create-behandle-sak-task",
+      "callerServiceRef": "BehandlingService",
+      "callerOperationRefs": [
+        "op.http.behandling-controller.opprett-behandling"
+      ],
+      "targetServiceRef": "OpprettOppgaveTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "OpprettOppgaveTask.BehandleSak",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "lagretBehandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save returns after the BehandleSak OpprettOppgaveTask is persisted in the same transaction.",
+        "failure": "A task persistence exception aborts the treatment-creation transaction."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-opprett-behandling"
+        ],
+        "reason": "Manual first-time and revision treatments persist a BehandleSak task after the treatment is saved."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-create-godkjenne-vedtak-task",
+      "callerServiceRef": "SendTilBeslutter",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.send-til-beslutter"
+      ],
+      "targetServiceRef": "OpprettOppgaveTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "OpprettOppgaveTask.GodkjenneVedtak",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save persists the GodkjenneVedtak task for the treatment.",
+        "failure": "Failure to save the GodkjenneVedtak task aborts the send-to-approver transaction."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-send-til-beslutter"
+        ],
+        "reason": "Manual treatments require one GodkjenneVedtak task."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-auto-next-IverksettMotOppdragTask",
+      "callerServiceRef": "BeslutteVedtak",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.send-til-beslutter"
+      ],
+      "targetServiceRef": "IverksettMotOppdragTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "IverksettMotOppdragTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save persists the IverksettMotOppdragTask selected by the approved automatic decision branch.",
+        "failure": "Failure to persist IverksettMotOppdragTask aborts automatic decision continuation."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-send-til-beslutter"
+        ],
+        "reason": "The automatic approved branch selects IverksettMotOppdragTask as one concrete next task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-auto-next-JournalførVedtaksbrevTask",
+      "callerServiceRef": "BeslutteVedtak",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.send-til-beslutter"
+      ],
+      "targetServiceRef": "JournalførVedtaksbrevTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "JournalførVedtaksbrevTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save persists the JournalførVedtaksbrevTask selected by the approved automatic decision branch.",
+        "failure": "Failure to persist JournalførVedtaksbrevTask aborts automatic decision continuation."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-send-til-beslutter"
+        ],
+        "reason": "The automatic approved branch selects JournalførVedtaksbrevTask as one concrete next task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#opprettTaskJournalførVedtaksbrev"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-auto-next-FerdigstillBehandlingTask",
+      "callerServiceRef": "BeslutteVedtak",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.send-til-beslutter"
+      ],
+      "targetServiceRef": "FerdigstillBehandlingTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "FerdigstillBehandlingTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save persists the FerdigstillBehandlingTask selected by the approved automatic decision branch.",
+        "failure": "Failure to persist FerdigstillBehandlingTask aborts automatic decision continuation."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-send-til-beslutter"
+        ],
+        "reason": "The automatic approved branch selects FerdigstillBehandlingTask as one concrete next task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-decision-next-IverksettMotOppdragTask",
+      "callerServiceRef": "BeslutteVedtak",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.iverksett-vedtak"
+      ],
+      "targetServiceRef": "IverksettMotOppdragTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "IverksettMotOppdragTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save persists IverksettMotOppdragTask after the approved explicit decision.",
+        "failure": "Failure to persist IverksettMotOppdragTask aborts the explicit decision transaction."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-beslutt-behandling"
+        ],
+        "reason": "The approved decision branch selects IverksettMotOppdragTask as one concrete next task."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-decision-next-JournalførVedtaksbrevTask",
+      "callerServiceRef": "BeslutteVedtak",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.iverksett-vedtak"
+      ],
+      "targetServiceRef": "JournalførVedtaksbrevTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "JournalførVedtaksbrevTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save persists JournalførVedtaksbrevTask after the approved explicit decision.",
+        "failure": "Failure to persist JournalførVedtaksbrevTask aborts the explicit decision transaction."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-beslutt-behandling"
+        ],
+        "reason": "The approved decision branch selects JournalførVedtaksbrevTask as one concrete next task."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#opprettTaskJournalførVedtaksbrev"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-decision-next-FerdigstillBehandlingTask",
+      "callerServiceRef": "BeslutteVedtak",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.iverksett-vedtak"
+      ],
+      "targetServiceRef": "FerdigstillBehandlingTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "FerdigstillBehandlingTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save persists FerdigstillBehandlingTask after the approved explicit decision.",
+        "failure": "Failure to persist FerdigstillBehandlingTask aborts the explicit decision transaction."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-beslutt-behandling"
+        ],
+        "reason": "The approved decision branch selects FerdigstillBehandlingTask as one concrete next task."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-create-underkjent-task",
+      "callerServiceRef": "BeslutteVedtak",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.iverksett-vedtak"
+      ],
+      "targetServiceRef": "OpprettOppgaveTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "OpprettOppgaveTask.BehandleUnderkjentVedtak",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository.save persists the BehandleUnderkjentVedtak task after rejection.",
+        "failure": "Failure to persist the underkjent task aborts rejection handling."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-beslutt-behandling"
+        ],
+        "reason": "Rejected decisions create a concrete BehandleUnderkjentVedtak task."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-send-manual-shelving-letter",
+      "callerServiceRef": "HenleggBehandling",
+      "callerOperationRefs": [
+        "op.http.behandling-steg-controller.henlegg-behandling-og-send-brev",
+        "op.task-handler.henlegg-behandling-task.do-task"
+      ],
+      "targetServiceRef": "BrevService",
+      "transport": "REST",
+      "operation": "sendManueltBrev",
+      "correlationDisposition": "NO_EXPLICIT_BINDING",
+      "correlationBindings": [],
+      "locallyObservableResult": {
+        "success": "BrevService returns after the withdrawn-application letter has been generated and sent through its integration path.",
+        "failure": "A letter-generation or integration exception propagates and prevents successful shelving."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "SUPPORTING_ONLY",
+        "behaviorRefs": [],
+        "reason": "Only SØKNAD_TRUKKET invokes this concrete letter operation; status closure is modeled independently."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste"
+      ],
+      "reviewStatus": "UNREVIEWED",
+      "callerConvergence": {
+        "kind": "SAME_CLIENT_OPERATION",
+        "sharedEvidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste"
+        ],
+        "reason": "Both entrypoints converge on StegService and the same HenleggBehandling step implementation."
+      }
+    },
+    {
+      "id": "oi-economy-implement-award",
+      "callerServiceRef": "IverksettMotOppdrag",
+      "callerOperationRefs": [
+        "op.task-handler.iverksett-mot-oppdrag-task.do-task"
+      ],
+      "targetServiceRef": "ØkonomiService",
+      "transport": "REST",
+      "operation": "oppdaterTilkjentYtelseMedUtbetalingsoppdragOgIverksett",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "data.vedtaksId",
+          "targetField": "vedtak.id",
+          "semanticKey": "vedtakId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "ØkonomiService completes implementation and returns control after updating the local award with its payment order.",
+        "failure": "ØkonomiService throws on rejected or unavailable Oppdrag communication, causing the task attempt to fail."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-iverksett-mot-oppdrag"
+        ],
+        "reason": "The implementation step issues exactly one economy implementation command."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-create-status-fra-oppdrag-task",
+      "callerServiceRef": "IverksettMotOppdragTask",
+      "callerOperationRefs": [
+        "op.task-handler.iverksett-mot-oppdrag-task.do-task"
+      ],
+      "targetServiceRef": "StatusFraOppdragTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "StatusFraOppdragTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "iverksettingTask.behandlingsId",
+          "targetField": "Task.payload.behandlingsId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "onCompletion persists a StatusFraOppdragTask containing treatment and decision identifiers.",
+        "failure": "TaskRepository failure in onCompletion leaves the status-poll task unpersisted and reports completion failure."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-iverksett-mot-oppdrag"
+        ],
+        "reason": "Successful implementation schedules one concrete status-poll task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-create-send-melding-bisys-task",
+      "callerServiceRef": "IverksettMotOppdragTask",
+      "callerOperationRefs": [
+        "op.task-handler.iverksett-mot-oppdrag-task.do-task"
+      ],
+      "targetServiceRef": "SendMeldingTilBisysTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "SendMeldingTilBisysTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "iverksettingTask.behandlingsId",
+          "targetField": "Task.payload",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "onCompletion persists a SendMeldingTilBisysTask whose payload is the treatment id.",
+        "failure": "A repository exception prevents persistence of the Bisys message task."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-iverksett-mot-oppdrag"
+        ],
+        "reason": "Successful implementation also schedules the separate Bisys notification task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-query-oppdrag-status",
+      "callerServiceRef": "StatusFraOppdrag",
+      "callerOperationRefs": [
+        "op.task-handler.status-fra-oppdrag-task.do-task"
+      ],
+      "targetServiceRef": "ØkonomiService",
+      "transport": "REST",
+      "operation": "hentStatus",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "statusFraOppdragDTO.oppdragId",
+          "targetField": "oppdragId",
+          "semanticKey": "oppdragId"
+        },
+        {
+          "localField": "statusFraOppdragDTO.behandlingsId",
+          "targetField": "behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "ØkonomiService returns a concrete OppdragStatus for the supplied oppdragId.",
+        "failure": "A client exception prevents a status value and causes the task attempt to fail."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-status-fra-oppdrag"
+        ],
+        "reason": "Every poll performs one atomic status query."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#hentStatus"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-status-create-JournalførVedtaksbrevTask",
+      "callerServiceRef": "StatusFraOppdrag",
+      "callerOperationRefs": [
+        "op.task-handler.status-fra-oppdrag-task.do-task"
+      ],
+      "targetServiceRef": "JournalførVedtaksbrevTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "JournalførVedtaksbrevTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "statusFraOppdragDTO.behandlingsId",
+          "targetField": "Task.payload.behandlingsId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "StatusFraOppdrag persists JournalførVedtaksbrevTask after KVITTERT_OK selects JOURNALFØR_VEDTAKSBREV.",
+        "failure": "TaskRepository throws while persisting JournalførVedtaksbrevTask, so the status step does not commit."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-status-fra-oppdrag"
+        ],
+        "reason": "JOURNALFØR_VEDTAKSBREV has one concrete successor task type JournalførVedtaksbrevTask."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#opprettTaskJournalførVedtaksbrev"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-status-create-IverksettMotFamilieTilbakeTask",
+      "callerServiceRef": "StatusFraOppdrag",
+      "callerOperationRefs": [
+        "op.task-handler.status-fra-oppdrag-task.do-task"
+      ],
+      "targetServiceRef": "IverksettMotFamilieTilbakeTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "IverksettMotFamilieTilbakeTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "statusFraOppdragDTO.behandlingsId",
+          "targetField": "Task.payload.behandlingsId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "StatusFraOppdrag persists IverksettMotFamilieTilbakeTask after KVITTERT_OK selects IVERKSETT_MOT_FAMILIE_TILBAKE.",
+        "failure": "TaskRepository throws while persisting IverksettMotFamilieTilbakeTask, so the status step does not commit."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-status-fra-oppdrag"
+        ],
+        "reason": "IVERKSETT_MOT_FAMILIE_TILBAKE has one concrete successor task type IverksettMotFamilieTilbakeTask."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-status-create-FerdigstillBehandlingTask",
+      "callerServiceRef": "StatusFraOppdrag",
+      "callerOperationRefs": [
+        "op.task-handler.status-fra-oppdrag-task.do-task"
+      ],
+      "targetServiceRef": "FerdigstillBehandlingTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "FerdigstillBehandlingTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "statusFraOppdragDTO.behandlingsId",
+          "targetField": "Task.payload.behandlingsId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "StatusFraOppdrag persists FerdigstillBehandlingTask after KVITTERT_OK selects FERDIGSTILLE_BEHANDLING.",
+        "failure": "TaskRepository throws while persisting FerdigstillBehandlingTask, so the status step does not commit."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-status-fra-oppdrag"
+        ],
+        "reason": "FERDIGSTILLE_BEHANDLING has one concrete successor task type FerdigstillBehandlingTask."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-create-tilbakekreving",
+      "callerServiceRef": "IverksettMotFamilieTilbake",
+      "callerOperationRefs": [
+        "op.task-handler.iverksett-mot-familie-tilbake-task.do-task"
+      ],
+      "targetServiceRef": "TilbakekrevingService",
+      "transport": "REST",
+      "operation": "opprettTilbakekreving",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TilbakekrevingService returns a concrete tilbakekrevingsbehandlingId, which is stored on the local recovery row.",
+        "failure": "A recovery-service exception prevents the returned id and fails the task attempt."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-iverksett-mot-familie-tilbake"
+        ],
+        "reason": "The eligible branch performs one remote recovery-case creation command."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt#opprettTilbakekreving"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-recovery-create-journal-task",
+      "callerServiceRef": "IverksettMotFamilieTilbake",
+      "callerOperationRefs": [
+        "op.task-handler.iverksett-mot-familie-tilbake-task.do-task"
+      ],
+      "targetServiceRef": "JournalførVedtaksbrevTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "JournalførVedtaksbrevTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "vedtak.id",
+          "targetField": "Task.payload",
+          "semanticKey": "vedtakId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository persists a JournalførVedtaksbrevTask with the active decision id as payload.",
+        "failure": "A repository exception prevents the journal task and rolls back the treatment step."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-iverksett-mot-familie-tilbake"
+        ],
+        "reason": "Both recovery-created and recovery-skipped paths converge on the same journal task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#opprettTaskJournalførVedtaksbrev"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-journal-decision-letter",
+      "callerServiceRef": "JournalførVedtaksbrev",
+      "callerOperationRefs": [
+        "op.task-handler.journalfor-vedtaksbrev-task.do-task"
+      ],
+      "targetServiceRef": "UtgåendeJournalføringService",
+      "transport": "REST",
+      "operation": "journalførDokument",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "behandlingId",
+          "semanticKey": "behandlingId"
+        },
+        {
+          "localField": "fagsak.id",
+          "targetField": "fagsakId",
+          "semanticKey": "fagsakId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "UtgåendeJournalføringService returns one journalpostId for the current recipient.",
+        "failure": "A journalføring exception aborts recipient processing and the treatment step transaction."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-journalfor-vedtaksbrev"
+        ],
+        "reason": "The recipient loop repeats one atomic journalførDokument command per recipient."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt#journalførDokument"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-journal-create-distribution-task",
+      "callerServiceRef": "JournalførVedtaksbrev",
+      "callerOperationRefs": [
+        "op.task-handler.journalfor-vedtaksbrev-task.do-task"
+      ],
+      "targetServiceRef": "DistribuerDokumentTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "DistribuerDokumentTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "journalpostId",
+          "targetField": "Task.payload.journalpostId",
+          "semanticKey": "journalpostId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository persists a DistribuerDokumentTask for the applicant journal post.",
+        "failure": "Failure to persist the applicant distribution task aborts journaling continuation."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-journalfor-vedtaksbrev"
+        ],
+        "reason": "The applicant recipient branch uses one concrete DistribuerDokumentTask type to continue the step."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-distribute-decision-letter",
+      "callerServiceRef": "DistribuerVedtaksbrev",
+      "callerOperationRefs": [
+        "op.task-handler.distribuer-dokument-task.do-task",
+        "op.task-handler.distribuer-vedtaksbrev-task.do-task"
+      ],
+      "targetServiceRef": "DokumentDistribueringService",
+      "transport": "REST",
+      "operation": "prøvDistribuerBrevOgLoggHendelseFraBehandling",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "data.journalpostId",
+          "targetField": "distribuerDokumentDTO.journalpostId",
+          "semanticKey": "journalpostId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "DokumentDistribueringService returns after Dokdist accepts distribution and the local distribution event is logged.",
+        "failure": "Dokdist or event-log failure throws and prevents treatment-step advancement."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-distribuer-vedtaksbrev"
+        ],
+        "reason": "Both decision-letter task entrypoints converge on one concrete distribution service method."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt#prøvDistribuerBrevOgLoggHendelseFraBehandling"
+      ],
+      "reviewStatus": "UNREVIEWED",
+      "callerConvergence": {
+        "kind": "SAME_CLIENT_OPERATION",
+        "sharedEvidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+        ],
+        "reason": "Both handlers delegate decision letters to StegService.håndterDistribuerVedtaksbrev."
+      }
+    },
+    {
+      "id": "oi-distribution-create-finalize-task",
+      "callerServiceRef": "DistribuerVedtaksbrev",
+      "callerOperationRefs": [
+        "op.task-handler.distribuer-dokument-task.do-task",
+        "op.task-handler.distribuer-vedtaksbrev-task.do-task"
+      ],
+      "targetServiceRef": "FerdigstillBehandlingTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "FerdigstillBehandlingTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingsId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository persists a FerdigstillBehandlingTask for the distributed treatment.",
+        "failure": "A repository exception prevents finalization-task persistence and the distribution step fails."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-distribuer-vedtaksbrev"
+        ],
+        "reason": "Successful applicant distribution creates one concrete finalization task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED",
+      "callerConvergence": {
+        "kind": "SAME_CLIENT_OPERATION",
+        "sharedEvidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+        ],
+        "reason": "Both handlers reach the same DistribuerVedtaksbrev step before this task is created."
+      }
+    },
+    {
+      "id": "oi-birth-create-infotrygd-feed-task",
+      "callerServiceRef": "InfotrygdFeedService",
+      "callerOperationRefs": [
+        "op.task-handler.behandle-fodselshendelse-task.do-task"
+      ],
+      "targetServiceRef": "SendFødselsmeldingTilInfotrygdTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "SendFødselsmeldingTilInfotrygdTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "nyBehandling.barnasIdenter",
+          "targetField": "Task.payload.barnasIdenter",
+          "semanticKey": "barnasIdenter"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "OpprettTaskService persists a SendFødselsmeldingTilInfotrygdTask for the child identifiers.",
+        "failure": "A task repository exception prevents the Infotrygd feed task from being queued."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-behandle-fodselshendelse"
+        ],
+        "reason": "The SEND_TIL_INFOTRYGD branch creates one concrete feed task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedService.kt#sendTilInfotrygdFeed"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-birth-create-implementation-task",
+      "callerServiceRef": "AutovedtakFødselshendelseService",
+      "callerOperationRefs": [
+        "op.task-handler.behandle-fodselshendelse-task.do-task"
+      ],
+      "targetServiceRef": "IverksettMotOppdragTask",
+      "transport": "PERSISTENT_TASK",
+      "operation": "IverksettMotOppdragTask",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "Task.payload.behandlingsId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "TaskRepository persists an IverksettMotOppdragTask after automatic INNVILGET.",
+        "failure": "Implementation-task persistence failure rolls back the REQUIRES_NEW automatic treatment transaction."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-behandle-fodselshendelse"
+        ],
+        "reason": "The granted birth-event branch schedules one implementation task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-birth-create-manual-followup",
+      "callerServiceRef": "AutovedtakFødselshendelseService",
+      "callerOperationRefs": [
+        "op.task-handler.behandle-fodselshendelse-task.do-task"
+      ],
+      "targetServiceRef": "OppgaveService",
+      "transport": "REST",
+      "operation": "opprettOppgaveForManuellBehandling",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "behandling.id",
+          "targetField": "behandlingId",
+          "semanticKey": "behandlingId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "OppgaveService returns after creating the manual FØDSELSHENDELSE follow-up task.",
+        "failure": "An OppgaveService exception prevents successful completion of the shelved automatic path."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-behandle-fodselshendelse"
+        ],
+        "reason": "The invalid automatic outcome creates one manual follow-up task through OppgaveService."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#opprettOppgaveForManuellBehandling"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    },
+    {
+      "id": "oi-birth-create-functional-error-task",
+      "callerServiceRef": "BehandleFødselshendelseTask",
+      "callerOperationRefs": [
+        "op.task-handler.behandle-fodselshendelse-task.do-task"
+      ],
+      "targetServiceRef": "OpprettVurderFødselshendelseKonsekvensForYtelseOppgave",
+      "transport": "PERSISTENT_TASK",
+      "operation": "OpprettVurderFødselshendelseKonsekvensForYtelseOppgave",
+      "correlationDisposition": "BOUND",
+      "correlationBindings": [
+        {
+          "localField": "aktør.aktørId",
+          "targetField": "Task.payload.ident",
+          "semanticKey": "aktørId"
+        }
+      ],
+      "locallyObservableResult": {
+        "success": "The catch block persists a VurderLivshendelse task after FunksjonellFeil.",
+        "failure": "TaskRepository failure leaves the functional-error follow-up task unpersisted and fails the handler."
+      },
+      "remoteAuthorityTreatment": "LOCAL_OBSERVATION_ONLY",
+      "usageDisposition": {
+        "kind": "REFERENCED_BY_BEHAVIOR",
+        "behaviorRefs": [
+          "bhv-behandle-fodselshendelse"
+        ],
+        "reason": "The caught functional-error branch creates one concrete manual assessment task type."
+      },
+      "sourceEvidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettVurderFødselshendelseKonsekvensForYtelseOppgave.kt#opprettTask"
+      ],
+      "reviewStatus": "UNREVIEWED"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+profile: messaging
+aspectKey: messaging
+content:
+  channels:
+    - id: channel.processering-task
+      name: 持久化任务通道
+      transport: processering database-backed task runner
+      address: processering_task.task_step_type
+      messageContractRefs: [ct.task.payment-implementation, ct.task.payment-status, ct.task.reconciliation-start, ct.task.reconciliation-data, ct.task.rate-change]
+      partitionKey: behandlingId, transaksjonsId or fagsakId depending on task type
+      evidenceRefs: [ev.payment.task, ev.payment-status.task, ev.reconciliation.tasks, ev.rate.task]
+    - id: channel.decision-v2
+      name: 决定 V2 统计事件主题
+      transport: Kafka
+      address: configured vedtak V2 topic
+      messageContractRefs: [ct.kafka.decision-v2]
+      evidenceRefs: [ev.kafka.producer, ev.runtime.config]
+  consumerGroups:
+    - id: consumer.processering-workers
+      name: 本服务任务处理器
+      channelRef: channel.processering-task
+      consumerServiceRefs: [svc.familie-ba-sak]
+      ackMode: task status is persisted after handler completion
+      evidenceRefs: [ev.payment.task, ev.reconciliation.tasks, ev.rate.task]
+  deliveryPolicies:
+    - id: delivery.processering-retry
+      name: 持久任务至少一次尝试
+      interactionRefs: [ix.ba-task-payment, ix.ba-task-payment-status, ix.ba-task-letter-journal, ix.ba-task-finish, ix.ba-task-reconciliation, ix.ba-task-rate-change]
+      guarantee: AT_LEAST_ONCE
+      ordering: explicit task onCompletion dependencies form the local chain; no global ordering is claimed
+      deduplicationRef: idempotency.payment-command
+      retryPolicyRef: retry.payment-status
+      evidenceRefs: [ev.payment.task, ev.payment-status.task, ev.reconciliation.tasks, ev.finish.task]

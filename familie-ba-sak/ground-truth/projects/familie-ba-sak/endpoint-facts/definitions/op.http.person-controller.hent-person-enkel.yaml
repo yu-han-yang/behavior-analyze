@@ -1,0 +1,622 @@
+dslVersion: 0.2.0
+kind: Endpoint
+id: op.http.person-controller.hent-person-enkel
+method: GET
+routes:
+- /api/person/enkel
+purpose: Return simple person information, masking principal-denied people before normal PDL query
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt
+  handler: PersonController.hentPersonEnkel
+  lines: &id001
+    start: 54
+    end: 63
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring controller with azuread protection
+  unresolved:
+  - RUNTIME
+inputs:
+- id: personIdent
+  location: HEADER
+  name: personIdent
+  type: String
+  required: true
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation:
+  - rule: RequestHeader binding, then actor-resolution source guards; no standalone format constraint at controller
+    evidence: &id002
+    - &id004
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt
+      handler: PersonController.hentPersonEnkel
+      lines: *id001
+  semantics: Actual lookup identity; ignored body does not override it
+  evidence: *id002
+- id: personIdentBody
+  location: BODY
+  name: personIdentBody
+  pointer: ''
+  type:
+    kotlin: PersonIdent?
+    external: UNKNOWN
+  required: UNKNOWN
+  nullable: true
+  default: *id003
+  validation:
+  - rule: Bind source request type; no extra prevalidation asserted; business guards in flow
+    evidence: *id002
+  semantics: Source parameter personIdentBody
+  evidence: *id002
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread security context; exact transport version-dependent
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: ProtectedWithClaims azuread; source interceptor VEILEDER or SYSTEM
+    evidence:
+    - *id004
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: WebConfig
+      lines:
+        start: 17
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: RolletilgangInterceptor
+      lines:
+        start: 19
+        end: 31
+  semantics: Identity/role context; no token value
+  evidence: *id002
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal handler response
+  semantics: 200; matching advice may also use200 for failures
+  evidence: *id002
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type:
+    kotlin: Ressurs<RestPersonInfo>
+    fields:
+      personIdent: String
+      fødselsdato: LocalDate?
+      navn: String?
+      kjønn: Kjønn?
+      adressebeskyttelseGradering: ADRESSEBESKYTTELSEGRADERING?
+      harTilgang: Boolean
+      forelderBarnRelasjon: List<RestForelderBarnRelasjon>
+      forelderBarnRelasjonMaskert: List<RestForelderBarnRelasjonnMaskert>
+      kommunenummer: String
+      dødsfallDato: String?
+      bostedsadresse: RestBostedsadresse?
+    declaration: &id007
+      path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestPersonInfo.kt
+      handler: RestPersonInfo
+      lines:
+        start: 11
+        end: 98
+  nullable: false
+  availableWhen: Normal response and serialization
+  semantics: Masked response uses activeFNR/false+grade/defaults; permitted response personIdent uses requested
+    header. Municipality latest nonnull moving date, road then cadastral else ukjent; death date only erDød; address
+    field remains defaultnull.
+  evidence: *id002
+- id: person
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: RestPersonInfo
+  nullable: false
+  availableWhen: Normal response and serialization
+  semantics: Real fields above; exact external wrapper prefix unknown
+  evidence: *id002
+flow:
+- id: boundary
+  kind: ACTION
+  action: READ
+  target: Bind inputs and validate azuread; nonexcluded role interceptor minimum VEILEDER/SYSTEM; no additional
+    ownership/operation-role check unless subsequent flow says so
+  with: &id005 {}
+  evidence: *id002
+  sourceTraceRef: reviews/stage-1-shared-access.yaml
+  runtime: Authentication/binding/interceptor relative order UNKNOWN
+- id: actor
+  kind: ACTION
+  action: READ
+  target: PersonidentService.hentAktør(header) -> ordered local lookups/PDL/fallback
+  with:
+    ident:
+      ref: $endpoint.inputs.personIdent
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+    handler: PersonidentService
+    lines:
+      start: 76
+      end: 119
+  sourceTraceRef: reviews/stage-2-shared-actor-audit.yaml
+  localEffects:
+  - id: possibleActorWrite
+    target: In-memory actor/personident graph; database persistence is unresolved
+    action: PDL fallback may deactivate/add identities on the returned graph; hentAktør passes lagre=false, so both
+      explicit saveAndFlush calls are skipped. Whether the request persistence context later writes these mutations is
+      UNKNOWN.
+    when: PDL fallback finds an existing actor but the returned FNR is not already active
+    phase: UNKNOWN
+    transaction: Caller/session unknown
+    evidence: &id009
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: PersonidentService
+      lines:
+        start: 165
+        end: 182
+  externalEffects:
+  - id: actorPdl
+    target: PDL/graphql
+    action: Identifier query only on local/cache miss
+    when: Needed by resolver
+    evidence: &id006
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: hentOgLagreAktør PDL lookup
+      lines:
+        start: 104
+        end: 106
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+      handler: PdlIdentRestClient.hentIdenter
+      lines:
+        start: 31
+        end: 63
+  result:
+    actor:
+      type: Aktør
+      nullable: false
+- id: maskAccess
+  kind: ACTION
+  action: SYNC_CALL
+  target: hentMaskertPersonInfoVedManglendeTilgang -> system context allows locally; otherwise check actor.activeFNR
+    through per-principal cache and call accessclient on miss; denied access may fetch grade and return masked
+    RestPersonInfo, while allowed access returns null
+  with:
+    actor:
+      ref: $steps.actor.result.actor
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+    handler: FamilieIntegrasjonerTilgangskontrollService
+    lines:
+      start: 20
+      end: 41
+  sourceTraceRef: reviews/stage-1-shared-access.yaml
+  externalEffects:
+  - id: accessCheck
+    target: familie-integrasjoner /tilgang/person access lookup
+    action: POST activeFNR as a one-person list with NAV theme header when the access cache misses
+    when: Non-system context and access cache miss
+    evidence: &id016
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+      handler: sjekkTilgangTilPersoner
+      lines:
+        start: 34
+        end: 41
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollClient.kt
+      handler: sjekkTilgangTilPersoner
+      lines:
+        start: 25
+        end: 41
+  - id: maskedGrade
+    target: PDL/graphql systemcredentials
+    action: Address protection query through cached SystemOnlyPdlRestClient on denied access cache miss
+    when: Access denied inside hentMaskertPersonInfoVedManglendeTilgang
+    evidence: &id017
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+      handler: SystemOnlyPdlRestClient.hentAdressebeskyttelse
+      lines:
+        start: 29
+        end: 50
+  result:
+    maskedPersonInfo:
+      type: RestPersonInfo
+      nullable: true
+      semantics: Non-null only when access is denied; includes activeFNR, address grade and harTilgang=false
+- id: denied
+  kind: DECISION
+  condition:
+    predicate: maskAccess returned a non-null masked RestPersonInfo
+    args:
+    - ref: $steps.maskAccess.result.maskedPersonInfo
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+      handler: hentMaskertPersonInfoVedManglendeTilgang
+      lines:
+        start: 20
+        end: 31
+  result:
+    personInfo:
+      type: RestPersonInfo
+      nullable: false
+      bindings:
+      - when:
+          ne:
+          - ref: $steps.maskAccess.result.maskedPersonInfo
+          - literal: null
+        from:
+          ref: $steps.masked.result.personInfo
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+          handler: hentMaskertPersonInfoVedManglendeTilgang
+          lines:
+            start: 20
+            end: 31
+      - when:
+          eq:
+          - ref: $steps.maskAccess.result.maskedPersonInfo
+          - literal: null
+        from:
+          ref: $steps.dto.result.personInfo
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt
+          handler: PersonController.hentPersonEnkel
+          lines:
+            start: 59
+            end: 62
+  then:
+  - id: masked
+    kind: ACTION
+    action: COMPUTE
+    target: Select the non-null masked RestPersonInfo already returned by maskAccess; no second PDL request
+    with:
+      personInfo:
+        ref: $steps.maskAccess.result.maskedPersonInfo
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/SystemOnlyPdlRestClient.kt
+      handler: SystemOnlyPdlRestClient
+      lines:
+        start: 29
+        end: 50
+    result:
+      personInfo:
+        type: RestPersonInfo
+        nullable: false
+  else:
+  - id: pdlPerson
+    kind: ACTION
+    action: SYNC_CALL
+    target: PDL ENKEL via service
+    with:
+      actor:
+        ref: $steps.actor.result.actor
+    evidence: &id015
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+      handler: hentPersoninfoEnkel / hentPersoninfoMedQuery
+      lines:
+        start: 67
+        end: 76
+    sourceTraceRef: reviews/stage-1-shared-person-basis.yaml
+    externalEffects:
+    - id: mainPersonRead
+      target: PDL/graphql
+      action: Person query per selected query enum; PdlUtil errors/null and unsupported person guards
+      when: Access allowed and cache miss
+      evidence: &id013
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+        handler: PdlRestClient
+        lines:
+          start: 46
+          end: 112
+    result:
+      personInfo:
+        type: PersonInfo
+        nullable: false
+  - id: dto
+    kind: ACTION
+    action: COMPUTE
+    target: Filter addresses with nonnull moving date ->max; road municipality else cadastral elseukjent; relation
+      identity+role+name(or empty)+birth+grade maps; masked relations role+grade; optional deathDate; body not used
+    with:
+      personInfo:
+        ref: $steps.pdlPerson.result.personInfo
+      personIdent:
+        ref: $endpoint.inputs.personIdent
+    evidence:
+    - *id007
+    result:
+      personInfo:
+        type: RestPersonInfo
+        nullable: false
+  merge: Next sibling when selected branch completes normally
+- id: wrap
+  kind: ACTION
+  action: COMPUTE
+  target: ResponseEntity.ok(Ressurs.success(personinfo)); body PersonIdent? is unused
+  with:
+    personInfo:
+      ref: $steps.denied.result.personInfo
+  evidence: *id002
+  result:
+    response:
+      type: ResponseEntity<Ressurs<RestPersonInfo>>
+      nullable: false
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Person information returned; masked when denied
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: &id008 []
+    failures: *id008
+    effectDisposition:
+    - effectRef: &id010
+        definitionRef: op.http.person-controller.hent-person-enkel
+        effectId: possibleActorWrite
+        iterations: *id008
+      sourceStep: actor
+      evidence: *id009
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step actor; original producing condition
+          remains authoritative; effect-producing operation was not reached/issued
+        args: *id008
+        evidence: *id009
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id010
+      sourceStep: actor
+      evidence: *id009
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step actor; original producing condition
+          remains authoritative; local/Task effect was reached but its actual owning commit/rollback, flush or engine
+          persistence is not confirmed; source-specific transaction exit rules above remain in force
+        args: *id008
+        evidence: *id009
+      reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+        UNKNOWN is bounded to actual persistence context, not unread call chain.
+    - effectRef: &id011
+        definitionRef: op.http.person-controller.hent-person-enkel
+        effectId: actorPdl
+        iterations: *id008
+      sourceStep: actor
+      evidence: *id006
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step actor; original producing condition
+          remains authoritative; effect-producing operation was not reached/issued
+        args: *id008
+        evidence: *id006
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id011
+      sourceStep: actor
+      evidence: *id006
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: RETAINED
+      when:
+        predicate: Within this execution and selected iteration, producing step actor; original producing condition
+          remains authoritative; actual described remote effect acknowledged according to this source client; mere
+          HTTP transport success does not establish a different business effect
+        args: *id008
+        evidence: *id006
+      reason: Local transaction exit does not reverse confirmed remote operation
+    - effectRef: *id011
+      sourceStep: actor
+      evidence: *id006
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step actor; original producing condition
+          remains authoritative; request may have been issued but its described effect is unconfirmed, including
+          timeout/current failure
+        args: *id008
+        evidence: *id006
+      reason: Do not infer remote nonapplication or compensation
+    - effectRef: &id018
+        definitionRef: op.http.person-controller.hent-person-enkel
+        effectId: accessCheck
+        iterations: *id008
+      sourceStep: maskAccess
+      evidence: *id016
+      sourceTransactionContext: Remote read request; no local transaction commits or rolls it back.
+      state: NOT_EXECUTED
+      when:
+        predicate: System context short-circuited access as allowed, the per-principal cache hit, or the query path was not reached
+        args: *id008
+        evidence: *id016
+      reason: Source bypass/cache path did not issue this external request.
+    - effectRef: *id018
+      sourceStep: maskAccess
+      evidence: *id016
+      sourceTransactionContext: Remote read request; no local transaction commits or rolls it back.
+      state: RETAINED
+      when:
+        predicate: Non-system access cache miss; the access-control response returned for the active FNR.
+        args: *id008
+        evidence: *id016
+      reason: The remote permission lookup completed; this does not establish access to other identities.
+    - effectRef: *id018
+      sourceStep: maskAccess
+      evidence: *id016
+      sourceTransactionContext: Remote read request; no local transaction commits or rolls it back.
+      state: UNKNOWN
+      when:
+        predicate: Access-control request was issued but timeout/current failure prevents confirming its response.
+        args: *id008
+        evidence: *id016
+      reason: Do not infer that the remote lookup did not execute.
+    - effectRef: &id012
+        definitionRef: op.http.person-controller.hent-person-enkel
+        effectId: maskedGrade
+        iterations: *id008
+      sourceStep: maskAccess
+      evidence: *id017
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected operation, producing step maskAccess; access was denied, but
+          the grade query was skipped by cache or was not reached
+        args: *id008
+        evidence: *id017
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id012
+      sourceStep: maskAccess
+      evidence: *id017
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: RETAINED
+      when:
+        predicate: Within this execution and selected operation, producing step maskAccess; access was denied and the
+          system-only address-protection query returned; the query does not imply normal person data was read
+        args: *id008
+        evidence: *id017
+      reason: Local transaction exit does not reverse confirmed remote operation
+    - effectRef: *id012
+      sourceStep: maskAccess
+      evidence: *id017
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected operation, producing step maskAccess; the system-only address-protection
+          request was issued but timeout/current failure leaves its response unconfirmed
+        args: *id008
+        evidence: *id017
+      reason: Do not infer remote nonapplication or compensation
+    - effectRef: &id014
+        definitionRef: op.http.person-controller.hent-person-enkel
+        effectId: mainPersonRead
+        iterations: *id008
+      sourceStep: pdlPerson
+      evidence: *id013
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step pdlPerson; original producing condition
+          remains authoritative; effect-producing operation was not reached/issued
+        args: *id008
+        evidence: *id013
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id014
+      sourceStep: pdlPerson
+      evidence: *id013
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: RETAINED
+      when:
+        predicate: Within this execution and selected iteration, producing step pdlPerson; original producing condition
+          remains authoritative; actual described remote effect acknowledged according to this source client; mere
+          HTTP transport success does not establish a different business effect
+        args: *id008
+        evidence: *id013
+      reason: Local transaction exit does not reverse confirmed remote operation
+    - effectRef: *id014
+      sourceStep: pdlPerson
+      evidence: *id013
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step pdlPerson; original producing condition
+          remains authoritative; request may have been issued but its described effect is unconfirmed, including
+          timeout/current failure
+        args: *id008
+        evidence: *id013
+      reason: Do not infer remote nonapplication or compensation
+continuations: *id008
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-D04-person-reads-samhandler.yaml
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Visible source chains and per-batch control/output/effect checks completed; runtime/wire issues retained,
+      not complete semantic clearance
+unresolved:
+- id: WIRE
+  question: External wrapper/DTO declaration or pinned serializer behavior unavailable
+  evidenceBoundary: Source constructor and return type visible, external libraries/build metadata absent
+  blocking: true
+  scope: Downstream JSON binding and complete wire field/null omission
+  next: Pinned contract source or actual wire evidence
+  status: OPEN
+- id: RUNTIME
+  question: Framework binding/proxy/cache/exception/serialization version-specific behavior unavailable
+  evidenceBoundary: All necessary repository-visible code traced; no build metadata
+  blocking: false
+  scope: Source facts only; no exact runtime guarantee
+  next: Pinned runtime/dependency evidence
+  status: OPEN
+failureBoundary:
+  source: >-
+    The controller has no catch. hentAktør delegates with lagre=false; its first FNR repository lookup catches Exception,
+    logs, and rethrows. Access-control and PDL HTTP callbacks use kallEksternTjeneste, which preserves RessursException and
+    HttpClientErrorException and wraps other callback Exceptions as IntegrasjonException. PDL response validation then
+    throws PdlNotFoundException or PdlRequestException outside that wrapper. Access lookup calls values.single(), so an
+    empty or multi-value result throws after any normally returned access POST. Missing/multiple selected FNR or AKTØRID
+    and a missing active identity propagate as source failures. API advice maps Exception subclasses; this definition does
+    not establish an Error mapping.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 38
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 10
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+    handler: hentAktør / hentOgLagreAktør
+    lines:
+      start: 76
+      end: 119
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+    handler: kallEksternTjeneste / handleException
+    lines:
+      start: 18
+      end: 136
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+    handler: feilsjekkOgReturnerData
+    lines:
+      start: 12
+      end: 39
+  effectPolicy: >-
+    Identity PDL lookup, access-control POST, masked address-grade PDL lookup, and the normal ENKEL PDL query are
+    independent remote reads; a later failure does not undo an earlier completed read. Cache/system-context paths can
+    skip each corresponding POST. An issued request with an unconfirmed response is UNKNOWN; a normally returned read
+    remains a prior effect even if a later selector, DTO conversion, or query fails. Access denial skips the normal
+    person query; access permission allows it. No local save or explicit transaction is in this path. The identity helper
+    receives lagre=false, but persistence of its in-memory graph mutation is unresolved.
+transaction:
+  scope: No enclosing @Transactional on controller/these service reads; resolver managed mutation runtimeUNKNOWN
+  evidence:
+  - *id004
+  - *id015

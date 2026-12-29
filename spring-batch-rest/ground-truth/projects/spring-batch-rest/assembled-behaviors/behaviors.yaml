@@ -1,0 +1,4983 @@
+project: spring-batch-rest
+contractVersion: 0.2.8
+profile: sbr-source-v1
+treeSha256: 2fc0cf5619736cbf9462312f5824ea401d3f6d0a17e2a3093135778d4b82689a
+status: INTERNAL_SOURCE_AND_OFFLINE_VERIFICATION
+behaviors:
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.discover
+    classification: MULTI
+    name: 从注册表中选择目标并同步执行
+    goal: 从非空清单唯一选择与输入相同的名称，绑定 /name 并核对返回的 jobName。注册不保证后续启动一定成功。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+      - id: jobName
+        type: String
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 本版限定 personJob，作为正则也是安全字面量。
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: discover
+            - ref: $behavior.inputs.jobName
+          evidence:
+            - catalog
+            - jobWire
+            - register
+            - person
+            - starter
+            - writerTest
+            - jobTest
+            - emJobs
+        meaning: Core 注册表可读，目标条目待查询，隔离执行环境。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 只向 POST 传入实际选出的唯一注册名，响应仍须归属它。
+        enforcedBy:
+          - choose
+          - registered
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - catalog
+          - jobWire
+          - register
+          - person
+          - starter
+          - writerTest
+          - jobTest
+          - emJobs
+    flow:
+      - kind: CALL
+        id: catalog
+        endpointRef: op.http.jobList
+        route: /jobs
+        with:
+          path: {}
+          query: {}
+          headers:
+            Accept:
+              literal: application/hal+json
+        constraints: []
+        evidence:
+          - jobList
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.catalog.result
+                  - literal: jobList
+                evidence:
+                  - jobList
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.catalog.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: catalogUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds: []
+      - kind: ACTION
+        id: choose
+        action: COMPUTE
+        target: uniqueRegistration
+        with:
+          response:
+            ref: $calls.catalog.outputs.response
+          target:
+            ref: $behavior.inputs.jobName
+        result:
+          name: String?
+        evidence:
+          - catalog
+          - jobWire
+      - id: registered
+        kind: DECISION
+        condition:
+          predicate: present
+          args:
+            - ref: $steps.choose.result.name
+          evidence:
+            - catalog
+        then:
+          - kind: CALL
+            id: submit
+            endpointRef: op.http.launch
+            route: /jobExecutions
+            with:
+              path: {}
+              query: {}
+              headers:
+                Accept:
+                  literal: application/hal+json
+                Content-Type:
+                  literal: application/json
+              body:
+                fields:
+                  - pointer: /name
+                    value:
+                      ref: $steps.choose.result.name
+                  - pointer: /asynchronous
+                    value:
+                      literal: false
+                  - pointer: /properties
+                    value:
+                      literal: {}
+            constraints: []
+            evidence:
+              - launch
+            resultHandling:
+              cases:
+                - when:
+                    predicate: acceptedResource
+                    args:
+                      - ref: $calls.submit.result
+                      - literal: launch
+                    evidence:
+                      - launch
+                  flow: []
+                  control:
+                    kind: NEXT
+                - when:
+                    predicate: confirmedFailure
+                    args:
+                      - ref: $calls.submit.result
+                    evidence:
+                      - exception
+                      - batchError
+                      - launch
+                      - noExecution
+                  flow: []
+                  control:
+                    kind: PROPAGATE_FAILURE
+              default:
+                flow:
+                  - id: submitUnknown
+                    kind: END
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                        code: null
+                      callTrace:
+                        mode: REACHED_PREFIX
+                        rawEnvelopes: PRESERVE
+                        aggregate: BY_CALL_INSTANCE
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures: []
+                      effectDisposition: []
+                control:
+                  kind: END
+            stage2Assessment:
+              source: INTERNAL_REVIEWED
+              use: CORE_TYPED_RESPONSE
+              unresolvedIds:
+                - WORKER
+                - CACHE_VISIBILITY
+                - FRAMEWORK
+          - id: verify
+            kind: DECISION
+            condition:
+              predicate: sameCompleted
+              args:
+                - ref: $calls.submit.outputs.jobName
+                - ref: $behavior.inputs.jobName
+                - ref: $calls.submit.outputs.status
+                - ref: $calls.submit.outputs.exitCode
+              evidence:
+                - projection
+                - launch
+            then:
+              - id: verifyOk
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: SUCCESS
+                    meaning: 目录选中的作业已同步完成
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            else:
+              - id: verifyInvalid
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 名称不一致或同步执行未成功完成
+                    code: ASSERTION_FAILED
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+        else:
+          - id: notRegistered
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: NOT_EVALUATED
+                meaning: 目录无唯一目标，零次启动
+                code: BLOCKED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+    scenarios:
+      - id: discover.member
+        pathCondition: 只将清单中选出的 personJob 提交一次，确认同步完成
+        flowRefs:
+          - catalog
+          - choose
+          - registered
+          - submit
+          - verify
+          - verifyOk
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: catalog
+                request: catalog
+                response: jobs
+              - call: submit
+                request: sync
+                response: ok
+            probes: {}
+          httpCallSequence:
+            - catalog
+            - submit
+          skippedCalls: []
+          terminal: verifyOk
+          business: SUCCESS
+          assertion: 只将清单中选出的 personJob 提交一次，确认同步完成
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - catalog
+          - jobWire
+          - register
+      - id: discover.noMatch
+        pathCondition: 作业未注册，禁止提交
+        flowRefs:
+          - catalog
+          - choose
+          - registered
+          - notRegistered
+        expected:
+          caseType: GUARD
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: catalog
+                request: catalog
+                response: absent
+            probes: {}
+          httpCallSequence:
+            - catalog
+          skippedCalls:
+            - submit
+          terminal: notRegistered
+          business: NOT_EVALUATED
+          assertion: 作业未注册，禁止提交
+          verdict: BLOCKED
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - catalog
+          - jobWire
+          - register
+      - id: discover.ambiguous
+        pathCondition: 目标名称重复，禁止自行择一
+        flowRefs:
+          - catalog
+          - choose
+          - registered
+          - notRegistered
+        expected:
+          caseType: GUARD
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: catalog
+                request: catalog
+                response: duplicate
+            probes: {}
+          httpCallSequence:
+            - catalog
+          skippedCalls:
+            - submit
+          terminal: notRegistered
+          business: NOT_EVALUATED
+          assertion: 目标名称重复，禁止自行择一
+          verdict: BLOCKED
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - catalog
+          - jobWire
+          - register
+      - id: discover.changed
+        pathCondition: 清单返回后注册变化，保留提交时的 404
+        flowRefs:
+          - catalog
+          - choose
+          - registered
+          - submit
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: catalog
+                request: catalog
+                response: jobs
+              - call: submit
+                request: sync
+                response: noJob
+            probes: {}
+          httpCallSequence:
+            - catalog
+            - submit
+          skippedCalls: []
+          terminal: submitFailure
+          business: BUSINESS_FAILURE
+          assertion: 清单返回后注册变化，保留提交时的 404
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 200
+            - 404
+          retainedExecutionIds: []
+        evidence:
+          - catalog
+          - jobWire
+          - register
+      - id: discover.wrongShape
+        pathCondition: 无法按 HAL 解码目录时不提交
+        flowRefs:
+          - catalog
+          - catalogUnknown
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: catalog
+                request: catalog
+                response: unreadable
+            probes: {}
+          httpCallSequence:
+            - catalog
+          skippedCalls:
+            - submit
+          terminal: catalogUnknown
+          business: UNKNOWN
+          assertion: 无法按 HAL 解码目录时不提交
+          verdict: UNKNOWN
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - catalog
+          - jobWire
+          - register
+      - id: discover.notIsolated
+        pathCondition: 夹具检查失败时不发任何请求
+        flowRefs: []
+        expected:
+          caseType: GUARD
+          offlineFixture:
+            inputs:
+              fixture: notReady
+              jobName: personJob
+            events: []
+            probes: {}
+          httpCallSequence: []
+          skippedCalls:
+            - catalog
+            - submit
+          terminal: precondition
+          business: NOT_EVALUATED
+          assertion: 夹具检查失败时不发任何请求
+          verdict: BLOCKED
+          httpStatuses: []
+          retainedExecutionIds: []
+        evidence:
+          - catalog
+          - jobWire
+          - register
+    evidence:
+      - catalog
+      - jobWire
+      - register
+      - person
+      - starter
+      - writerTest
+      - jobTest
+      - emJobs
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: COMPOSED
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved: []
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.track
+    classification: MULTI
+    name: 按新执行 ID 核实终态
+    goal: POST 的 id 经资源 self 指向详情。按 id 读回并核对 jobId、jobName。仅异步且执行中可有限重读。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+      - id: jobName
+        type: String
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 本版限定 personJob，作为正则也是安全字面量。
+      - id: asynchronous
+        type: boolean
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: true 仅表示使用异步启动器
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: track
+            - ref: $behavior.inputs.jobName
+            - ref: $behavior.inputs.asynchronous
+          evidence:
+            - launch
+            - wire
+            - projection
+            - explore
+            - execTest
+            - asyncTest
+            - emAsync
+            - emZero
+            - ids
+        meaning: Core 已启用，默认 Advice，单线程独享 personJob 和仓储，固定 CSV 与默认 UUID 参数。同步只读一次，异步最多读三次，第二、三次读前各等待 250 ms。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 详情路径只消费 POST.id。每次比较 id、jobId、jobName，不重复提交。
+        enforcedBy:
+          - sourceJob
+          - admitted
+          - poll
+          - exhausted
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - launch
+          - wire
+          - projection
+          - explore
+          - execTest
+          - asyncTest
+          - emAsync
+          - emZero
+          - ids
+    flow:
+      - kind: CALL
+        id: submit
+        endpointRef: op.http.launch
+        route: /jobExecutions
+        with:
+          path: {}
+          query: {}
+          headers:
+            Accept:
+              literal: application/hal+json
+            Content-Type:
+              literal: application/json
+          body:
+            fields:
+              - pointer: /name
+                value:
+                  ref: $behavior.inputs.jobName
+              - pointer: /asynchronous
+                value:
+                  ref: $behavior.inputs.asynchronous
+              - pointer: /properties
+                value:
+                  literal: {}
+        constraints: []
+        evidence:
+          - launch
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.submit.result
+                  - literal: launch
+                evidence:
+                  - launch
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.submit.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: submitUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds:
+            - WORKER
+            - CACHE_VISIBILITY
+            - FRAMEWORK
+      - id: sourceJob
+        kind: DECISION
+        condition:
+          predicate: equal
+          args:
+            - ref: $calls.submit.outputs.jobName
+            - ref: $behavior.inputs.jobName
+          evidence:
+            - projection
+        then: []
+        else:
+          - id: sourceJobInvalid
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 启动响应作业不符
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - id: admitted
+        kind: DECISION
+        condition:
+          predicate: canTrack
+          args:
+            - ref: $behavior.inputs.asynchronous
+            - ref: $calls.submit.outputs.status
+            - ref: $calls.submit.outputs.exitCode
+          evidence:
+            - launch
+            - emAsync
+        then: []
+        else:
+          - id: unconfirmedStart
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 启动快照不属于当前可追踪集合
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - kind: LOOP
+        id: poll
+        mode: SEQUENTIAL
+        over:
+          transform: readDelaysMs
+          args:
+            - ref: $behavior.inputs.asynchronous
+          evidence:
+            - executors
+            - asyncTest
+        item: delay
+        index: attempt
+        body:
+          - kind: ACTION
+            id: wait
+            action: COMPUTE
+            target: boundedDelay
+            with:
+              milliseconds:
+                ref: $loop.poll.item
+            result: {}
+            evidence:
+              - asyncTest
+          - kind: CALL
+            id: detail
+            endpointRef: op.http.execGet
+            route: /jobExecutions/{id}
+            with:
+              path:
+                id:
+                  ref: $calls.submit.outputs.id
+              query: {}
+              headers:
+                Accept:
+                  literal: application/hal+json
+            constraints: []
+            evidence:
+              - execGet
+            resultHandling:
+              cases:
+                - when:
+                    predicate: acceptedResource
+                    args:
+                      - ref: $calls.detail.result
+                      - literal: execGet
+                    evidence:
+                      - execGet
+                  flow: []
+                  control:
+                    kind: NEXT
+                - when:
+                    predicate: confirmedFailure
+                    args:
+                      - ref: $calls.detail.result
+                    evidence:
+                      - exception
+                      - batchError
+                      - launch
+                      - noExecution
+                  flow: []
+                  control:
+                    kind: PROPAGATE_FAILURE
+              default:
+                flow:
+                  - id: detailUnknown
+                    kind: END
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                        code: null
+                      callTrace:
+                        mode: REACHED_PREFIX
+                        rawEnvelopes: PRESERVE
+                        aggregate: BY_CALL_INSTANCE
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures: []
+                      effectDisposition: []
+                control:
+                  kind: END
+            stage2Assessment:
+              source: INTERNAL_REVIEWED
+              use: CORE_TYPED_RESPONSE
+              unresolvedIds: []
+          - id: owns
+            kind: DECISION
+            condition:
+              predicate: sameExecution
+              args:
+                - ref: $calls.submit.outputs.id
+                - ref: $calls.submit.outputs.jobId
+                - ref: $calls.submit.outputs.jobName
+                - ref: $calls.detail.outputs.id
+                - ref: $calls.detail.outputs.jobId
+                - ref: $calls.detail.outputs.jobName
+              evidence:
+                - projection
+                - ids
+                - explore
+            then: []
+            else:
+              - id: ownsInvalid
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 读回了其他执行、实例或作业。
+                    code: ASSERTION_FAILED
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+          - id: finished
+            kind: DECISION
+            condition:
+              predicate: completed
+              args:
+                - ref: $calls.detail.outputs.status
+                - ref: $calls.detail.outputs.exitCode
+              evidence:
+                - projection
+            then:
+              - id: complete
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: SUCCESS
+                    meaning: 同一执行的 status 和 exitCode 均为 COMPLETED
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            else:
+              - id: negative
+                kind: DECISION
+                condition:
+                  predicate: failedState
+                  args:
+                    - ref: $calls.detail.outputs.status
+                    - ref: $calls.detail.outputs.exitCode
+                  evidence:
+                    - projection
+                    - httpFail
+                then:
+                  - id: executionFailed
+                    kind: END
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: BUSINESS_FAILURE
+                        meaning: 同一执行报告失败，保留详情
+                        code: null
+                      callTrace:
+                        mode: REACHED_PREFIX
+                        rawEnvelopes: PRESERVE
+                        aggregate: BY_CALL_INSTANCE
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures: []
+                      effectDisposition: []
+                else:
+                  - id: again
+                    kind: DECISION
+                    condition:
+                      predicate: canRetry
+                      args:
+                        - ref: $behavior.inputs.asynchronous
+                        - ref: $calls.detail.outputs.status
+                        - ref: $calls.detail.outputs.exitCode
+                      evidence:
+                        - emAsync
+                        - asyncTest
+                    then: []
+                    else:
+                      - id: indeterminate
+                        kind: END
+                        result:
+                          http:
+                            status: NOT_APPLICABLE
+                            bodyPresent: NOT_APPLICABLE
+                          business:
+                            status: UNKNOWN
+                            meaning: 非预期状态或同步未确认，停止
+                            code: null
+                          callTrace:
+                            mode: REACHED_PREFIX
+                            rawEnvelopes: PRESERVE
+                            aggregate: BY_CALL_INSTANCE
+                          background:
+                            status: NOT_APPLICABLE
+                            continuationRefs: []
+                          failures: []
+                          effectDisposition: []
+        onEmpty: BLOCKED
+        exit: END 终止行为，只有确认异步执行中才进入下一项，耗尽后进入下一个 END
+        onItemFailure: PROPAGATE_FAILURE
+        evidence:
+          - asyncTest
+          - execGet
+      - id: exhausted
+        kind: END
+        result:
+          http:
+            status: NOT_APPLICABLE
+            bodyPresent: NOT_APPLICABLE
+          business:
+            status: UNKNOWN
+            meaning: 用尽观测预算，远端仍可能完成
+            code: null
+          callTrace:
+            mode: REACHED_PREFIX
+            rawEnvelopes: PRESERVE
+            aggregate: BY_CALL_INSTANCE
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          effectDisposition: []
+    scenarios:
+      - id: track.sync
+        pathCondition: 用 POST 返回的执行 41 核对实例 17 的终态
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - complete
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: detail
+                request: get41
+                response: ok
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: complete
+          business: SUCCESS
+          assertion: 用 POST 返回的执行 41 核对实例 17 的终态
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.zero
+        pathCondition: 主键 0 是可用值，不按空值处理
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - complete
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: zero
+              - call: detail
+                request: get0
+                response: zero
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: complete
+          business: SUCCESS
+          assertion: 主键 0 是可用值，不按空值处理
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 0
+            - 0
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.async
+        pathCondition: 启动中与执行中都不是完成，第三次读回完成
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - again
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - again
+          - wait
+          - detail
+          - owns
+          - finished
+          - complete
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: true
+            events:
+              - call: submit
+                request: async
+                response: starting
+              - call: detail
+                request: get41
+                response: running
+              - call: detail
+                request: get41
+                response: running
+              - call: detail
+                request: get41
+                response: ok
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+            - detail
+            - detail
+          skippedCalls: []
+          terminal: complete
+          business: SUCCESS
+          assertion: 启动中与执行中都不是完成，第三次读回完成
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.fast
+        pathCondition: 异步响应已完成，仍读回同一执行
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - complete
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: true
+            events:
+              - call: submit
+                request: async
+                response: ok
+              - call: detail
+                request: get41
+                response: ok
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: complete
+          business: SUCCESS
+          assertion: 异步响应已完成，仍读回同一执行
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.budget
+        pathCondition: 三次仍在运行则停止，不重新提交
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - again
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - again
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - again
+          - exhausted
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: true
+            events:
+              - call: submit
+                request: async
+                response: starting
+              - call: detail
+                request: get41
+                response: running
+              - call: detail
+                request: get41
+                response: running
+              - call: detail
+                request: get41
+                response: running
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+            - detail
+            - detail
+          skippedCalls: []
+          terminal: exhausted
+          business: UNKNOWN
+          assertion: 三次仍在运行则停止，不重新提交
+          verdict: UNKNOWN
+          httpStatuses:
+            - 200
+            - 200
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.workerFailed
+        pathCondition: 异步后续失败，详情 HTTP 成功仍应报告业务失败
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - executionFailed
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: true
+            events:
+              - call: submit
+                request: async
+                response: starting
+              - call: detail
+                request: get41
+                response: failed
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: executionFailed
+          business: BUSINESS_FAILURE
+          assertion: 异步后续失败，详情 HTTP 成功仍应报告业务失败
+          verdict: BUSINESS_FAILURE
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.lostSecond
+        pathCondition: 第二次查询无响应，保留前一次查询和这次尝试
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - again
+          - wait
+          - detail
+          - detailUnknown
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: true
+            events:
+              - call: submit
+                request: async
+                response: starting
+              - call: detail
+                request: get41
+                response: running
+              - call: detail
+                request: get41
+                response: noEnvelope
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+            - detail
+          skippedCalls: []
+          terminal: detailUnknown
+          business: UNKNOWN
+          assertion: 第二次查询无响应，保留前一次查询和这次尝试
+          verdict: UNKNOWN
+          httpStatuses:
+            - 200
+            - 200
+            - null
+          retainedExecutionIds:
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.lostPost
+        pathCondition: 启动响应缺失，不猜测执行 ID，也不重发
+        flowRefs:
+          - submit
+          - submitUnknown
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: noEnvelope
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - detail
+          terminal: submitUnknown
+          business: UNKNOWN
+          assertion: 启动响应缺失，不猜测执行 ID，也不重发
+          verdict: UNKNOWN
+          httpStatuses:
+            - null
+          retainedExecutionIds: []
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.timeout
+        pathCondition: 明确传输超时，传播技术失败，远端效果待定
+        flowRefs:
+          - submit
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: timeout
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - detail
+          terminal: submitFailure
+          business: UNKNOWN
+          assertion: 明确传输超时，传播技术失败，远端效果待定
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - null
+          retainedExecutionIds: []
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.failedPost
+        pathCondition: 500 执行资源保留失败 id，不发查询
+        flowRefs:
+          - submit
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: failedPost
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - detail
+          terminal: submitFailure
+          business: BUSINESS_FAILURE
+          assertion: 500 执行资源保留失败 id，不发查询
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 500
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.badInput
+        pathCondition: 参数异常 400 时不发查询
+        flowRefs:
+          - submit
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: bad
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - detail
+          terminal: submitFailure
+          business: BUSINESS_FAILURE
+          assertion: 参数异常 400 时不发查询
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 400
+          retainedExecutionIds: []
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.conflict
+        pathCondition: 注入 409 冲突时终止，不断言默认配置可触发冲突
+        flowRefs:
+          - submit
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: conflict
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - detail
+          terminal: submitFailure
+          business: BUSINESS_FAILURE
+          assertion: 注入 409 冲突时终止，不断言默认配置可触发冲突
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 409
+          retainedExecutionIds: []
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.nullId
+        pathCondition: id 缺席时禁止使用 jobId 代替
+        flowRefs:
+          - submit
+          - submitUnknown
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: missingId
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - detail
+          terminal: submitUnknown
+          business: UNKNOWN
+          assertion: id 缺席时禁止使用 jobId 代替
+          verdict: UNKNOWN
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.type
+        pathCondition: 拒绝字符串形式的执行主键
+        flowRefs:
+          - submit
+          - submitUnknown
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: badId
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - detail
+          terminal: submitUnknown
+          business: UNKNOWN
+          assertion: 拒绝字符串形式的执行主键
+          verdict: UNKNOWN
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.wrongId
+        pathCondition: 相同作业与实例下的不同执行不能通过
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - ownsInvalid
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: detail
+                request: get41
+                response: wrongId
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: ownsInvalid
+          business: UNKNOWN
+          assertion: 相同作业与实例下的不同执行不能通过
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 45
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.wrongInstance
+        pathCondition: 相同执行主键但实例发生变化应被发现
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - ownsInvalid
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: detail
+                request: get41
+                response: wrongInstance
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: ownsInvalid
+          business: UNKNOWN
+          assertion: 相同执行主键但实例发生变化应被发现
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.wrongJob
+        pathCondition: 提交快照不属于请求作业时禁止继续
+        flowRefs:
+          - submit
+          - sourceJob
+          - sourceJobInvalid
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: foreign
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - detail
+          terminal: sourceJobInvalid
+          business: UNKNOWN
+          assertion: 提交快照不属于请求作业时禁止继续
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.unavailable
+        pathCondition: 首次详情查询 404，传播错误并保留提交成功的事实
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: detail
+                request: get41
+                response: noExecution
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: detailFailure
+          business: BUSINESS_FAILURE
+          assertion: 首次详情查询 404，传播错误并保留提交成功的事实
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 200
+            - 404
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.unknown
+        pathCondition: 查询状态未知，不把 UNKNOWN 解释为继续轮询
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - again
+          - indeterminate
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: true
+            events:
+              - call: submit
+                request: async
+                response: starting
+              - call: detail
+                request: get41
+                response: unclear
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: indeterminate
+          business: UNKNOWN
+          assertion: 查询状态未知，不把 UNKNOWN 解释为继续轮询
+          verdict: UNKNOWN
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+      - id: track.inconsistent
+        pathCondition: 状态与退出码冲突，不得判成功
+        flowRefs:
+          - submit
+          - sourceJob
+          - admitted
+          - poll
+          - wait
+          - detail
+          - owns
+          - finished
+          - negative
+          - again
+          - indeterminate
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: detail
+                request: get41
+                response: mismatch
+            probes: {}
+          httpCallSequence:
+            - submit
+            - detail
+          skippedCalls: []
+          terminal: indeterminate
+          business: UNKNOWN
+          assertion: 状态与退出码冲突，不得判成功
+          verdict: UNKNOWN
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+        evidence:
+          - launch
+          - wire
+          - projection
+    evidence:
+      - launch
+      - wire
+      - projection
+      - explore
+      - execTest
+      - asyncTest
+      - emAsync
+      - emZero
+      - ids
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: COMPOSED
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved:
+      - WORKER
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.history
+    classification: MULTI
+    name: 在按退出码筛选的历史中确认本次执行
+    goal: 同步执行成功后按 jobName 的安全字面子集和实际 exitCode 查询，匹配唯一 (id,jobId,jobName) 和执行结果。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+      - id: jobName
+        type: String
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 本版限定 personJob，作为正则也是安全字面量。
+      - id: limit
+        type: Integer
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 3 使用默认容量缓存，101 在固定容量 100 时走 Explorer
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: history
+            - ref: $behavior.inputs.jobName
+            - ref: $behavior.inputs.limit
+          evidence:
+            - httpRepeat
+            - httpCode
+            - lookup
+            - accept
+            - aspect
+            - history
+            - projection
+            - listTest
+            - fallback
+            - emHistory
+        meaning: Core 已启用，默认 Advice，单线程独享 personJob 和仓储，固定 CSV 与默认 UUID 参数。容量 100，缓存监视或 Explorer 可用，目标处于窗口内且无时间并列。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 从实际完成的响应绑定 name 和 exitCode，窗口只接受唯一同一执行，不能以列表非空代替。
+        enforcedBy:
+          - readyForHistory
+          - seen
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - httpRepeat
+          - httpCode
+          - lookup
+          - accept
+          - aspect
+          - history
+          - projection
+          - listTest
+          - fallback
+          - emHistory
+    flow:
+      - kind: CALL
+        id: submit
+        endpointRef: op.http.launch
+        route: /jobExecutions
+        with:
+          path: {}
+          query: {}
+          headers:
+            Accept:
+              literal: application/hal+json
+            Content-Type:
+              literal: application/json
+          body:
+            fields:
+              - pointer: /name
+                value:
+                  ref: $behavior.inputs.jobName
+              - pointer: /asynchronous
+                value:
+                  literal: false
+              - pointer: /properties
+                value:
+                  literal: {}
+        constraints: []
+        evidence:
+          - launch
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.submit.result
+                  - literal: launch
+                evidence:
+                  - launch
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.submit.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: submitUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds:
+            - WORKER
+            - CACHE_VISIBILITY
+            - FRAMEWORK
+      - id: readyForHistory
+        kind: DECISION
+        condition:
+          predicate: sameCompleted
+          args:
+            - ref: $calls.submit.outputs.jobName
+            - ref: $behavior.inputs.jobName
+            - ref: $calls.submit.outputs.status
+            - ref: $calls.submit.outputs.exitCode
+          evidence:
+            - projection
+            - launch
+        then: []
+        else:
+          - id: readyForHistoryInvalid
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 拒绝把异名、未完成或非成功的快照用作完成证明。
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - kind: CALL
+        id: history
+        endpointRef: op.http.execList
+        route: /jobExecutions
+        with:
+          path: {}
+          query:
+            jobName:
+              ref: $calls.submit.outputs.jobName
+            exitCode:
+              ref: $calls.submit.outputs.exitCode
+            limitPerJob:
+              ref: $behavior.inputs.limit
+          headers:
+            Accept:
+              literal: application/hal+json
+        constraints: []
+        evidence:
+          - execList
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.history.result
+                  - literal: execList
+                evidence:
+                  - execList
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.history.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: historyUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds:
+            - CACHE_VISIBILITY
+      - id: seen
+        kind: DECISION
+        condition:
+          predicate: containsExecution
+          args:
+            - ref: $calls.history.outputs.response
+            - ref: $calls.submit.outputs.id
+            - ref: $calls.submit.outputs.jobId
+            - ref: $calls.submit.outputs.jobName
+            - ref: $calls.submit.outputs.status
+            - ref: $calls.submit.outputs.exitCode
+            - ref: $behavior.inputs.limit
+          evidence:
+            - lookup
+            - fallback
+            - projection
+            - httpRepeat
+        then:
+          - id: visible
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: SUCCESS
+                meaning: 窗口含本次执行且每项均符合筛选条件
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+        else:
+          - id: notVisible
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 窗口断言未满足，不能推出仓储里无此记录
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+    scenarios:
+      - id: history.cache
+        pathCondition: 窗口中第二条才是目标执行，不能固定取第一条
+        flowRefs:
+          - submit
+          - readyForHistory
+          - history
+          - seen
+          - visible
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 3
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: history
+                request: ok3
+                response: visible
+            probes: {}
+          httpCallSequence:
+            - submit
+            - history
+          skippedCalls: []
+          terminal: visible
+          business: SUCCESS
+          assertion: 窗口中第二条才是目标执行，不能固定取第一条
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - httpRepeat
+          - httpCode
+          - lookup
+      - id: history.repository
+        pathCondition: 固定容量 100 时请求 101，按同一身份核对返回
+        flowRefs:
+          - submit
+          - readyForHistory
+          - history
+          - seen
+          - visible
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 101
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: history
+                request: ok101
+                response: visible
+            probes: {}
+          httpCallSequence:
+            - submit
+            - history
+          skippedCalls: []
+          terminal: visible
+          business: SUCCESS
+          assertion: 固定容量 100 时请求 101，按同一身份核对返回
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - httpRepeat
+          - httpCode
+          - lookup
+      - id: history.missing
+        pathCondition: 历史未命中仅证明窗口断言失败
+        flowRefs:
+          - submit
+          - readyForHistory
+          - history
+          - seen
+          - notVisible
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 3
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: history
+                request: ok3
+                response: empty
+            probes: {}
+          httpCallSequence:
+            - submit
+            - history
+          skippedCalls: []
+          terminal: notVisible
+          business: UNKNOWN
+          assertion: 历史未命中仅证明窗口断言失败
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - httpRepeat
+          - httpCode
+          - lookup
+      - id: history.other
+        pathCondition: 同名且已完成的另一条记录不能冒充本次执行
+        flowRefs:
+          - submit
+          - readyForHistory
+          - history
+          - seen
+          - notVisible
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 3
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: history
+                request: ok3
+                response: different
+            probes: {}
+          httpCallSequence:
+            - submit
+            - history
+          skippedCalls: []
+          terminal: notVisible
+          business: UNKNOWN
+          assertion: 同名且已完成的另一条记录不能冒充本次执行
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - httpRepeat
+          - httpCode
+          - lookup
+      - id: history.otherJob
+        pathCondition: 有目标行但夹杂其他作业，筛选失败
+        flowRefs:
+          - submit
+          - readyForHistory
+          - history
+          - seen
+          - notVisible
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 3
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: history
+                request: ok3
+                response: cross
+            probes: {}
+          httpCallSequence:
+            - submit
+            - history
+          skippedCalls: []
+          terminal: notVisible
+          business: UNKNOWN
+          assertion: 有目标行但夹杂其他作业，筛选失败
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - httpRepeat
+          - httpCode
+          - lookup
+      - id: history.error
+        pathCondition: 查询 500 不抹去已成功的启动
+        flowRefs:
+          - submit
+          - readyForHistory
+          - history
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 3
+            events:
+              - call: submit
+                request: sync
+                response: ok
+              - call: history
+                request: ok3
+                response: error
+            probes: {}
+          httpCallSequence:
+            - submit
+            - history
+          skippedCalls: []
+          terminal: historyFailure
+          business: UNKNOWN
+          assertion: 查询 500 不抹去已成功的启动
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 200
+            - 500
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - httpRepeat
+          - httpCode
+          - lookup
+      - id: history.premature
+        pathCondition: 同步响应仍在执行时禁止查询完成历史
+        flowRefs:
+          - submit
+          - readyForHistory
+          - readyForHistoryInvalid
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 3
+            events:
+              - call: submit
+                request: sync
+                response: starting
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls:
+            - history
+          terminal: readyForHistoryInvalid
+          business: UNKNOWN
+          assertion: 同步响应仍在执行时禁止查询完成历史
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - httpRepeat
+          - httpCode
+          - lookup
+    evidence:
+      - httpRepeat
+      - httpCode
+      - lookup
+      - accept
+      - aspect
+      - history
+      - projection
+      - listTest
+      - fallback
+      - emHistory
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: HTTP_PATTERN_STRONGER_ORACLE
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved:
+      - CACHE_VISIBILITY
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.inspect
+    classification: MULTI
+    name: 从失败历史定位一条失败执行并核对详情
+    goal: 用指定作业的唯一失败窗口项取得 id，检查详情归属及 FAILED；测试夹具证明相同 jobId 可有两个 id。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+      - id: jobName
+        type: String
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 本版限定 personJob，作为正则也是安全字面量。
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: inspect
+            - ref: $behavior.inputs.jobName
+          evidence:
+            - filterTest
+            - ids
+            - seed
+            - projection
+            - wire
+            - explore
+            - execTest
+            - listTest
+        meaning: 预置 personJob 的两条 FAILED 执行，实例 23，执行 24 比 23 晚，无其他同名失败、时间并列、并发或缓存淘汰。缓存已填充，Explorer 可见。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 按窗口中实际返回执行 ID 下钻，不按实例 ID 或列表序号猜测。
+        enforcedBy:
+          - select
+          - selected
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - filterTest
+          - ids
+          - seed
+          - projection
+          - wire
+          - explore
+          - execTest
+          - listTest
+    flow:
+      - kind: CALL
+        id: recent
+        endpointRef: op.http.execList
+        route: /jobExecutions
+        with:
+          path: {}
+          query:
+            jobName:
+              ref: $behavior.inputs.jobName
+            exitCode:
+              literal: FAILED
+            limitPerJob:
+              literal: 1
+          headers:
+            Accept:
+              literal: application/hal+json
+        constraints: []
+        evidence:
+          - execList
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.recent.result
+                  - literal: execList
+                evidence:
+                  - execList
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.recent.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: recentUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds:
+            - CACHE_VISIBILITY
+      - kind: ACTION
+        id: select
+        action: COMPUTE
+        target: uniqueFailed
+        with:
+          response:
+            ref: $calls.recent.outputs.response
+          name:
+            ref: $behavior.inputs.jobName
+          expectedId:
+            literal: 24
+          expectedInstance:
+            literal: 23
+        result:
+          id: long?
+          jobId: long?
+        evidence:
+          - ids
+          - filterTest
+          - filterTest
+      - id: selected
+        kind: DECISION
+        condition:
+          predicate: present
+          args:
+            - ref: $steps.select.result.id
+          evidence:
+            - filterTest
+        then:
+          - kind: CALL
+            id: detail
+            endpointRef: op.http.execGet
+            route: /jobExecutions/{id}
+            with:
+              path:
+                id:
+                  ref: $steps.select.result.id
+              query: {}
+              headers:
+                Accept:
+                  literal: application/hal+json
+            constraints: []
+            evidence:
+              - execGet
+            resultHandling:
+              cases:
+                - when:
+                    predicate: acceptedResource
+                    args:
+                      - ref: $calls.detail.result
+                      - literal: execGet
+                    evidence:
+                      - execGet
+                  flow: []
+                  control:
+                    kind: NEXT
+                - when:
+                    predicate: confirmedFailure
+                    args:
+                      - ref: $calls.detail.result
+                    evidence:
+                      - exception
+                      - batchError
+                      - launch
+                      - noExecution
+                  flow: []
+                  control:
+                    kind: PROPAGATE_FAILURE
+              default:
+                flow:
+                  - id: detailUnknown
+                    kind: END
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                        code: null
+                      callTrace:
+                        mode: REACHED_PREFIX
+                        rawEnvelopes: PRESERVE
+                        aggregate: BY_CALL_INSTANCE
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures: []
+                      effectDisposition: []
+                control:
+                  kind: END
+            stage2Assessment:
+              source: INTERNAL_REVIEWED
+              use: CORE_TYPED_RESPONSE
+              unresolvedIds: []
+          - id: verify
+            kind: DECISION
+            condition:
+              predicate: sameFailure
+              args:
+                - ref: $steps.select.result.id
+                - ref: $steps.select.result.jobId
+                - ref: $behavior.inputs.jobName
+                - ref: $calls.detail.outputs.id
+                - ref: $calls.detail.outputs.jobId
+                - ref: $calls.detail.outputs.jobName
+                - ref: $calls.detail.outputs.status
+                - ref: $calls.detail.outputs.exitCode
+              evidence:
+                - explore
+                - ids
+            then:
+              - id: located
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: SUCCESS
+                    meaning: 查到同一失败执行。查询目标成功，作业仍为失败。
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            else:
+              - id: wrongFailure
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 非同一失败执行
+                    code: ASSERTION_FAILED
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+        else:
+          - id: noSelection
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 无法唯一选中预期失败项
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+    scenarios:
+      - id: inspect.latest
+        pathCondition: 最近失败执行为 24，实例号 23，按 24 查询
+        flowRefs:
+          - recent
+          - select
+          - selected
+          - detail
+          - verify
+          - located
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: recent
+                request: fail1
+                response: recent
+              - call: detail
+                request: get24
+                response: failed24
+            probes: {}
+          httpCallSequence:
+            - recent
+            - detail
+          skippedCalls: []
+          terminal: located
+          business: SUCCESS
+          assertion: 最近失败执行为 24，实例号 23，按 24 查询
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 24
+        evidence:
+          - filterTest
+          - ids
+          - seed
+      - id: inspect.mix
+        pathCondition: 同实例的执行 23 不能替代执行 24
+        flowRefs:
+          - recent
+          - select
+          - selected
+          - detail
+          - verify
+          - wrongFailure
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: recent
+                request: fail1
+                response: recent
+              - call: detail
+                request: get24
+                response: failed23
+            probes: {}
+          httpCallSequence:
+            - recent
+            - detail
+          skippedCalls: []
+          terminal: wrongFailure
+          business: UNKNOWN
+          assertion: 同实例的执行 23 不能替代执行 24
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 23
+        evidence:
+          - filterTest
+          - ids
+          - seed
+      - id: inspect.old
+        pathCondition: 错误返回旧失败执行时禁止下钻
+        flowRefs:
+          - recent
+          - select
+          - selected
+          - noSelection
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: recent
+                request: fail1
+                response: old
+            probes: {}
+          httpCallSequence:
+            - recent
+          skippedCalls:
+            - detail
+          terminal: noSelection
+          business: UNKNOWN
+          assertion: 错误返回旧失败执行时禁止下钻
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - filterTest
+          - ids
+          - seed
+      - id: inspect.absent
+        pathCondition: 空窗口不发详情查询
+        flowRefs:
+          - recent
+          - select
+          - selected
+          - noSelection
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: recent
+                request: fail1
+                response: empty
+            probes: {}
+          httpCallSequence:
+            - recent
+          skippedCalls:
+            - detail
+          terminal: noSelection
+          business: UNKNOWN
+          assertion: 空窗口不发详情查询
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - filterTest
+          - ids
+          - seed
+      - id: inspect.missingQueue
+        pathCondition: 注入缺少退出码队列的 500，禁止误解为空结果
+        flowRefs:
+          - recent
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: recent
+                request: fail1
+                response: cacheError
+            probes: {}
+          httpCallSequence:
+            - recent
+          skippedCalls:
+            - detail
+          terminal: recentFailure
+          business: UNKNOWN
+          assertion: 注入缺少退出码队列的 500，禁止误解为空结果
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 500
+          retainedExecutionIds: []
+        evidence:
+          - filterTest
+          - ids
+          - seed
+    evidence:
+      - filterTest
+      - ids
+      - seed
+      - projection
+      - wire
+      - explore
+      - execTest
+      - listTest
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: COMPOSED
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved:
+      - SEEDED_FAILURE
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.contrast
+    classification: MULTI
+    name: 同一人员作业分批使用不同参数，验证结果隔离
+    goal: 两个不同执行 ID，单线程独占 writer。第一批 D 大写，第二批 To 小写，读取每次新增行并核对前缀。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+      - id: jobName
+        type: String
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 本版限定 personJob，作为正则也是安全字面量。
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: contrast
+            - ref: $behavior.inputs.jobName
+          evidence:
+            - writerTest
+            - writer
+            - csv
+            - filter
+            - person
+            - httpRepeat
+            - request
+            - params
+            - executors
+        meaning: Core 已启用，默认 Advice，单线程独享 personJob 和仓储，固定 CSV 与默认 UUID 参数。同 JVM 可读取 CacheItemWriter，初始为空，固定英语大小写环境。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 首批成功且结果正确才启动第二批，两次执行 id 不同，第二次读取必须保留第一批前缀。
+        enforcedBy:
+          - before
+          - beforeAvailable
+          - clean
+          - firstDone
+          - afterFirst
+          - afterFirstAvailable
+          - firstRows
+          - secondDone
+          - different
+          - afterSecond
+          - afterSecondAvailable
+          - changes
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - writerTest
+          - writer
+          - csv
+          - filter
+          - person
+          - httpRepeat
+          - request
+          - params
+          - executors
+    flow:
+      - kind: ACTION
+        id: before
+        action: READ
+        target: writerSnapshot
+        with: {}
+        result:
+          rows: Person[]
+        evidence:
+          - writer
+          - writerTest
+      - id: beforeAvailable
+        kind: DECISION
+        condition:
+          predicate: present
+          args:
+            - ref: $steps.before.result.rows
+          evidence:
+            - writer
+        then: []
+        else:
+          - id: beforeUnavailable
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: writer 只读探针不可用，停止后续调用。
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - id: clean
+        kind: DECISION
+        condition:
+          predicate: empty
+          args:
+            - ref: $steps.before.result.rows
+          evidence:
+            - writerTest
+        then: []
+        else:
+          - id: dirty
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: NOT_EVALUATED
+                meaning: 初始 writer 非空或探针缺席
+                code: BLOCKED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - kind: CALL
+        id: first
+        endpointRef: op.http.launch
+        route: /jobExecutions
+        with:
+          path: {}
+          query: {}
+          headers:
+            Accept:
+              literal: application/hal+json
+            Content-Type:
+              literal: application/json
+          body:
+            fields:
+              - pointer: /name
+                value:
+                  ref: $behavior.inputs.jobName
+              - pointer: /asynchronous
+                value:
+                  literal: false
+              - pointer: /properties
+                value:
+                  literal:
+                    lastNamePrefix: D
+                    upperCase: 'true'
+        constraints: []
+        evidence:
+          - launch
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.first.result
+                  - literal: launch
+                evidence:
+                  - launch
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.first.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: firstUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds:
+            - WORKER
+            - CACHE_VISIBILITY
+            - FRAMEWORK
+      - id: firstDone
+        kind: DECISION
+        condition:
+          predicate: sameCompleted
+          args:
+            - ref: $calls.first.outputs.jobName
+            - ref: $behavior.inputs.jobName
+            - ref: $calls.first.outputs.status
+            - ref: $calls.first.outputs.exitCode
+          evidence:
+            - projection
+            - launch
+        then: []
+        else:
+          - id: firstDoneInvalid
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 拒绝把异名、未完成或非成功的快照用作完成证明。
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - kind: ACTION
+        id: afterFirst
+        action: READ
+        target: writerSnapshot
+        with: {}
+        result:
+          rows: Person[]
+        evidence:
+          - writer
+          - writerTest
+      - id: afterFirstAvailable
+        kind: DECISION
+        condition:
+          predicate: present
+          args:
+            - ref: $steps.afterFirst.result.rows
+          evidence:
+            - writerTest
+        then: []
+        else:
+          - id: afterFirstUnavailable
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: writer 只读探针不可用，停止后续调用。
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - id: firstRows
+        kind: DECISION
+        condition:
+          predicate: matchesD
+          args:
+            - ref: $steps.afterFirst.result.rows
+          evidence:
+            - csv
+            - filter
+            - writerTest
+        then: []
+        else:
+          - id: firstRowsInvalid
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 第一批未得到两条大写 Doe 记录或探针不可用
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - kind: CALL
+        id: second
+        endpointRef: op.http.launch
+        route: /jobExecutions
+        with:
+          path: {}
+          query: {}
+          headers:
+            Accept:
+              literal: application/hal+json
+            Content-Type:
+              literal: application/json
+          body:
+            fields:
+              - pointer: /name
+                value:
+                  ref: $behavior.inputs.jobName
+              - pointer: /asynchronous
+                value:
+                  literal: false
+              - pointer: /properties
+                value:
+                  literal:
+                    lastNamePrefix: To
+                    upperCase: 'false'
+        constraints: []
+        evidence:
+          - launch
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.second.result
+                  - literal: launch
+                evidence:
+                  - launch
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.second.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: secondUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds:
+            - WORKER
+            - CACHE_VISIBILITY
+            - FRAMEWORK
+      - id: secondDone
+        kind: DECISION
+        condition:
+          predicate: sameCompleted
+          args:
+            - ref: $calls.second.outputs.jobName
+            - ref: $behavior.inputs.jobName
+            - ref: $calls.second.outputs.status
+            - ref: $calls.second.outputs.exitCode
+          evidence:
+            - projection
+            - launch
+        then: []
+        else:
+          - id: secondDoneInvalid
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 拒绝把异名、未完成或非成功的快照用作完成证明。
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - id: different
+        kind: DECISION
+        condition:
+          predicate: different
+          args:
+            - ref: $calls.first.outputs.id
+            - ref: $calls.second.outputs.id
+          evidence:
+            - ids
+            - httpRepeat
+        then: []
+        else:
+          - id: differentInvalid
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 重复执行主键
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - kind: ACTION
+        id: afterSecond
+        action: READ
+        target: writerSnapshot
+        with: {}
+        result:
+          rows: Person[]
+        evidence:
+          - writer
+          - writerTest
+      - id: afterSecondAvailable
+        kind: DECISION
+        condition:
+          predicate: present
+          args:
+            - ref: $steps.afterSecond.result.rows
+          evidence:
+            - writerTest
+        then: []
+        else:
+          - id: afterSecondUnavailable
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: writer 只读探针不可用，停止后续调用。
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - id: changes
+        kind: DECISION
+        condition:
+          predicate: matchesTo
+          args:
+            - ref: $steps.afterFirst.result.rows
+            - ref: $steps.afterSecond.result.rows
+          evidence:
+            - writer
+            - csv
+            - filter
+            - writerTest
+        then:
+          - id: isolated
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: SUCCESS
+                meaning: 两批写入依次为大写 D 组和小写 To 组
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+        else:
+          - id: contaminated
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 前缀改变、第二批混入旧参数或缺少探针
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+    scenarios:
+      - id: contrast.twoBatches
+        pathCondition: 先两条 DOE，再追加三条 toe，两个执行 ID 不同
+        flowRefs:
+          - before
+          - beforeAvailable
+          - clean
+          - first
+          - firstDone
+          - afterFirst
+          - afterFirstAvailable
+          - firstRows
+          - second
+          - secondDone
+          - different
+          - afterSecond
+          - afterSecondAvailable
+          - changes
+          - isolated
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: first
+                request: d
+                response: ok
+              - call: second
+                request: to
+                response: second
+            probes:
+              before: clean
+              afterFirst: D
+              afterSecond: both
+          httpCallSequence:
+            - first
+            - second
+          skippedCalls: []
+          terminal: isolated
+          business: SUCCESS
+          assertion: 先两条 DOE，再追加三条 toe，两个执行 ID 不同
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 42
+        evidence:
+          - writerTest
+          - writer
+          - csv
+      - id: contrast.dirty
+        pathCondition: 初始快照非空，启动前拦截
+        flowRefs:
+          - before
+          - beforeAvailable
+          - clean
+          - dirty
+        expected:
+          caseType: GUARD
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events: []
+            probes:
+              before: D
+          httpCallSequence: []
+          skippedCalls:
+            - first
+            - second
+          terminal: dirty
+          business: NOT_EVALUATED
+          assertion: 初始快照非空，启动前拦截
+          verdict: BLOCKED
+          httpStatuses: []
+          retainedExecutionIds: []
+        evidence:
+          - writerTest
+          - writer
+          - csv
+      - id: contrast.probeMissing
+        pathCondition: 第一批后探针不可用，不启动第二批
+        flowRefs:
+          - before
+          - beforeAvailable
+          - clean
+          - first
+          - firstDone
+          - afterFirst
+          - afterFirstAvailable
+          - afterFirstUnavailable
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: first
+                request: d
+                response: ok
+            probes:
+              before: clean
+              afterFirst: missing
+          httpCallSequence:
+            - first
+          skippedCalls:
+            - second
+          terminal: afterFirstUnavailable
+          business: UNKNOWN
+          assertion: 第一批后探针不可用，不启动第二批
+          verdict: UNKNOWN
+          httpStatuses:
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - writerTest
+          - writer
+          - csv
+      - id: contrast.wrongFirst
+        pathCondition: 第一批为空，禁止第二次启动
+        flowRefs:
+          - before
+          - beforeAvailable
+          - clean
+          - first
+          - firstDone
+          - afterFirst
+          - afterFirstAvailable
+          - firstRows
+          - firstRowsInvalid
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: first
+                request: d
+                response: ok
+            probes:
+              before: clean
+              afterFirst: clean
+          httpCallSequence:
+            - first
+          skippedCalls:
+            - second
+          terminal: firstRowsInvalid
+          business: UNKNOWN
+          assertion: 第一批为空，禁止第二次启动
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - writerTest
+          - writer
+          - csv
+      - id: contrast.same
+        pathCondition: 第二次响应复用第一次执行 ID
+        flowRefs:
+          - before
+          - beforeAvailable
+          - clean
+          - first
+          - firstDone
+          - afterFirst
+          - afterFirstAvailable
+          - firstRows
+          - second
+          - secondDone
+          - different
+          - differentInvalid
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: first
+                request: d
+                response: ok
+              - call: second
+                request: to
+                response: ok
+            probes:
+              before: clean
+              afterFirst: D
+          httpCallSequence:
+            - first
+            - second
+          skippedCalls: []
+          terminal: differentInvalid
+          business: UNKNOWN
+          assertion: 第二次响应复用第一次执行 ID
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 41
+        evidence:
+          - writerTest
+          - writer
+          - csv
+      - id: contrast.lostPrefix
+        pathCondition: 第二批意外替换第一批记录
+        flowRefs:
+          - before
+          - beforeAvailable
+          - clean
+          - first
+          - firstDone
+          - afterFirst
+          - afterFirstAvailable
+          - firstRows
+          - second
+          - secondDone
+          - different
+          - afterSecond
+          - afterSecondAvailable
+          - changes
+          - contaminated
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: first
+                request: d
+                response: ok
+              - call: second
+                request: to
+                response: second
+            probes:
+              before: clean
+              afterFirst: D
+              afterSecond: lost
+          httpCallSequence:
+            - first
+            - second
+          skippedCalls: []
+          terminal: contaminated
+          business: UNKNOWN
+          assertion: 第二批意外替换第一批记录
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+            - 200
+          retainedExecutionIds:
+            - 41
+            - 42
+        evidence:
+          - writerTest
+          - writer
+          - csv
+      - id: contrast.rejected
+        pathCondition: 第二次提交失败，不重试且保留第一批
+        flowRefs:
+          - before
+          - beforeAvailable
+          - clean
+          - first
+          - firstDone
+          - afterFirst
+          - afterFirstAvailable
+          - firstRows
+          - second
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+            events:
+              - call: first
+                request: d
+                response: ok
+              - call: second
+                request: to
+                response: error
+            probes:
+              before: clean
+              afterFirst: D
+          httpCallSequence:
+            - first
+            - second
+          skippedCalls: []
+          terminal: secondFailure
+          business: UNKNOWN
+          assertion: 第二次提交失败，不重试且保留第一批
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 200
+            - 500
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - writerTest
+          - writer
+          - csv
+    evidence:
+      - writerTest
+      - writer
+      - csv
+      - filter
+      - person
+      - httpRepeat
+      - request
+      - params
+      - executors
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: HTTP_PATTERN_STRONGER_ORACLE
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved:
+      - WRITER_PROBE
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.catalog
+    classification: SINGLE
+    name: 查看注册作业清单
+    goal: 查询时点的注册名集合与隔离夹具一致。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: catalog
+          evidence:
+            - catalog
+            - jobTest
+            - emJobs
+            - person
+        meaning: 固定示例只注册 personJob。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 按集合核对，不依赖返回顺序。
+        enforcedBy:
+          - names
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - catalog
+          - jobTest
+          - emJobs
+          - person
+    flow:
+      - kind: CALL
+        id: catalog
+        endpointRef: op.http.jobList
+        route: /jobs
+        with:
+          path: {}
+          query: {}
+          headers:
+            Accept:
+              literal: application/hal+json
+        constraints: []
+        evidence:
+          - jobList
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.catalog.result
+                  - literal: jobList
+                evidence:
+                  - jobList
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.catalog.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: catalogUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds: []
+      - id: names
+        kind: DECISION
+        condition:
+          predicate: onlyPerson
+          args:
+            - ref: $calls.catalog.outputs.response
+          evidence:
+            - catalog
+            - person
+        then:
+          - id: listed
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: SUCCESS
+                meaning: 已得到唯一期望注册名
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+        else:
+          - id: wrongRegistry
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 目录与预置不一致
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+    scenarios:
+      - id: catalog.registered
+        pathCondition: 清单只含预置人员作业
+        flowRefs:
+          - catalog
+          - names
+          - listed
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+            events:
+              - call: catalog
+                request: catalog
+                response: jobs
+            probes: {}
+          httpCallSequence:
+            - catalog
+          skippedCalls: []
+          terminal: listed
+          business: SUCCESS
+          assertion: 清单只含预置人员作业
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - catalog
+          - jobTest
+          - emJobs
+      - id: catalog.unexpected
+        pathCondition: 清单与预置不符
+        flowRefs:
+          - catalog
+          - names
+          - wrongRegistry
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+            events:
+              - call: catalog
+                request: catalog
+                response: absent
+            probes: {}
+          httpCallSequence:
+            - catalog
+          skippedCalls: []
+          terminal: wrongRegistry
+          business: UNKNOWN
+          assertion: 清单与预置不符
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - catalog
+          - jobTest
+          - emJobs
+    evidence:
+      - catalog
+      - jobTest
+      - emJobs
+      - person
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: SINGLE
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved: []
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.submit
+    classification: SINGLE
+    name: 启动已知人员作业
+    goal: 仅判定启动请求是否产生可识别的执行快照，不据此宣告异步完成。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+      - id: jobName
+        type: String
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 本版限定 personJob，作为正则也是安全字面量。
+      - id: asynchronous
+        type: boolean
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: true 仅表示使用异步启动器
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: submit
+            - ref: $behavior.inputs.jobName
+            - ref: $behavior.inputs.asynchronous
+          evidence:
+            - launch
+            - starter
+            - writerTest
+            - emAsync
+        meaning: Core 已启用，默认 Advice，单线程独享 personJob 和仓储，固定 CSV 与默认 UUID 参数。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 同步确认完成，异步只确认可识别的提交快照。
+        enforcedBy:
+          - nameCheck
+          - receipt
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - launch
+          - starter
+          - writerTest
+          - emAsync
+    flow:
+      - kind: CALL
+        id: submit
+        endpointRef: op.http.launch
+        route: /jobExecutions
+        with:
+          path: {}
+          query: {}
+          headers:
+            Accept:
+              literal: application/hal+json
+            Content-Type:
+              literal: application/json
+          body:
+            fields:
+              - pointer: /name
+                value:
+                  ref: $behavior.inputs.jobName
+              - pointer: /asynchronous
+                value:
+                  ref: $behavior.inputs.asynchronous
+              - pointer: /properties
+                value:
+                  literal: {}
+        constraints: []
+        evidence:
+          - launch
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.submit.result
+                  - literal: launch
+                evidence:
+                  - launch
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.submit.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: submitUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds:
+            - WORKER
+            - CACHE_VISIBILITY
+            - FRAMEWORK
+      - id: nameCheck
+        kind: DECISION
+        condition:
+          predicate: equal
+          args:
+            - ref: $calls.submit.outputs.jobName
+            - ref: $behavior.inputs.jobName
+          evidence:
+            - projection
+        then: []
+        else:
+          - id: nameCheckInvalid
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 非目标作业
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+      - id: receipt
+        kind: DECISION
+        condition:
+          predicate: canTrack
+          args:
+            - ref: $behavior.inputs.asynchronous
+            - ref: $calls.submit.outputs.status
+            - ref: $calls.submit.outputs.exitCode
+          evidence:
+            - emAsync
+            - launch
+        then:
+          - id: accepted
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: SUCCESS
+                meaning: 已确认提交。异步分支未确认执行终态。
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+        else:
+          - id: unconfirmed
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 快照不满足受限确认条件
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+    scenarios:
+      - id: submit.ack
+        pathCondition: 异步提交已受理，不声称完成
+        flowRefs:
+          - submit
+          - nameCheck
+          - receipt
+          - accepted
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: true
+            events:
+              - call: submit
+                request: async
+                response: starting
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls: []
+          terminal: accepted
+          business: SUCCESS
+          assertion: 异步提交已受理，不声称完成
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - launch
+          - starter
+          - writerTest
+      - id: submit.sync
+        pathCondition: 同步提交得到完成快照
+        flowRefs:
+          - submit
+          - nameCheck
+          - receipt
+          - accepted
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: ok
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls: []
+          terminal: accepted
+          business: SUCCESS
+          assertion: 同步提交得到完成快照
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+          retainedExecutionIds:
+            - 41
+        evidence:
+          - launch
+          - starter
+          - writerTest
+      - id: submit.apiError
+        pathCondition: 通用 500 错误体与失败执行资源分开
+        flowRefs:
+          - submit
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              asynchronous: false
+            events:
+              - call: submit
+                request: sync
+                response: error
+            probes: {}
+          httpCallSequence:
+            - submit
+          skippedCalls: []
+          terminal: submitFailure
+          business: UNKNOWN
+          assertion: 通用 500 错误体与失败执行资源分开
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 500
+          retainedExecutionIds: []
+        evidence:
+          - launch
+          - starter
+          - writerTest
+    evidence:
+      - launch
+      - starter
+      - writerTest
+      - emAsync
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: SINGLE
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved: []
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.snapshot
+    classification: SINGLE
+    name: 查看已知执行的当前状态
+    goal: 按已知执行主键核对作业、实例与被查询状态。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+      - id: jobName
+        type: String
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 本版限定 personJob，作为正则也是安全字面量。
+      - id: id
+        type: long
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 来自已知夹具的执行主键
+      - id: jobId
+        type: long
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 预期实例主键
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: snapshot
+            - ref: $behavior.inputs.jobName
+            - ref: $behavior.inputs.id
+            - ref: $behavior.inputs.jobId
+          evidence:
+            - explore
+            - execTest
+            - ids
+        meaning: 可信夹具指定作业和实例，允许请求缺失的执行。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 详情归属须匹配三个身份字段，保留实际状态和退出码。
+        enforcedBy:
+          - belongs
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - explore
+          - execTest
+          - ids
+    flow:
+      - kind: CALL
+        id: detail
+        endpointRef: op.http.execGet
+        route: /jobExecutions/{id}
+        with:
+          path:
+            id:
+              ref: $behavior.inputs.id
+          query: {}
+          headers:
+            Accept:
+              literal: application/hal+json
+        constraints: []
+        evidence:
+          - execGet
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.detail.result
+                  - literal: execGet
+                evidence:
+                  - execGet
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.detail.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: detailUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds: []
+      - id: belongs
+        kind: DECISION
+        condition:
+          predicate: sameExecution
+          args:
+            - ref: $behavior.inputs.id
+            - ref: $behavior.inputs.jobId
+            - ref: $behavior.inputs.jobName
+            - ref: $calls.detail.outputs.id
+            - ref: $calls.detail.outputs.jobId
+            - ref: $calls.detail.outputs.jobName
+          evidence:
+            - explore
+            - ids
+        then:
+          - id: read
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: SUCCESS
+                meaning: 读取匹配的执行快照，不要求作业成功
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+        else:
+          - id: wrongOwner
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 详情与预期身份不符
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+    scenarios:
+      - id: snapshot.failed
+        pathCondition: 失败作业的详情可以成功读取
+        flowRefs:
+          - detail
+          - belongs
+          - read
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              id: 24
+              jobId: 23
+            events:
+              - call: detail
+                request: get24
+                response: failed24
+            probes: {}
+          httpCallSequence:
+            - detail
+          skippedCalls: []
+          terminal: read
+          business: SUCCESS
+          assertion: 失败作业的详情可以成功读取
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+          retainedExecutionIds:
+            - 24
+        evidence:
+          - explore
+          - execTest
+          - ids
+      - id: snapshot.missing
+        pathCondition: 未找到执行返回 404
+        flowRefs:
+          - detail
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              id: 99
+              jobId: 23
+            events:
+              - call: detail
+                request: get99
+                response: noExecution
+            probes: {}
+          httpCallSequence:
+            - detail
+          skippedCalls: []
+          terminal: detailFailure
+          business: BUSINESS_FAILURE
+          assertion: 未找到执行返回 404
+          verdict: PROPAGATE_FAILURE
+          httpStatuses:
+            - 404
+          retainedExecutionIds: []
+        evidence:
+          - explore
+          - execTest
+          - ids
+    evidence:
+      - explore
+      - execTest
+      - ids
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: SINGLE
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved: []
+  - dslVersion: 0.2.8
+    kind: Behavior
+    id: behavior.filter
+    classification: SINGLE
+    name: 按作业、退出码和每作业上限查看执行记录
+    goal: 在无时间并列的已知夹具中核对有序 ID 和退出码。
+    inputs:
+      - id: fixture
+        type: Fixture
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 隔离的 Core 实例、固定配置与准备状态，由测试环境提供
+      - id: jobName
+        type: String
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 本版限定 personJob，作为正则也是安全字面量。
+      - id: limit
+        type: Integer
+        required: true
+        nullable: false
+        default:
+          kind: NONE
+        validation:
+          - 由 ready 前置条件校验
+        semantics: 1 或 2，按每个作业计
+    requires:
+      - condition:
+          predicate: ready
+          args:
+            - ref: $behavior.inputs.fixture
+            - literal: filter
+            - ref: $behavior.inputs.jobName
+            - ref: $behavior.inputs.limit
+          evidence:
+            - listTest
+            - filterTest
+            - lookup
+            - fallback
+            - order
+            - ids
+        meaning: 预置 personJob 的两条 FAILED 执行，实例 23，执行 24 比 23 晚，无其他同名失败、时间并列、并发或缓存淘汰。缓存已填充，Explorer 可见。
+        ifFalse: BLOCKED
+    constraints:
+      - meaning: 执行 ID 按时间为 24、23，退出码和作业名均须符合筛选。
+        enforcedBy:
+          - ordered
+        onViolation: 停止，保留已到达调用与已知效果
+        evidence:
+          - listTest
+          - filterTest
+          - lookup
+          - fallback
+          - order
+          - ids
+    flow:
+      - kind: CALL
+        id: recent
+        endpointRef: op.http.execList
+        route: /jobExecutions
+        with:
+          path: {}
+          query:
+            jobName:
+              ref: $behavior.inputs.jobName
+            exitCode:
+              literal: FAILED
+            limitPerJob:
+              ref: $behavior.inputs.limit
+          headers:
+            Accept:
+              literal: application/hal+json
+        constraints: []
+        evidence:
+          - execList
+        resultHandling:
+          cases:
+            - when:
+                predicate: acceptedResource
+                args:
+                  - ref: $calls.recent.result
+                  - literal: execList
+                evidence:
+                  - execList
+              flow: []
+              control:
+                kind: NEXT
+            - when:
+                predicate: confirmedFailure
+                args:
+                  - ref: $calls.recent.result
+                evidence:
+                  - exception
+                  - batchError
+                  - launch
+                  - noExecution
+              flow: []
+              control:
+                kind: PROPAGATE_FAILURE
+          default:
+            flow:
+              - id: recentUnknown
+                kind: END
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    meaning: 无信封、状态未决或无法解码，禁止继续或自动重发
+                    code: null
+                  callTrace:
+                    mode: REACHED_PREFIX
+                    rawEnvelopes: PRESERVE
+                    aggregate: BY_CALL_INSTANCE
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+            control:
+              kind: END
+        stage2Assessment:
+          source: INTERNAL_REVIEWED
+          use: CORE_TYPED_RESPONSE
+          unresolvedIds:
+            - CACHE_VISIBILITY
+      - id: ordered
+        kind: DECISION
+        condition:
+          predicate: orderedFailed
+          args:
+            - ref: $calls.recent.outputs.response
+            - ref: $behavior.inputs.jobName
+            - ref: $behavior.inputs.limit
+          evidence:
+            - filterTest
+            - ids
+            - order
+        then:
+          - id: filtered
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: SUCCESS
+                meaning: 窗口顺序、长度与退出码正确
+                code: null
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+        else:
+          - id: wrongWindow
+            kind: END
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                meaning: 错误窗口
+                code: ASSERTION_FAILED
+              callTrace:
+                mode: REACHED_PREFIX
+                rawEnvelopes: PRESERVE
+                aggregate: BY_CALL_INSTANCE
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+    scenarios:
+      - id: filter.two
+        pathCondition: 返回两条失败执行，较新的在前
+        flowRefs:
+          - recent
+          - ordered
+          - filtered
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 2
+            events:
+              - call: recent
+                request: fail2
+                response: two
+            probes: {}
+          httpCallSequence:
+            - recent
+          skippedCalls: []
+          terminal: filtered
+          business: SUCCESS
+          assertion: 返回两条失败执行，较新的在前
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - listTest
+          - filterTest
+          - lookup
+      - id: filter.one
+        pathCondition: 每个作业只取最近一条
+        flowRefs:
+          - recent
+          - ordered
+          - filtered
+        expected:
+          caseType: POSITIVE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 1
+            events:
+              - call: recent
+                request: fail1
+                response: recent
+            probes: {}
+          httpCallSequence:
+            - recent
+          skippedCalls: []
+          terminal: filtered
+          business: SUCCESS
+          assertion: 每个作业只取最近一条
+          verdict: SUCCESS
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - listTest
+          - filterTest
+          - lookup
+      - id: filter.reversed
+        pathCondition: 顺序颠倒时断言失败
+        flowRefs:
+          - recent
+          - ordered
+          - wrongWindow
+        expected:
+          caseType: COUNTEREXAMPLE
+          offlineFixture:
+            inputs:
+              fixture: isolatedCore
+              jobName: personJob
+              limit: 2
+            events:
+              - call: recent
+                request: fail2
+                response: reversed
+            probes: {}
+          httpCallSequence:
+            - recent
+          skippedCalls: []
+          terminal: wrongWindow
+          business: UNKNOWN
+          assertion: 顺序颠倒时断言失败
+          verdict: ASSERTION_FAILED
+          httpStatuses:
+            - 200
+          retainedExecutionIds: []
+        evidence:
+          - listTest
+          - filterTest
+          - lookup
+    evidence:
+      - listTest
+      - filterTest
+      - lookup
+      - fallback
+      - order
+      - ids
+    review:
+      assembly: SOURCE_TRACED
+      structure: PASS
+      semantics: INTERNAL_REVIEWED
+      support: SINGLE
+      external:
+        status: NOT_REQUESTED
+        evidence: null
+    unresolved:
+      - SEEDED_FAILURE

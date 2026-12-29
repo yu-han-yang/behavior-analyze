@@ -1,0 +1,97 @@
+contractVersion: 0.2.5
+date: 2026-10-27
+status: IN_PROGRESS
+priorVersionsRemainValid: true
+priorVersions: [0.2.0, 0.2.1, 0.2.2, 0.2.3, 0.2.4]
+reason: >-
+  Source recursion over a changing schema collection selects the first changed overlap,
+  splits and merges it, then recurses to a no-candidate terminal state. Existing LOOP
+  requires a pre-evaluated collection and cannot express this changing-state fixed
+  point
+  without hiding the source branch in COMPUTE prose. This pattern is shared by six
+  endpoints.
+newSemantics:
+- FIXPOINT synchronously evaluates a typed pure test once per state, runs its 
+  body only when condition is true, atomically replaces all nextState fields on 
+  normal body completion, and returns final state on false.
+- FIXPOINT is effect-free; exceptions propagate and do not apply nextState. No 
+  numeric iteration bound or exhaustive interleaving claim is implied.
+- FIXPOINT state/test references are scoped to the block. DECISION.result maps 
+  only the normally completed selected branch and cannot read the unselected 
+  branch.
+checkerUpdates:
+- reviews/stage-2-contract-check.py validates FIXPOINT shape, state/result 
+  fields, purity, decision branch result sources, and FIXPOINT refs.
+- reviews/stage-2-order-check.py checks FIXPOINT initial/test/next-state inputs 
+  for direct producer order.
+- reviews/stage-2-counterexample-check.py must reject an inverted/no-op FIXPOINT
+  guard and invalid branch source.
+definitions:
+  status: PARTIALLY_MIGRATED; FIVE_REMAINING
+  affected:
+  - id: op.http.kompetanse-controller.oppdater-kompetanse
+    definitionRef: 
+      endpoint-facts/definitions/op.http.kompetanse-controller.oppdater-kompetanse.yaml
+    migrationStatus: MIGRATED_WITH_REMAINING_REVIEW_GAPS
+    implementedSemantics:
+    - DSL 0.2.5 FIXPOINT exposes the changing collection recursion, first 
+      matching changed overlap, no-candidate exit, conditional 
+      child/previous/following remainder creation, replacement and merge.
+    - Current/updated collection values are bound through diff, delete and save 
+      inputs.
+    - Three inverse candidate singleOrNull filters and the combined > child-only
+      > period-only > null decision priority are explicit with source-specific 
+      inverse construction.
+    reviewStatus: IN_PROGRESS
+  - id: op.http.kompetanse-test-controller.endre-kompetanser
+    definitionRef: 
+      endpoint-facts/definitions/op.http.kompetanse-test-controller.endre-kompetanser.yaml
+    migrationStatus: NOT_STARTED
+    reviewStatus: IN_PROGRESS
+  - id: op.http.valutakurs-controller.oppdater-valutakurs
+    definitionRef: 
+      endpoint-facts/definitions/op.http.valutakurs-controller.oppdater-valutakurs.yaml
+    migrationStatus: NOT_STARTED
+    reviewStatus: IN_PROGRESS
+  - id: op.http.valutakurs-test-controller.endre-valutakurser
+    definitionRef: 
+      endpoint-facts/definitions/op.http.valutakurs-test-controller.endre-valutakurser.yaml
+    migrationStatus: NOT_STARTED
+    reviewStatus: IN_PROGRESS
+  - id: 
+      op.http.utenlandsk-periodebelop-controller.oppdater-utenlandsk-periodebelop
+    definitionRef: 
+      endpoint-facts/definitions/op.http.utenlandsk-periodebelop-controller.oppdater-utenlandsk-periodebelop.yaml
+    migrationStatus: NOT_STARTED
+    reviewStatus: IN_PROGRESS
+  - id: 
+      op.http.utenlandsk-periodebelop-test-controller.endre-utenlandske-periodebelop
+    definitionRef: 
+      endpoint-facts/definitions/op.http.utenlandsk-periodebelop-test-controller.endre-utenlandske-periodebelop.yaml
+    migrationStatus: NOT_STARTED
+    reviewStatus: IN_PROGRESS
+compatibility: Existing 0.2.0-0.2.4 definitions without FIXPOINT/DECISION.result
+  remain unchanged; only the six migrated definitions upgrade to 0.2.5.
+verification:
+  contractChecker: 'PASS: 209 Endpoint/continuation definitions, 0 errors after the
+    FIXPOINT and inverse-selection migration in the Kompetanse endpoint.'
+  orderChecker: 'PASS: 209 definitions, 0 direct-reference order errors after the
+    migration.'
+  counterexamples: 'PASS: 20 in-memory mutants rejected, including inverted FIXPOINT
+    guard and changed inverse candidate priority; no error mutant saved as GT.'
+  remaining: Five sibling definitions still have the old recursive prose. Each 
+    requires migration, source review, and per-definition boundary/path checks; 
+    the migrated endpoint still has an opaque inverse-candidate helper and other
+    incomplete review scopes.
+limitations:
+- No business runtime test executed; the fixed point remains a source-backed 
+  pure calculation and only finite source-relevant boundary classes are 
+  asserted.
+- This contract addition does not establish fixed-point termination for 
+  arbitrary inputs or a numeric iteration bound.
+- The migration record does not imply any endpoint review completion or external
+  approval.
+remaining: Five sibling definitions still use the old recursive/inverse prose 
+  and remain not started. The migrated endpoint remains IN_PROGRESS because all 
+  remaining source review scopes, subscriber/effect/failure paths, full binding 
+  dominance, and uses need adjudication.

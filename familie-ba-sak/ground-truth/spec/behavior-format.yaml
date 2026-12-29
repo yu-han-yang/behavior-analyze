@@ -1,0 +1,504 @@
+groundTruthAnnotationFormat:
+  version: "2.4"
+
+  directoryLayout:
+    required:
+      - operations.yaml
+      - state-mutations.yaml
+      - outbound-interactions.yaml
+      - behaviors/
+    requiredIndependentCensus:
+      - census/operations.yaml
+      - census/state-mutations.yaml
+      - census/outbound-interactions.yaml
+    generatedByValidator:
+      - coverage-assessment.yaml
+      - validation-report.md
+
+  common:
+    requiredDocumentFields: [schemaVersion, projectRef, annotationStatus]
+    annotationStatusPattern: IN_PROGRESS | UNREVIEWED_COMPLETE | VERIFIED | GOLD | ANNOTATOR_<ID>_UNREVIEWED_COMPLETE
+    itemReviewStatusEnum: [UNREVIEWED, VERIFIED, GOLD]
+    reviewRule:
+      - VERIFIED items require non-empty reviewedBy and reviewEvidence
+      - GOLD items require at least two distinct reviewedBy entries and non-empty reviewEvidence
+    evidenceFormat: src/relative/path.ext#symbol
+    forbiddenEvidenceRoots:
+      - installed-extraction-skills
+      - extraction-prompts
+      - existing-business-behavior-output
+      - generated-dsl-output
+    forbiddenGoldStateEndpoints:
+      - ANY
+      - UNKNOWN
+      - UNSPECIFIED
+      - SOURCE_DEPENDENT
+      - SOURCE_CONSTRAINED
+
+  operation:
+    rootField: operations
+    requiredFields:
+      - id
+      - kind
+      - classification
+      - classificationReason
+      - businessStateChange
+      - behaviorDisposition
+      - sourceEvidence
+      - reviewStatus
+    classificationEnum:
+      - BEHAVIOR_TRIGGER
+      - SUPPORTING_OPERATION
+      - PURE_READ
+      - TECHNICAL_ONLY
+      - UNKNOWN_CONFIRMED
+    effectScopeEnum: [LOCAL_STATE, CROSS_SERVICE]
+    behaviorDisposition:
+      requiredFields: [kind, behaviorRefs, reason]
+      kindEnum:
+        - DIRECT_BEHAVIOR
+        - MERGED_INTO
+        - EXCLUDED
+        - NOT_APPLICABLE
+        - UNRESOLVED
+      referenceRule: DIRECT_BEHAVIOR and MERGED_INTO require non-empty behaviorRefs
+      adjudicationRule:
+        - EXCLUDED and NOT_APPLICABLE require reasonCode and non-empty sourceFacts
+        - UNRESOLVED requires reasonCode == INSUFFICIENT_EVIDENCE
+        - reason and sourceFacts must describe facts specific to this Operation
+        - EXCLUDED Operations other than PURE_READ and TECHNICAL_ONLY require preStateAnalysis, postStateAnalysis, and non-empty exclusionPaths
+        - exclusionPaths.callPath is the single authoritative call-chain representation; a second parallel call-chain field is forbidden
+        - repeated adjudication text is compared after identifier, symbol, and path normalization; similarity above 0.85 produces a review warning, not an automatic semantic rejection
+        - generated markers such as source_fact_N, handler vocabulary, terminal vocabulary, scenario arm, and guard arm are forbidden
+        - PURE_READ uses classification PURE_READ, businessStateChange false, disposition NOT_APPLICABLE, and reasonCode PURE_READ
+        - TECHNICAL_ONLY uses classification TECHNICAL_ONLY, businessStateChange false, disposition NOT_APPLICABLE, and reasonCode TECHNICAL_ONLY
+        - BEHAVIOR_TRIGGER uses disposition DIRECT_BEHAVIOR or MERGED_INTO; businessStateChange may be false only with effectScope CROSS_SERVICE
+        - CROSS_SERVICE Operations require an Interaction-backed Behavior and do not require a fabricated local state transition
+        - non-read EXCLUDED entries require non-empty exclusionPaths; every path starts at the Operation and ends at a source-proven terminal effect
+        - permission, leader, validation, logging, and exception-wrapper calls are not terminal when source contains downstream observable effects
+        - an Operation referenced by an INCLUDED business Mutation cannot remain EXCLUDED
+        - test, internal, dev, and preprod entrypoints default to TECHNICAL_ONLY unless source proves the same production state chain
+        - one reasonCode dominating more than 70 percent of ten or more EXCLUDED Operations produces a review warning; homogeneous source may legitimately pass
+        - classificationReason, reason, and sourceFacts cannot justify exclusion by referring back to the annotation classification, missing Behavior, or excluded Mutation
+      exclusionPath:
+        requiredFields: [id, sourceCondition, callPath, terminalEffect]
+        callPathRule:
+          - first item overlaps Operation sourceEvidence
+          - adjacent symbols form a source-locatable call edge
+          - the callee appears with invocation syntax; a field, named argument, assignment, or text occurrence is not a call edge
+          - Kotlin edges resolve receiver type, parameter arity/names, overloads, extension receiver, interface implementation, and apply/also/let/run receiver context
+          - last item overlaps terminalEffect.evidence
+        terminalEffect:
+          requiredFields: [kind, evidence, description]
+          kindEnum: [READ_ONLY, REMOTE_ONLY, ROLLED_BACK, NON_BUSINESS_PERSISTENCE, NO_PERSISTENCE, REQUEST_DERIVED_WRITE]
+      reasonCodeEnum:
+        - PURE_READ
+        - TECHNICAL_ONLY
+        - REMOTE_ONLY_NO_LOCAL_TRANSITION
+        - MERGED_WITH_ANOTHER_ENTRYPOINT
+        - ROLLED_BACK_BEFORE_OBSERVABLE_COMMIT
+        - REQUEST_VALUE_WITHOUT_PROVABLE_PRESTATE
+        - NO_PERSISTED_BUSINESS_STATE
+        - DUPLICATE_ENTRYPOINT
+        - INSUFFICIENT_EVIDENCE
+      closureRule: UNRESOLVED is forbidden in a verified annotation batch
+
+  stateMutation:
+    rootField: stateMutations
+    requiredFields:
+      - id
+      - aggregateRef
+      - instanceRef
+      - stateDimension
+      - stateBefore
+      - stateAfter
+      - triggeringOperationRefs
+      - reachabilityDisposition
+      - operationReachability
+      - censusRefs
+      - sourceEvidence
+      - groundTruthDisposition
+      - behaviorOmissions
+      - reviewStatus
+    groundTruthDisposition:
+      requiredFields: [kind, reason]
+      kindEnum: [INCLUDED, EXCLUDED, UNRESOLVED]
+      includedRule:
+        - stateBefore and stateAfter are concrete and different
+        - at least one Behavior TRANSITION references this mutation
+        - preStateProof and postStateProof are structured and source-anchored; free-form derivation prose is forbidden
+        - stateBefore and stateAfter are source-authentic enum/constants or lifecycle aliases directly supported by the anchored expression
+        - assignments inside apply/also/let/run, transactional dirty checking, and persistent collection mutations are not exempt from inclusion
+      excludedRule:
+        - no Behavior TRANSITION references this mutation
+        - reasonCode and sourceFacts are required
+        - reason and sourceFacts are source-specific
+        - REQUEST_VALUE_WITHOUT_PROVABLE_PRESTATE also requires a structured preStateSearch
+      reasonCodeEnum:
+        - NON_BUSINESS_WRITE
+        - ROLLED_BACK_BEFORE_OBSERVABLE_COMMIT
+        - REQUEST_VALUE_WITHOUT_PROVABLE_PRESTATE
+        - NO_PERSISTED_BUSINESS_STATE
+        - DUPLICATE_MUTATION
+        - REMOTE_AUTHORITY_ONLY
+        - INSUFFICIENT_EVIDENCE
+      closureRule: UNRESOLVED is forbidden in a verified annotation batch
+      censusClosureRule:
+        - every State Mutation references one or more stateMutationCandidates from the independent census
+        - every stateMutationCandidate is referenced by at least one annotated State Mutation
+        - censusRefs are unique inside one State Mutation
+    reachability:
+      dispositionEnum: [PROVEN, NO_ENTRYPOINT_PATH, UNRESOLVED]
+      provenRule:
+        - triggeringOperationRefs is non-empty
+        - operationReachability contains exactly one item for every triggeringOperationRef
+        - every callPath starts with matching Operation sourceEvidence
+        - every callPath ends with State Mutation sourceEvidence
+        - adjacent callPath symbols form source-locatable calls
+        - each callee appears as an invocation, not only as a named argument, field, assignment, or text occurrence
+        - Kotlin interface dispatch, extension functions, overloads, and scope-function receivers are resolved before a path is accepted or rejected
+      noEntrypointRule:
+        - triggeringOperationRefs and operationReachability are empty
+        - groundTruthDisposition.kind is EXCLUDED
+        - noEntrypointProof contains candidateEvidence, searchedOperationKinds, and reason
+        - searchedOperationKinds exactly equals the set of kinds present in the Operation census
+        - no direct or transitive source call path connects a searched Operation to a candidate symbol
+      unresolvedRule: forbidden in a verified annotation batch
+      operationReachabilityItemRequiredFields: [operationRef, callPath]
+    preStateProof:
+      requiredFields: [kind, expression, sourceLocation, evidence, coveredStates]
+      kindEnum: [GUARD, QUERY_RESULT, CONSTRUCTOR_DEFAULT, INVARIANT, UNGUARDED_FINITE_DOMAIN]
+      rules:
+        - expression is present at sourceLocation after whitespace-only normalization
+        - coveredStates contains exactly stateBefore for this Mutation record
+        - UNGUARDED_FINITE_DOMAIN also requires domainId, domainValues, domainEvidence, and excludedDomainValues
+        - sibling records with one domainId plus explicit exclusions cover the entire declared finite domain without overlap
+    postStateProof:
+      requiredFields: [expression, sourceLocation, evidence, provesState]
+      rules:
+        - expression is the source assignment or construction that proves stateAfter
+        - provesState exactly equals the Mutation stateAfter
+    excludedPreStateSearch:
+      requiredWhen: groundTruthDisposition.reasonCode == REQUEST_VALUE_WITHOUT_PROVABLE_PRESTATE
+      requiredFields: [guardEvidence, queryEvidence, constructorEvidence, invariantEvidence, finiteDomainEvidence, callerEvidence, reason]
+      rules:
+        - every evidence field is an explicit list using src/relative/path.ext#symbol
+        - callerEvidence is non-empty and identifies the reachable caller path that was inspected
+        - at least one evidence field is non-empty
+        - an active/current-state query followed by deactivation is a QUERY_RESULT pre-state proof, not an exclusion
+        - source-proven creation uses NON_EXISTENT as the pre-state and CONSTRUCTOR_DEFAULT as its proof
+
+  outboundInteraction:
+    rootField: outboundInteractions
+    requiredFields:
+      - id
+      - callerServiceRef
+      - callerComponentRef
+      - localClientComponentRef
+      - callerOperationRefs
+      - callerReachabilityDisposition
+      - callerReachability
+      - targetServiceRef
+      - targetIdentityEvidence
+      - transport
+      - operation
+      - correlationDisposition
+      - correlationBindings
+      - locallyObservableResult
+      - remoteAuthorityTreatment
+      - usageDisposition
+      - censusRefs
+      - sourceEvidence
+      - behaviorOmissions
+      - reviewStatus
+    transportEnum: [REST, GRAPHQL, RPC, KAFKA, PERSISTENT_TASK, IN_PROCESS_EVENT]
+    correlationDispositionEnum: [BOUND, NO_EXPLICIT_BINDING, UNRESOLVED]
+    correlationRules:
+      - BOUND requires at least one correlationBindings item
+      - every BOUND binding requires evidence proving the concrete local-to-target field flow
+      - NO_EXPLICIT_BINDING requires an empty correlationBindings list and correlationAbsenceProof
+      - NO_EXPLICIT_BINDING is invalid when inspected request construction exposes a concrete identifier-like field
+      - UNRESOLVED is forbidden in a verified annotation batch
+    correlationAbsenceProof:
+      requiredFields: [inspectedRequestEvidence, reason]
+      rule: inspectedRequestEvidence anchors the request or message construction inspected for correlation fields
+    correlationBinding:
+      requiredFields: [localField, targetField, semanticKey, evidence]
+    locallyObservableResult:
+      requiredFields: [success, failure, successEvidence, failureEvidence]
+      sourceSpecificRule:
+        - success describes the concrete acknowledgement, response, or persisted task visible to the caller
+        - failure describes the concrete exception, failed response, or retry state visible to the caller
+        - successEvidence and failureEvidence anchor those caller observations to source
+        - generic generated templates are forbidden
+    atomicityRule:
+      - one Interaction represents one concrete remote command, query, event type, or persistent task type
+      - operation and targetOperationHint must not combine alternatives with or/and-or/eller
+      - REST, GraphQL, and RPC operation cannot be a generic transport API such as postForEntity or exchange
+      - PERSISTENT_TASK requires taskType and operation must name that task type, not save, persist, or createTask
+      - multiple callerOperationRefs are allowed only when callerConvergence.kind == SAME_CLIENT_OPERATION
+    serviceIdentityRule:
+      - callerServiceRef identifies the current deployable service
+      - callerComponentRef identifies the local component that initiates the call
+      - localClientComponentRef identifies the local client, producer, or task repository wrapper
+      - targetServiceRef identifies the remote deployable system, topic authority, or persistent task queue, never a local wrapper class
+      - targetServiceRef must differ from callerComponentRef and localClientComponentRef
+      - targetIdentityEvidence is non-empty and proves the service, topic, or queue identity from source
+      - localClientComponentRef cannot be this
+      - sequential oi-N ids and synthetic *-remote-authority targets are forbidden
+    callerConvergence:
+      requiredWhen: callerOperationRefs contains more than one item
+      requiredFields: [kind, sharedEvidence, reason]
+      kindEnum: [SAME_CLIENT_OPERATION]
+      sharedEvidenceRule: every item uses src/relative/path.ext#symbol and identifies the shared client operation
+      pathRule: every callerReachability.callPath contains at least one sharedEvidence item
+    callerReachability:
+      dispositionEnum: [PROVEN, NO_ENTRYPOINT_PATH, UNRESOLVED]
+      provenRule:
+        - callerOperationRefs is non-empty
+        - callerReachability contains exactly one item for every callerOperationRef
+        - every callPath starts with matching Operation sourceEvidence
+        - every callPath ends with Interaction sourceEvidence
+        - adjacent callPath symbols form source-locatable calls
+        - each callee appears as an invocation, not only as a named argument, field, assignment, or text occurrence
+      noEntrypointRule:
+        - callerOperationRefs and callerReachability are empty
+        - usageDisposition.kind is SUPPORTING_ONLY or EXCLUDED
+        - noEntrypointProof contains candidateEvidence, searchedOperationKinds, and reason
+        - searchedOperationKinds exactly equals the set of kinds present in the Operation census
+        - no direct or transitive source call path connects a searched Operation to a candidate symbol
+      unresolvedRule: forbidden in a verified annotation batch
+      callerReachabilityItemRequiredFields: [operationRef, callPath]
+    remoteAuthorityTreatmentEnum: [LOCAL_OBSERVATION_ONLY]
+    usageDisposition:
+      requiredFields: [kind, behaviorRefs, reason]
+      kindEnum: [REFERENCED_BY_BEHAVIOR, SUPPORTING_ONLY, EXCLUDED, UNRESOLVED]
+      referenceRule: REFERENCED_BY_BEHAVIOR requires non-empty behaviorRefs
+      closureRule: UNRESOLVED is forbidden in a verified annotation batch
+    censusClosureRule:
+      - every Interaction references one or more outboundInteractionCandidates from the independent census
+      - every outboundInteractionCandidate is referenced by at least one annotated Interaction
+      - a persistent outbox, scheduler row, or task row crossing an asynchronous boundary is modeled as transport PERSISTENT_TASK
+      - wrapper and direct transport candidates for the same semantic call converge through one Interaction.censusRefs
+      - one outboundInteractionCandidate cannot be claimed by multiple Interactions
+      - Interactions with the same transport, target, operation, and task type cannot be duplicated
+
+  behaviorOmission:
+    purpose: Explicitly adjudicate an Operation-reachable Mutation or Interaction intentionally left outside one Behavior boundary.
+    requiredFields: [behaviorRef, operationRefs, reasonCode, sourceFacts, reason, evidence]
+    reasonCodeEnum:
+      - TECHNICAL_OBSERVABILITY
+      - AUTHORIZATION_OR_AUDIT_ONLY
+      - DUPLICATE_ATOMIC_BOUNDARY
+      - NON_BUSINESS_PERSISTENCE
+      - ROLLED_BACK_BEFORE_OBSERVABLE_COMMIT
+      - OUTSIDE_BEHAVIOR_BOUNDARY
+    rules:
+      - operationRefs exactly equals the triggering or caller Operations that connect this effect to behaviorRef
+      - one effect cannot both be referenced by and omitted from the same Behavior
+      - unrelated or unknown Behavior references are forbidden
+
+  behaviorDocument:
+    rootField: behavior
+    requiredDocumentFields: [schemaVersion, projectRef, annotationStatus, behavior]
+    schemaVersion: "2.4"
+    documentRules:
+      - document projectRef equals behavior.projectRef
+    requiredBehaviorFields:
+      - id
+      - projectRef
+      - name
+      - goal
+      - triggers or legacy trigger
+      - scenarios and/or scenarioTemplates
+      - branchCoverage
+      - evidence
+      - review
+    effectScope:
+      enum: [LOCAL_STATE, CROSS_SERVICE]
+      compatibilityDefault: LOCAL_STATE
+      rules:
+        - LOCAL_STATE requires at least one real Transition across its Scenarios
+        - CROSS_SERVICE may use empty stateBindings and state maps but requires at least one INTERACTION, CREATE_TASK, or PUBLISH_EVENT step
+        - CROSS_SERVICE never invents a local Aggregate transition merely to satisfy Behavior shape
+
+    triggers:
+      shape: non-empty list
+      itemRequiredFields: [operationRef, role, evidence]
+      roleEnum: [PRIMARY, ALTERNATIVE_ENTRYPOINT]
+      uniquenessRule: operationRef is unique inside the Behavior
+    legacyTrigger:
+      field: trigger
+      requiredFields: [operationRef, evidence]
+      compatibilityRule: accepted for migration only; new 2.4 annotations use triggers
+
+    scenario:
+      requiredFields:
+        - id
+        - kind
+        - stateBindings
+        - initialState
+        - steps
+        - finalState
+        - outcome
+        - evidence
+      kindEnum: [MAIN, ALTERNATIVE, FAILURE, RECOVERY]
+      stateBinding:
+        requiredFields: [aggregateRef, instanceRef, stateDimension]
+      stateMapRule:
+        - initialState and finalState keys exactly equal stateBindings keys
+        - every state value is concrete in a verified Behavior
+        - every state value is supported by enum, constant, constructor, guard, query, or assignment source evidence
+
+    scenarioTemplate:
+      rootField: scenarioTemplates
+      requiredFields: [id, exactly one of parameters or cases, scenario]
+      parameter:
+        requiredFields: [values]
+        rules:
+          - values is a non-empty list of unique concrete strings
+          - every {parameterName} placeholder resolves after Cartesian expansion
+          - use parameters only when every Cartesian combination is source-valid and shares the same evidence mapping
+      cases:
+        shape: non-empty list of mappings
+        rules:
+          - every case contains a unique concrete caseId
+          - all cases expose the same placeholder keys
+          - use cases when task type, Interaction, target operation, outcome, or evidence are correlated one-to-one
+          - parameters and cases are mutually exclusive
+      expansionRule:
+        - expand templates in memory before validating Scenario rules and state continuity
+        - logical coverage counts one template while expanded coverage counts all concrete combinations
+        - generated Scenario ids must be unique across direct and expanded Scenarios
+
+    steps:
+      commonRequiredFields: [id, kind, evidence]
+      transitionStep:
+        kind: TRANSITION
+        requiredFields: [id, kind, stateRef, stateMutationRef, from, to, evidence]
+        rules:
+          - stateRef exists in scenario.stateBindings
+          - stateMutationRef exists and has INCLUDED disposition
+          - state binding and from/to equal the referenced State Mutation
+          - from and to are concrete and different
+      interactionStep:
+        kinds: [INTERACTION, CREATE_TASK, PUBLISH_EVENT]
+        requiredFields: [id, kind, interactionRef, evidence]
+        rules:
+          - interactionRef exists in outbound-interactions.yaml
+          - step evidence overlaps the referenced Interaction sourceEvidence after template expansion
+      otherStepKinds:
+        - READ
+        - VALIDATE
+        - DECISION
+        - ACTION
+        - CONSUME_EVENT
+        - WAIT
+        - RETURN
+
+    branchCoverage:
+      shape: non-empty list
+      itemRequiredFields: [id, condition, sourceCondition, expectedInitialState, effectRefs, disposition, scenarioRefs, evidence]
+      dispositionEnum: [SCENARIO, EXCLUDED, UNRESOLVED]
+      rules:
+        - SCENARIO requires one or more scenarioRefs
+        - scenarioRefs resolve to direct Scenario ids or Scenario Template ids
+        - EXCLUDED requires empty scenarioRefs plus reasonCode, sourceFacts, and reason
+        - UNRESOLVED requires reasonCode == INSUFFICIENT_EVIDENCE and is forbidden in a verified batch
+        - every direct Scenario and Scenario Template is referenced by branchCoverage
+        - sourceCondition is a mapping with kind, expression, and sourceLocation
+        - sourceCondition.expression is an exact fragment at sourceLocation after whitespace-only normalization
+        - sourceCondition.expression records one exact source predicate, else arm, early return, or thrown business exception
+        - a compound predicate containing or, eller, or || is valid when the complete expression occurs at one sourceLocation
+        - independent conditions at different source locations remain separate branch records
+        - scenario arm, guard arm, branch arm, Scenario ids, and natural-language branch labels are forbidden expressions
+        - sourceCondition.sourceLocation path overlaps branch evidence and uses src/relative/path.ext:startLine-endLine
+        - expectedInitialState maps each relevant stateRef to one concrete value or an explicit list of concrete values
+        - every referenced expanded Scenario initialState is permitted by expectedInitialState
+        - the same Scenario reference cannot be reused by branches with different expectedInitialState maps
+        - effectRefs.stateMutationRefs and effectRefs.interactionRefs equal the union of effects in referenced direct or expanded Scenarios
+      sourceCondition:
+        requiredFields: [kind, expression, sourceLocation]
+        kindEnum: [PREDICATE, ELSE, EARLY_RETURN, THROW, UNCONDITIONAL]
+      effectRefs:
+        requiredFields: [stateMutationRefs, interactionRefs]
+
+    outcome:
+      requiredFields: [kind, commitDisposition, evidence]
+      kindEnum: [SUCCESS, ACCEPTED, BUSINESS_FAILURE, PARTIAL_FAILURE, RECOVERED, COMPENSATED]
+      commitDispositionEnum: [COMMITTED, NO_CHANGE, ROLLED_BACK, PARTIAL_COMMIT, ASYNC_ACCEPTED]
+      rules:
+        - SUCCESS or ACCEPTED with Transition uses COMMITTED or ASYNC_ACCEPTED
+        - a successful zero-Transition idempotent path uses NO_CHANGE or ASYNC_ACCEPTED
+        - BUSINESS_FAILURE with one or more recorded Transitions uses COMMITTED
+        - BUSINESS_FAILURE without recorded Transitions uses ROLLED_BACK or NO_CHANGE
+        - PARTIAL_FAILURE uses PARTIAL_COMMIT
+
+    review:
+      requiredFields: [status, contaminationStatus]
+      statusEnum: [UNREVIEWED, VERIFIED, GOLD]
+      contaminationStatusEnum: [CLEAN, CONTAMINATED]
+      rules:
+        - generated annotations remain UNREVIEWED
+        - VERIFIED requires non-empty reviewedBy and reviewEvidence
+        - GOLD requires at least two distinct reviewedBy entries and non-empty reviewEvidence
+
+  invariants:
+    behaviorTransitionRule: At least one Scenario in each Behavior contains a TRANSITION.
+    continuityScope: scenario plus stateRef, whose binding is aggregateRef plus instanceRef plus stateDimension
+    continuityExpression:
+      - first.from == scenario.initialState[stateRef]
+      - transition[i].from == transition[i-1].to for the same stateRef
+      - scenario.finalState[stateRef] == last.to
+      - untransitioned stateRefs keep initialState equal to finalState
+    zeroTransitionScenarioRules:
+      common:
+        - scenario.initialState == scenario.finalState
+        - steps is non-empty
+      failure:
+        - scenario.kind == FAILURE
+        - scenario.outcome.kind == BUSINESS_FAILURE
+        - at least one step kind is VALIDATE, DECISION, or RETURN
+      successfulNoChange:
+        - scenario.kind is MAIN or ALTERNATIVE
+        - scenario.outcome.kind is SUCCESS or ACCEPTED
+        - at least one step kind is RETURN, DECISION, or INTERACTION
+    crossFileClosure:
+      - every reference resolves
+      - every INCLUDED State Mutation is referenced by a Behavior TRANSITION
+      - every Operation referenced by an INCLUDED State Mutation is DIRECT_BEHAVIOR or MERGED_INTO
+      - every REFERENCED_BY_BEHAVIOR Interaction is referenced by a Behavior step
+      - every BEHAVIOR_TRIGGER Operation has a resolved behaviorDisposition
+      - every Behavior trigger Operation references that Behavior in its disposition
+      - exact Scenario bodies are not duplicated across different Behaviors; merge equivalent entrypoints with multiple triggers
+      - every independent State Mutation census candidate is adjudicated through censusRefs
+      - every independent Outbound Interaction census candidate is adjudicated through censusRefs
+      - every Mutation reachable from a Behavior-triggering Operation is either a TRANSITION in that Behavior or has one source-backed behaviorOmission
+      - every Interaction reachable from a Behavior-triggering Operation is either a Scenario step in that Behavior or has one source-backed behaviorOmission
+
+  qualityGates:
+    genericAdjudicationReasonCount: 0
+    normalizedTemplateSimilarityReviewWarningThreshold: 0.85
+    unresolvedBranchCoverageCount: 0
+    nonAtomicInteractionCount: 0
+    uncoveredStateMutationCensusCount: 0
+    uncoveredOutboundInteractionCensusCount: 0
+    interactionEvidenceMismatchCount: 0
+    unanchoredOrArtificiallyMergedSourceBranchCount: 0
+    exactCrossBehaviorScenarioDuplicateCount: 0
+    directScenarioExpansionWarningThreshold: 20
+    placeholderSourceConditionCount: 0
+    unreachableMutationOperationReferenceCount: 0
+    unreachableInteractionCallerReferenceCount: 0
+    branchEffectMismatchCount: 0
+    inconsistentOutcomeCommitDispositionCount: 0
+    inconsistentOperationClassificationCount: 0
+    dominantExcludedReasonCodeReviewWarningThreshold: 0.70
+    missingStructuredPreStateProofCount: 0
+    missingNoEntrypointProofCount: 0
+    unadjudicatedReachableBehaviorEffectCount: 0
+    syntheticInteractionIdentityCount: 0
+    missingInteractionIdentityOrResultEvidenceCount: 0
+    missingCorrelationAbsenceProofCount: 0
+    genericPersistentTaskTypeCount: 0
+    completionWarningCount: 0

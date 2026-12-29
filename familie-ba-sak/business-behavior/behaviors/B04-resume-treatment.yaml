@@ -1,0 +1,83 @@
+behavior:
+  id: B04
+  name: 恢复人工暂停处理
+  goal: 关闭活动人工暂停记录，将处理恢复为调查状态并重新设置工作任务期限。
+  trigger: op.behandling.resume
+  services: [svc.familie-ba-sak, svc.oppgave]
+  aggregates: [agg.behandling, agg.pause-record]
+  initialState: {agg.behandling: SATT_PÅ_VENT, agg.pause-record: ACTIVE}
+
+  chain:
+    - id: validate-resume
+      require:
+        condition: 存在活动人工暂停记录，且处理状态为 SATT_PÅ_VENT。
+        aggregate: agg.behandling
+      evidence: [ev.pause.validation, ev.pause.service]
+    - id: close-pause-record
+      transition:
+        ref: tr.pause-record.close
+        aggregate: agg.pause-record
+        from: ANY
+        to: CLOSED
+        operation: op.behandling.resume
+        effect: 将暂停标为非活动并记录恢复日期。
+      evidence: [ev.pause.service, ev.pause.entity]
+    - id: resume-treatment
+      transition:
+        ref: tr.behandling.resume
+        aggregate: agg.behandling
+        from: SATT_PÅ_VENT
+        to: UTREDES
+        operation: op.behandling.resume
+        effect: 恢复处理调查状态。
+      evidence: [ev.pause.service]
+    - invoke:
+        operation: op.external.oppgave.update
+        interaction: ix.ba-to-oppgave.update
+        purpose: 将开放工作任务期限改为当前日期加一天。
+      evidence: [ev.pause.service, ev.work-item.service]
+    - return: outcome.resume.success
+      evidence: [ev.pause.controller]
+
+  alternatives:
+    - id: machine-wait-rejected
+      name: 机器暂停不能人工恢复
+      when: 处理状态为 SATT_PÅ_MASKINELL_VENT。
+      chain:
+        - id: validate-machine-wait
+          require:
+            condition: 人工恢复入口不接受机器暂停状态。
+            aggregate: agg.behandling
+          evidence: [ev.pause.validation, ev.pause.test]
+        - return: outcome.resume.rejected
+          evidence: [ev.pause.validation, ev.error.mapping]
+
+  outcomes:
+    - id: outcome.resume.success
+      kind: SUCCESS
+      paths: [main]
+      result: 暂停关闭且处理恢复调查。
+      observable: 查询处理返回 UTREDES，暂停记录不再活动。
+      finalState: {agg.behandling: UTREDES, agg.pause-record: CLOSED}
+      evidence: [ev.pause.service, ev.pause.test]
+    - id: outcome.resume.rejected
+      kind: BUSINESS_FAILURE
+      paths: [machine-wait-rejected]
+      result: 机器暂停处理保持不变。
+      observable: API 返回不允许恢复机器暂停的 FunksjonellFeil。
+      finalState: {agg.behandling: SATT_PÅ_MASKINELL_VENT}
+      failure:
+        failingStep: validate-machine-wait
+        discriminator: SettPåVentUtils rejects SATT_PÅ_MASKINELL_VENT
+        condition: 调用人工恢复入口处理机器暂停记录。
+        violatedRule: 机器暂停必须由对应自动处理链恢复。
+      evidence: [ev.pause.validation, ev.pause.test]
+
+  bindings:
+    - id: binding.resume-treatment
+      from: trigger.path.behandlingId
+      to: close-pause-record.aggregate.behandlingId
+      meaning: 关闭的暂停记录和恢复的处理必须属于同一 behandlingId。
+      evidence: [ev.pause.controller, ev.pause.service]
+  evidence: [ev.pause.controller, ev.pause.service, ev.pause.validation, ev.pause.test]
+  confidence: HIGH

@@ -1,0 +1,31 @@
+profile: batch
+aspectKey: batch
+content:
+  batchDefinitions:
+    - id: batch.reconciliation
+      name: 一致性对账数据块批次
+      operationRef: op.task.reconciliation-start
+      itemIdentity: transaksjonsId plus chunkNr
+      itemContractRef: ct.task.reconciliation-data
+      processingPolicy: create one persistent data task per DataChunk and allow idempotent handler reruns
+      aggregationPolicy: finish only when every DataChunk has erSendt=true
+      ordering: start message precedes data tasks and finish message follows all sent chunks
+      checkpointRef: checkpoint.reconciliation-chunks
+      evidenceRefs: [ev.reconciliation.tasks, ev.reconciliation.finish-task, ev.reconciliation.test]
+  checkpoints:
+    - id: checkpoint.reconciliation-chunks
+      name: 数据块发送检查点
+      batchRef: batch.reconciliation
+      positionExpression: DataChunk.erSendt for every transaksjonsId and chunkNr
+      persistence: relational DataChunk records and processering tasks
+      resumePolicy: rerun only unsent data chunks; finish task waits while any remain
+      evidenceRefs: [ev.reconciliation.tasks, ev.reconciliation.finish-task]
+  itemOutcomePolicies:
+    - id: item-policy.reconciliation
+      name: 对账数据块结果策略
+      batchRef: batch.reconciliation
+      successOutcomeRef: outcome.reconciliation.finished
+      failureErrorRefs: [error.reconciliation.pending]
+      continueOnFailure: true
+      retryPolicyRef: retry.reconciliation-finish
+      evidenceRefs: [ev.reconciliation.tasks, ev.reconciliation.finish-task]

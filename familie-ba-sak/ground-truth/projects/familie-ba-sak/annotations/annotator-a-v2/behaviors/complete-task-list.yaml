@@ -1,0 +1,109 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.complete-task-list",
+    "projectRef": "familie-ba-sak",
+    "name": "Complete task list",
+    "goal": "For each requested task, complete it remotely and persist the local completion flag.",
+    "trigger": {
+      "operationRef": "op.http.forvalter-controller.ferdigstill-liste-med-oppgaver",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt#ForvalterController.ferdigstillListeMedOppgaver"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "per-task-success",
+        "kind": "MAIN",
+        "stateBindings": {
+          "taskState": {
+            "aggregateRef": "Oppgave",
+            "instanceRef": "currentTask",
+            "stateDimension": "completionStatus"
+          }
+        },
+        "initialState": {
+          "taskState": "OPEN"
+        },
+        "steps": [
+          {
+            "id": "complete-remote-task",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-task-completion-remote",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt#ferdigstillOppgave"
+            ]
+          },
+          {
+            "id": "mark-local-task-complete",
+            "kind": "TRANSITION",
+            "stateRef": "taskState",
+            "stateMutationRef": "sm-oppgave-complete-local",
+            "from": "OPEN",
+            "to": "COMPLETED",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt#ferdigstillOppgave"
+            ]
+          }
+        ],
+        "finalState": {
+          "taskState": "COMPLETED"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt#ferdigstillListeMedOppgaver"
+        ]
+      },
+      {
+        "id": "per-task-remote-failure",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "taskState": {
+            "aggregateRef": "Oppgave",
+            "instanceRef": "currentTask",
+            "stateDimension": "completionStatus"
+          }
+        },
+        "initialState": {
+          "taskState": "OPEN"
+        },
+        "steps": [
+          {
+            "id": "attempt-remote-completion",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-task-completion-remote",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt#ferdigstillOppgave"
+            ]
+          },
+          {
+            "id": "record-item-failure",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt#ferdigstillListeMedOppgaver"
+            ]
+          }
+        ],
+        "finalState": {
+          "taskState": "OPEN"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt#ferdigstillListeMedOppgaver"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt#ForvalterController.ferdigstillListeMedOppgaver"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

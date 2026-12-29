@@ -1,0 +1,145 @@
+dslVersion: 0.2.8
+profile: sbr-source-v1
+kind: Endpoint
+id: op.http.quartzList
+method: GET
+routes:
+  - /jobDetails
+scope: EXTENSION_ONLY
+purpose: 枚举 Quartz 调度详情，仅扩展部署有效。
+source:
+  path: src/quartz-api/src/main/java/com/github/chrisgleissner/springbatchrest/api/quartz/jobdetail/JobDetailController.java
+  handler: com.github.chrisgleissner.springbatchrest.api.quartz.jobdetail.JobDetailController#all(Boolean,String)
+  lines:
+    start: 34
+    end: 41
+  baselineRef: source-manifest.yaml
+  treeSha256: 2fc0cf5619736cbf9462312f5824ea401d3f6d0a17e2a3093135778d4b82689a
+availability:
+  sourceSet: MAIN
+  conditions:
+    - com.github.chrisgleissner.springbatchrest.enabled = true 或未配置
+    - 另需 quartz-api、Scheduler 类和 Quartz 自动配置
+  evidence:
+    - quartzPom
+    - quartzScan
+transport:
+  produces: application/hal+json
+  authentication: 当前示例未见显式身份守卫，部署层另验
+  advice: 默认启用 controllerAdvice。框架反序列化、类型绑定、媒体协商状态不在应用异常映射中。
+inputs:
+  - id: enabled
+    type: Boolean
+    location: QUERY
+    name: enabled
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: nextFireTime 是否早于当前时间加一年
+    validation: []
+    evidence:
+      - quartzFilter
+  - id: springBatchJobName
+    type: String
+    location: QUERY
+    name: springBatchJobName
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: 精确匹配 JobDataMap 中的 Spring 作业名
+    validation: []
+    evidence:
+      - quartzFilter
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    nullable: false
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    evidence:
+      - quartzList
+  - id: response
+    location: RESPONSE_BODY
+    pointer: ''
+    type: CollectionModel<JobDetailResource>
+    semantics: 首触发器的时间，Spring 作业名与 Cron 表达式可缺失
+    evidence:
+      - quartzWire
+      - quartzLookup
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+  - id: apiError
+    location: RESPONSE_BODY
+    pointer: ''
+    type: ApiError(status,message,exception,detail)
+    nullable: false
+    availableWhen: 默认 Advice 构造错误体时
+    semantics: 与作业执行资源分开解码
+    evidence:
+      - exception
+      - batchError
+      - noExecution
+flow:
+  - kind: ACTION
+    id: inspect
+    action: READ
+    target: 遍历组和键，逐个提取首触发器、JobDataMap 与可选 Cron，TreeSet 排序后过滤。
+    with:
+      enabled:
+        ref: $endpoint.inputs.enabled
+      name:
+        ref: $endpoint.inputs.springBatchJobName
+    result: {}
+    evidence:
+      - quartzFilter
+      - quartzLookup
+      - quartzOrder
+  - id: ok
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        meaning: 返回含 self 的 HAL 资源
+        code: null
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition: []
+    evidence:
+      - quartzList
+      - quartzWire
+      - quartzTest
+effects:
+  - 只读，无显式调度修改
+exceptions:
+  - when: 无首触发器或调度器异常，列表筛选还可能读取空 Optional 或空时间。包装 RuntimeException，默认 Advice 生效时为 500。
+    status: 500
+    body: ApiError
+    evidence:
+      - quartzLookup
+      - quartzFilter
+      - exception
+  - when: 未被框架专用处理器或下列专用映射处理且进入 handleAnyException 的 Exception
+    status: 500
+    body: ApiError
+    evidence:
+      - exception
+continuations: []
+tests:
+  - quartzTest
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+unresolved:
+  - QUARTZ_SCOPE

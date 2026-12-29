@@ -1,0 +1,66 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: IN_PROGRESS
+releaseStatus: ANNOTATOR_A_V7_DRAFT_PENDING_INDEPENDENT_REVIEW
+behavior:
+  id: gt.familie-ba-sak.create-complaint-reassessment
+  projectRef: familie-ba-sak
+  name: Opprette klagerevurdering
+  goal: Opprette revurdering med årsak KLAGE når fagsaken kan revurderes.
+  effectScope: LOCAL_STATE
+  triggers:
+  - operationRef: op.http.ekstern-klage-controller.opprett-revurdering-klage
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#opprettRevurderingKlage
+  scenarios:
+  - id: source-proven-main
+    kind: MAIN
+    stateBindings:
+      state1:
+        aggregateRef: Behandling
+        instanceRef: newTreatment
+        stateDimension: lifecycle
+    initialState: &id001
+      state1: NON_EXISTENT
+    steps:
+    - id: transition-1
+      kind: TRANSITION
+      stateRef: state1
+      stateMutationRef: sm-treatment-created
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt#lagreEllerOppdater
+    finalState:
+      state1: PERSISTED
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage
+  branchCoverage:
+  - id: source-proven-main
+    condition: Kildebevist hovedgren
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: is KanOppretteRevurdering -> opprettRevurderingKlage(fagsak)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt:104
+    expectedInitialState: *id001
+    effectRefs:
+      stateMutationRefs:
+      - sm-treatment-created
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - source-proven-main
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#opprettRevurderingKlage
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

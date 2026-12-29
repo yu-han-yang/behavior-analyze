@@ -1,0 +1,48 @@
+profile: temporal
+aspectKey: temporal
+content:
+  clocks:
+    - id: clock.system
+      name: 应用系统时钟
+      kind: SYSTEM
+      zone: application default zone
+      controllableInTests: true
+      evidenceRefs: [ev.pause.service, ev.pause.test]
+  temporalRules:
+    - id: temporal-rule.pause-deadline
+      name: 人工暂停期限规则
+      expression: frist is not before LocalDate.now(clock)
+      clockRef: clock.system
+      appliesToRefs: [op.behandling.pause, op.behandling.update-pause, inv.pause.future-deadline]
+      boundaryCases: [today is allowed, past date is rejected]
+      evidenceRefs: [ev.pause.validation, ev.pause.test]
+    - id: temporal-rule.payment-status-retry
+      name: 支付排队状态延迟
+      expression: LAGT_PÅ_KØ retries after PT1M during the first hour and PT15M thereafter
+      clockRef: clock.system
+      appliesToRefs: [op.task.poll-payment-status, B07/payment-queued/wait-payment-retry]
+      evidenceRefs: [ev.payment-status.step]
+  timers:
+    - id: timer.payment-status
+      name: 支付状态重试计时器
+      startCondition: Oppdrag status is LAGT_PÅ_KØ
+      duration: PT1M or PT15M depending on task age
+      expiryActionRef: op.task.poll-payment-status
+      clockRef: clock.system
+      persistence: processering task next execution time
+      evidenceRefs: [ev.payment-status.step, ev.payment-status.task]
+    - id: timer.reconciliation-finish
+      name: 对账结束等待计时器
+      startCondition: at least one DataChunk has erSendt=false
+      duration: PT15M
+      expiryActionRef: op.task.reconciliation-finish
+      clockRef: clock.system
+      persistence: processering task next execution time
+      evidenceRefs: [ev.reconciliation.finish-task]
+  deadlines:
+    - id: deadline.pause-record
+      name: 暂停恢复截止日
+      appliesToRefs: [agg.pause-record, op.schedule.resume-paused]
+      dueExpression: SettPåVent.frist is reached before the daily resume scan
+      escalationRef: op.schedule.resume-paused
+      evidenceRefs: [ev.pause.scheduler, ev.pause.service]

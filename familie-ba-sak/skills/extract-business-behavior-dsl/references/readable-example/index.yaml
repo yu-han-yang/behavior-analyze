@@ -1,0 +1,142 @@
+readableDslVersion: "1.0"
+model:
+  id: model.journal-example
+  name: Journal incoming example
+  domain: child-benefit
+  language: Chinese
+
+sourceScope:
+  root: src
+  included:
+    - src/main/kotlin
+    - src/test/kotlin
+  excluded: []
+  entrypointKinds: [HTTP]
+  assumptions:
+    - External service internals are not visible below this repository's src directory.
+
+catalog:
+  services:
+    - id: svc.ba-sak
+      name: familie-ba-sak
+      kind: OWNED
+      domain: child-benefit
+      operations:
+        - id: op.ba.journal-incoming
+          name: Journal an incoming document
+          kind: HTTP
+          entrypoint:
+            protocol: HTTP
+            method: POST
+            path: /api/journalposter/{journalpostId}/journalfoer
+            signature: JournalpostController.journalfoer(...)
+          evidenceRefs: [ev.ba.controller, ev.ba.service]
+      evidenceRefs: [ev.ba.application]
+
+    - id: svc.journalpost
+      name: Journal Post Service
+      kind: EXTERNAL
+      domain: document-management
+      operations:
+        - id: op.journalpost.get
+          name: Get journal post
+          kind: HTTP
+          entrypoint:
+            protocol: HTTP
+            method: GET
+            path: /journalpost/{journalpostId}
+          evidenceRefs: [ev.ba.journal-client]
+        - id: op.journalpost.update
+          name: Update journal post linkage
+          kind: HTTP
+          entrypoint:
+            protocol: HTTP
+            method: PATCH
+            path: /journalpost/{journalpostId}
+          evidenceRefs: [ev.ba.journal-client]
+      evidenceRefs: [ev.ba.journal-client]
+
+    - id: svc.task
+      name: Task Service
+      kind: EXTERNAL
+      domain: work-management
+      operations:
+        - id: op.task.complete
+          name: Complete task
+          kind: HTTP
+          entrypoint:
+            protocol: HTTP
+            method: PATCH
+            path: /tasks/{taskId}/complete
+          evidenceRefs: [ev.ba.task-client]
+      evidenceRefs: [ev.ba.task-client]
+
+  contracts: []
+
+  aggregates:
+    - id: agg.case
+      name: Case
+      identityFields: [caseId]
+      states: [OPEN, CLOSED]
+      invariants:
+        - id: inv.case.exists
+          statement: The target case exists and may receive the document.
+          evidenceRefs: [ev.ba.service]
+      transitions: []
+      evidenceRefs: [ev.ba.service]
+
+    - id: agg.journal-post
+      name: JournalPost
+      identityFields: [journalpostId]
+      states: [RECEIVED, UPDATED]
+      invariants: []
+      transitions:
+        - id: tr.journal-post.update
+          from: RECEIVED
+          to: UPDATED
+          triggerOperationRef: op.ba.journal-incoming
+          effect: Associate the journal post with the target case.
+          evidenceRefs: [ev.ba.service, ev.ba.journal-client]
+      evidenceRefs: [ev.ba.service]
+
+    - id: agg.task
+      name: Task
+      identityFields: [taskId]
+      states: [OPEN, COMPLETED]
+      invariants: []
+      transitions:
+        - id: tr.task.complete
+          from: OPEN
+          to: COMPLETED
+          triggerOperationRef: op.ba.journal-incoming
+          effect: Complete the related work item.
+          evidenceRefs: [ev.ba.service, ev.ba.task-client]
+      evidenceRefs: [ev.ba.service]
+
+  interactions:
+    - id: ix.ba-to-journalpost.get
+      name: Fetch journal post
+      callerServiceRef: svc.ba-sak
+      calleeServiceRef: svc.journalpost
+      targetOperationRef: op.journalpost.get
+      mode: SYNC
+      transport: HTTP
+      evidenceRefs: [ev.ba.journal-client]
+
+    - id: ix.ba-to-journalpost.update
+      name: Update journal post
+      callerServiceRef: svc.ba-sak
+      calleeServiceRef: svc.journalpost
+      targetOperationRef: op.journalpost.update
+      mode: SYNC
+      transport: HTTP
+      evidenceRefs: [ev.ba.journal-client]
+
+    - id: ix.ba-to-task.complete
+      name: Complete related task
+      callerServiceRef: svc.ba-sak
+      calleeServiceRef: svc.task
+      targetOperationRef: op.task.complete
+      mode: SYNC
+      transport: HTTP
+      evidenceRefs: [ev.ba.task-client]

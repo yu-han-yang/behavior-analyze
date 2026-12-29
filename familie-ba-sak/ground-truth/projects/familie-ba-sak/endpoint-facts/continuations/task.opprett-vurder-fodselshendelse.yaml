@@ -1,0 +1,452 @@
+dslVersion: 0.2.1
+kind: Continuation
+id: task.opprett-vurder-fodselshendelse
+purpose: Create external manual birth-event task; write returned ID only to Task metadata
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettVurderFødselshendelseKonsekvensForYtelseOppgave.kt
+  handler: doTask
+  lines: &id001
+    start: 24
+    end: 31
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Processing library dispatch and task commit/selection runtime UNKNOWN
+  correlation: Task identity+execution attempt; payload fields as declared
+executionBoundary:
+  root: One worker doTask invocation
+  http: Independent of scheduling HTTP
+  transaction: No doTask annotation unless explicitly specified; engine outer transaction UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task; JSON DTO named in decode
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: &id002 []
+  semantics: task
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettVurderFødselshendelseKonsekvensForYtelseOppgave.kt
+    handler: OpprettVurderFødselshendelseKonsekvensForYtelseOppgave
+    lines: *id001
+outputs: *id002
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: readValue<OpprettVurderFødselshendelseKonsekvensForYtelseOppgaveTaskDTO>(task.payload)
+  with:
+    payload: {ref: $continuation.inputs.task.payload}
+  evidence: &id005
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettVurderFødselshendelseKonsekvensForYtelseOppgave.kt
+    handler: doTask
+    lines: *id001
+  result:
+    dto:
+      type: ident:AktørId,oppgavetype:Oppgavetype,beskrivelse:String
+  onFailure:
+  - when: readValue persisted DTO throws
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http: {status: NOT_APPLICABLE, bodyPresent: NOT_APPLICABLE}
+      business: {status: NOT_EVALUATED, meaning: Birth-event manual-task payload was not decoded}
+      background: {status: FAILED, continuationRefs: []}
+      failures:
+      - {kind: TECHNICAL, step: decode, reason: DTO decoding failed, exception: Actual mapper exception subtype UNKNOWN, propagation: No worker catch}
+      effectDisposition: []
+    control: {kind: PROPAGATE_FAILURE}
+- id: deadlineToday
+  kind: ACTION
+  action: COMPUTE
+  target: LocalDate.now evaluated while preparing the service call, once in this doTask invocation
+  with: {}
+  result:
+    date: LocalDate; current runtime default-zone clock date, not scheduling date
+  evidence: *id005
+- id: createRemote
+  kind: ACTION
+  action: SYNC_CALL
+  target: OppgaveService.opprettOppgaveForFødselshendelse; remote request, ID conversion, counter update, then returned ID
+  with:
+    ident: {ref: $steps.decode.result.dto.ident}
+    oppgavetype: {ref: $steps.decode.result.dto.oppgavetype}
+    beskrivelse: {ref: $steps.decode.result.dto.beskrivelse}
+    fristForFerdigstillelse: {ref: $steps.deadlineToday.result.date}
+  evidence: &id003
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+    handler: OppgaveService.opprettOppgaveForFødselshendelse
+    lines: {start: 134, end: 163}
+  flow:
+  - id: request
+    kind: ACTION
+    action: COMPUTE
+    target: OpprettOppgaveRequest with AKTOERID group, BAR theme and explicit null routing fields
+    with:
+      ident: {ref: $steps.decode.result.dto.ident}
+      gruppe: {literal: AKTOERID}
+      tema: {literal: BAR}
+      oppgavetype: {ref: $steps.decode.result.dto.oppgavetype}
+      fristFerdigstillelse: {ref: $steps.deadlineToday.result.date}
+      beskrivelse: {ref: $steps.decode.result.dto.beskrivelse}
+      saksId: {literal: null}
+      behandlingstema: {literal: null}
+      enhetsnummer: {literal: null}
+    result:
+      dto: OpprettOppgaveRequest; external declaration/wire schema unavailable
+    evidence: *id003
+  - id: postTask
+    kind: ACTION
+    action: SYNC_CALL
+    target: IntegrasjonClient.opprettOppgave; URI /oppgave/opprett, JSON headers, POST, Ressurs.getDataOrThrow and success logging
+    with:
+      opprettOppgave: {ref: $steps.request.result.dto}
+    result:
+      response: OppgaveResponse from getDataOrThrow
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+      handler: IntegrasjonClient.opprettOppgave
+      lines: {start: 218, end: 232}
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+      handler: kallEksternTjenesteRessurs and handleException
+      lines: {start: 35, end: 112}
+    onFailure:
+    - when: Exception thrown inside kallEksternTjenesteRessurs try containing POST, getDataOrThrow and success logging; pre-try log failures and Error bypass this catch
+      handling: SOURCE_CATCH
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+        handler: kallEksternTjenesteRessurs and handleException
+        lines: {start: 43, end: 112}
+      flow:
+      - id: clientExceptionType
+        kind: SWITCH
+        select:
+          predicate: Runtime subtype of the caught Exception
+          args: []
+        cases:
+        - when:
+            predicate: Caught exception is RessursException
+            args: []
+          flow:
+          - id: preserveRessursException
+            kind: ACTION
+            action: COMPUTE
+            target: Log resource failure and return original RessursException from handleException; caller rethrows
+            with: {}
+            result:
+              exception: The original caught RessursException, without replacement
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+              handler: handleException
+              lines: {start: 88, end: 107}
+        - when:
+            predicate: Caught exception is HttpClientErrorException
+            args: []
+          flow:
+          - id: preserveHttpException
+            kind: ACTION
+            action: COMPUTE
+            target: Return original HttpClientErrorException from handleException; caller rethrows
+            with: {}
+            result:
+              exception: The original caught HttpClientErrorException
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+              handler: handleException
+              lines: {start: 110, end: 111}
+        default:
+          flow:
+          - id: wrapIntegrationException
+            kind: ACTION
+            action: COMPUTE
+            target: Construct IntegrasjonException with service/URI/purpose message and original throwable; caller rethrows
+            with: {}
+            result:
+              exception: IntegrasjonException retaining the original throwable
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+              handler: opprettIntegrasjonsException
+              lines: {start: 115, end: 135}
+      result:
+        http: {status: NOT_APPLICABLE, bodyPresent: NOT_APPLICABLE}
+        business: {status: UNKNOWN, meaning: Client helper maps and rethrows current Exception; no successful fallback}
+        background: {status: FAILED, continuationRefs: []}
+        failures:
+        - {kind: TECHNICAL, step: postTask, reason: Actual caught client/helper Exception is rethrown according to selected source subtype, exception: RessursException or HttpClientErrorException unchanged; otherwise IntegrasjonException with original cause, propagation: Source catch maps then propagates to createRemote failure boundary; retains original failure}
+        effectDisposition:
+        - effectRef:
+            definitionRef: task.opprett-vurder-fodselshendelse
+            effectId: manualTaskCreated
+            iterations: []
+            executionId: UNKNOWN
+          state: NOT_EXECUTED
+          when: {predicate: Actual POST was not issued before current helper failure, args: []}
+        - effectRef:
+            definitionRef: task.opprett-vurder-fodselshendelse
+            effectId: manualTaskCreated
+            iterations: []
+            executionId: UNKNOWN
+          state: RETAINED
+          when: {predicate: Remote task acknowledged before a later helper logging failure, args: []}
+        - effectRef:
+            definitionRef: task.opprett-vurder-fodselshendelse
+            effectId: manualTaskCreated
+            iterations: []
+            executionId: UNKNOWN
+          state: UNKNOWN
+          when: {predicate: Actual POST issued but remote application unconfirmed, args: []}
+      control: {kind: PROPAGATE_FAILURE}
+  - id: remoteIdString
+    kind: ACTION
+    action: COMPUTE
+    target: response.oppgaveId.toString before metric counter update
+    with:
+      response: {ref: $steps.postTask.result.response}
+    result:
+      oppgaveId: String
+    evidence: *id003
+  - id: counterMissing
+    kind: DECISION
+    condition:
+      predicate: antallOppgaveTyper[oppgavetype] == null
+      args: [{ref: $steps.decode.result.dto.oppgavetype}]
+      evidence: *id003
+    then:
+    - id: registerCounter
+      kind: ACTION
+      action: COMPUTE
+      target: Metrics.counter(oppgave.opprettet,type,oppgavetype.name), then assign counter into shared map
+      with:
+        oppgavetype: {ref: $steps.decode.result.dto.oppgavetype}
+      result:
+        counter: Registered Counter; map update is in-memory only
+      evidence: *id003
+    else: []
+  - id: counterPresent
+    kind: DECISION
+    condition:
+      predicate: antallOppgaveTyper[oppgavetype] is nonnull at the second lookup
+      args: [{ref: $steps.decode.result.dto.oppgavetype}]
+      evidence: *id003
+    then:
+    - id: incrementCounter
+      kind: ACTION
+      action: COMPUTE
+      target: Selected Counter.increment; may fail after a confirmed remote task creation
+      with:
+        oppgavetype: {ref: $steps.decode.result.dto.oppgavetype}
+      evidence: *id003
+    else: []
+  result:
+    oppgaveId:
+      type: String
+      nullable: false
+      from: {ref: $steps.remoteIdString.result.oppgaveId}
+      availableWhen: Complete service flow returns normally after metrics
+  externalEffects:
+  - id: manualTaskCreated
+    target: familie-integrasjoner/oppgave/opprett
+    action: POST external task
+    when:
+      predicate: Actual postTask remote request was issued; reaching service before request construction is insufficient
+      args: *id002
+      evidence: *id003
+    evidence: *id003
+  onFailure:
+  - when:
+      predicate: Service request construction, client helper, ID conversion or counter update throws; preserve source-mapped subtype and actual remote acknowledgement condition
+      args: *id002
+      evidence: *id003
+    handling: PROPAGATE
+    handlerEvidence: *id003
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Service failed; remote may be unreached, acknowledged before metrics failure, or unconfirmed after timeout
+      background:
+        status: FAILED
+        continuationRefs: *id002
+      failures:
+      - kind: TECHNICAL
+        step: createRemote
+        exception: Exception
+        reason: Actual service child failure, including metrics after remote acknowledgement; retain originating exception and prior remote effect
+        propagation: PROPAGATE
+        evidence: *id003
+      effectDisposition: &id007
+      - effectRef: &id004
+          definitionRef: task.opprett-vurder-fodselshendelse
+          effectId: manualTaskCreated
+          iterations: *id002
+          executionId: UNKNOWN
+        sourceStep: createRemote
+        evidence: *id003
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step createRemote; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id002
+          evidence: *id003
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id004
+        sourceStep: createRemote
+        evidence: *id003
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: RETAINED
+        when:
+          predicate: Within this execution and selected iteration, producing step createRemote; original producing
+            condition remains authoritative; actual described remote effect acknowledged according to this source
+            client; mere HTTP transport success does not establish a different business effect
+          args: *id002
+          evidence: *id003
+        reason: Local transaction exit does not reverse confirmed remote operation
+      - effectRef: *id004
+        sourceStep: createRemote
+        evidence: *id003
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step createRemote; original producing
+            condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+            including timeout/current failure
+          args: *id002
+          evidence: *id003
+        reason: Do not infer remote nonapplication or compensation
+      - effectRef: &id006
+          definitionRef: task.opprett-vurder-fodselshendelse
+          effectId: metadataChanged
+          iterations: *id002
+          executionId: UNKNOWN
+        sourceStep: metadata
+        evidence: *id005
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step metadata; original producing condition
+            remains authoritative; effect-producing operation was not reached/issued
+          args: *id002
+          evidence: *id005
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id006
+        sourceStep: metadata
+        evidence: *id005
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step metadata; original producing condition
+            remains authoritative; local/Task effect was reached but its actual owning commit/rollback, flush or
+            engine persistence is not confirmed; source-specific transaction exit rules above remain in force
+          args: *id002
+          evidence: *id005
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+    control:
+      kind: PROPAGATE_FAILURE
+- id: metadata
+  kind: ACTION
+  action: WRITE
+  target: task.metadata[oppgaveId]=returned string; no DbOppgave insert in this helper
+  with:
+    task: {ref: $continuation.inputs.task}
+    oppgaveId:
+      ref: $steps.createRemote.result.oppgaveId
+  evidence: *id005
+  localEffects:
+  - id: metadataChanged
+    target: Task in-memory metadata
+    action: put returned remote ID
+    when:
+      predicate: Remote returned
+      args: *id002
+      evidence: *id005
+    evidence: *id005
+    durability: Engine persistence UNKNOWN
+  onFailure:
+  - when: Updating task.metadata with normally returned remote ID throws
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http: {status: NOT_APPLICABLE, bodyPresent: NOT_APPLICABLE}
+      business: {status: UNKNOWN, meaning: Remote task acknowledged but local metadata update did not complete normally}
+      background: {status: FAILED, continuationRefs: []}
+      failures:
+      - {kind: TECHNICAL, step: metadata, reason: Task metadata assignment failed after remote creation, exception: Actual metadata exception subtype UNKNOWN, propagation: No worker catch}
+      effectDisposition: *id007
+    control: {kind: PROPAGATE_FAILURE}
+- id: done
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Worker body returned; remote task exists if acknowledged
+    background:
+      status: COMPLETED
+      continuationRefs: *id002
+    failures: *id002
+    effectDisposition: *id007
+continuations: *id002
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-2.yaml
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Visible source chains and per-batch control/output/effect checks completed; runtime/wire issues retained,
+      not complete semantic clearance
+unresolved:
+- id: TASK_RUNTIME
+  question: 'Pinned task processing dependency/advice unavailable: worker context, engine transaction/retry/completion
+    persistence unknown'
+  evidenceBoundary: Source task declarations and reachable local implementation
+  blocking: false
+  scope: Do not infer HTTP completion, remote deduplication or precise engine retry
+  next: Provide pinned processing source/runtime configuration
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+scheduleConstructor:
+  fields: Task type opprettVurderFødselshendelseKonsekvensForYtelseOppgave; JSON ident/oppgavetype/beskrivelse,
+    no source dedup key
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettVurderFødselshendelseKonsekvensForYtelseOppgave.kt
+    handler: opprettTask
+    lines:
+      start: 38
+      end: 52

@@ -1,0 +1,290 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: continuation.forvalter.scan-over-100
+purpose: Run detached diagnostics thread, launch independent page coroutines, then await each deferred; findings
+  only logged.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+  handler: ForvalterService
+  lines:
+    start: 143
+    end: 188
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: kotlin.concurrent.thread started by HTTP
+  activation: Actual JVM thread start; no persistence
+  correlation: Generated callId only, no query/status record
+executionBoundary:
+  root: Detached JVM thread plus runBlocking coordinator
+  transaction: No outer/source transaction; page coroutines independent
+  http: HTTP returns before completion; thread failure has no channel to HTTP
+inputs:
+- id: callId
+  location: BODY
+  name: callId
+  pointer: ''
+  type: String
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 143
+        end: 149
+  semantics: Generated HTTP correlation id
+  evidence: *id001
+outputs: &id005 []
+flow:
+- id: mdc
+  kind: ACTION
+  action: COMPUTE
+  target: MDC.put callId then runBlocking scan; no source restore finally
+  with:
+    callId: &id002
+      ref: $continuation.inputs.callId
+  evidence: *id001
+- id: firstPage
+  kind: ACTION
+  action: READ
+  target: FagsakRepository.finnLøpendeFagsaker(PageRequest.of(0,10000)), running +!archive, no sort
+  with: &id012 {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService
+    lines:
+      start: 155
+      end: 156
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+    handler: FagsakRepository
+    lines:
+      start: 48
+      end: 50
+  result: &id004
+    slice:
+      type: Slice<Long>
+      nullable: false
+- id: pages
+  kind: LOOP
+  over:
+    transform: RepeatMutableSliceWhilePageableIsPaged
+    args:
+    - ref: $steps.firstPage.result.slice
+    evidence: &id006
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 160
+        end: 174
+  item: page
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: capturePage
+    kind: ACTION
+    action: COMPUTE
+    target: Read slice.number and slice.get().toList snapshot before async launch; can be empty even current pageable
+      paged
+    with:
+      slice: &id003
+        ref: $loop.pages.item
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 161
+        end: 162
+    result:
+      caseIds:
+        type: List<Long>
+        nullable: false
+      pageNumber:
+        type: Int
+        nullable: false
+  - id: launchPage
+    kind: ASYNC_SCHEDULE
+    continuationRef: continuation.forvalter.check-payment-page
+    with:
+      caseIds:
+        ref: $steps.capturePage.result.caseIds
+      callId: *id002
+      sideNr:
+        ref: $steps.capturePage.result.pageNumber
+    mechanism: CoroutineScope(Dispatchers.Default.limitedParallelism(10)).async under one locally-created scope; source has no enclosing coroutineScope block
+    durability: IN_MEMORY
+    schedulePoint: Actual async created and deferred appended; not durable persisted Task
+    activation: Default coroutine dispatcher schedules this in-memory page body while the HTTP caller has already returned
+    result:
+      deferred:
+        type: Deferred<Unit>
+        nullable: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 157
+        end: 170
+    asyncEffects:
+    - id: pageCoroutine
+      target: continuation.forvalter.check-payment-page
+      action: START_COROUTINE
+      when: Current slice.pageable.isPaged true
+      evidence: &id009
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 160
+          end: 171
+      maximumParallelism: 10
+  - id: nextPage
+    kind: ACTION
+    action: READ
+    target: Query repository using current slice.nextPageable(), assign mutable slice, then next while checks slice.pageable.isPaged;
+      even last iteration performs next query before condition
+    with:
+      current: *id003
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 173
+        end: 174
+    result: *id004
+    cursorUpdate: Replace mutable loop source slice with this result
+    runtime: Exact last-slice.nextPageable unpaged behavior is framework-dependent; no inferred hasNext guard
+  onEmpty:
+    flow: *id005
+    meaning: Only if initial slice.pageable.isPaged false; no page jobs
+  exit:
+    normal: Stop when newly assigned slice.pageable.isPaged false
+    early: No source max-page guard/hasNext break; runtime pagination semantics bounded
+  onItemFailure:
+    handling: PROPAGATE listing/launch error
+    completed: Previously launched page work may already have run; this loop has no local catch or explicit child cancel
+    remaining: No later page query or launch occurs; actual sibling cancellation/continuation is coroutine-runtime dependent
+  evidence: *id006
+  collect:
+    deferreds: &id007
+      value:
+        ref: $steps.launchPage.result.deferred
+      ordering: Launch/source page order, not finish order
+      failure: Pagination failure can leave earlier page coroutines running without await
+  result:
+    deferreds:
+      type: Collection source-defined deferreds
+      nullable: false
+      collectionBinding: *id007
+- id: awaitPages
+  kind: LOOP
+  over:
+    ref: $steps.pages.result.deferreds
+  item: deferred
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: await
+    kind: ACTION
+    action: SYNC_CALL
+    target: If deferred cancelled logs then STILL await; await propagates cancellation/failure, no per-item catch
+    with:
+      deferred:
+        ref: $loop.awaitPages.item
+    evidence: &id008
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 176
+        end: 186
+  onEmpty:
+    flow: *id005
+    meaning: No await, source finish log
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: None unless body explicitly terminates
+  onItemFailure:
+    handling: PROPAGATE
+    completed: Effects/logs from page checks completed before the failing await remain prior effects; no local rollback is present
+    remaining: Later deferreds are not awaited after this failure; sibling execution/cancellation is coroutine-runtime dependent
+  evidence: *id008
+- id: success
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      code: null
+      meaning: All awaited page jobs completed; diagnostic logs only
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: *id005
+    failures: *id005
+    effectDisposition:
+    - effectRef: &id010
+        definitionRef: continuation.forvalter.scan-over-100
+        effectId: pageCoroutine
+        iterations:
+        - loopId: pages
+          index:
+            ref: $quantifiers.i0
+        executionId: UNKNOWN
+      sourceStep: launchPage
+      evidence: *id009
+      sourceTransactionContext: No explicit transaction or task persistence in this worker root; the page child is separately reviewed.
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: pages
+          domain: REACHED_ITERATIONS
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: RETAINED
+      when:
+        predicate: For each reached page iteration, launchPage schedules the page coroutine and this normal END is
+          reached only after every collected Deferred completes successfully; this does not imply task persistence
+          or a transaction commit
+        args: *id005
+        evidence: *id009
+      reason: The flow awaits every deferred before this END. Worker execution IDs and log-sink durability remain
+        unresolved, but they do not negate source-confirmed completion of the coroutine invocation.
+continuations:
+- id: continuation.forvalter.check-payment-page
+  definitionRef: endpoint-facts/continuations/continuation.forvalter.check-payment-page.yaml
+  with: *id012
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-Forvalter-over100.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned coroutine/framework proxy, serializer, and task-engine runtime semantics unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Library/runtime semantics including coroutine sibling cancellation; not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN

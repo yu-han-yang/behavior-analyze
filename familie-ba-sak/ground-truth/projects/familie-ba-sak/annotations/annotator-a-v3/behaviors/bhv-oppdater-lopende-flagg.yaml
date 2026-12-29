@@ -1,0 +1,146 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-oppdater-lopende-flagg",
+    "projectRef": "familie-ba-sak",
+    "name": "Avslutt utløpte løpende fagsaker",
+    "goal": "Close each running case whose award period no longer qualifies it as running.",
+    "triggers": [
+      {
+        "operationRef": "op.task-handler.oppdater-lopende-flagg.do-task",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-close-eligible-case",
+        "kind": "MAIN",
+        "stateBindings": {
+          "caseStatus": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "eachEligibleCase",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "caseStatus": "LØPENDE"
+        },
+        "steps": [
+          {
+            "id": "find-eligible-case-ids",
+            "kind": "READ",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+            ]
+          },
+          {
+            "id": "close-case",
+            "kind": "TRANSITION",
+            "stateRef": "caseStatus",
+            "stateMutationRef": "sm-expired-case-close",
+            "from": "LØPENDE",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+            ]
+          },
+          {
+            "id": "count-updated-case",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "caseStatus": "AVSLUTTET"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+        ]
+      },
+      {
+        "id": "sc-no-eligible-cases",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "caseStatus": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "eachEligibleCase",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "caseStatus": "LØPENDE"
+        },
+        "steps": [
+          {
+            "id": "find-empty-id-list",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+            ]
+          },
+          {
+            "id": "return-zero-updated",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "caseStatus": "LØPENDE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-one-or-more",
+        "condition": "Repository returns one or more case ids eligible for closure.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-close-eligible-case"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+        ]
+      },
+      {
+        "id": "br-empty",
+        "condition": "Repository returns no eligible case ids.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-no-eligible-cases"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

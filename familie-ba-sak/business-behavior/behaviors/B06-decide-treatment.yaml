@@ -1,0 +1,188 @@
+behavior:
+  id: B06
+  name: 审批处理决定
+  goal: 由不同审批人批准决定并启动执行，或驳回决定回到调查修订。
+  trigger: op.behandling.decide
+  services: [svc.familie-ba-sak]
+  aggregates: [agg.behandling, agg.approval, agg.vedtak]
+  initialState: {agg.behandling: FATTER_VEDTAK, agg.approval: PROPOSED, agg.vedtak: DRAFT}
+
+  chain:
+    - id: validate-separation
+      require:
+        condition: 当前审批人与提案处理人不同，处理尚未执行或结束。
+        aggregate: agg.approval
+        invariant: inv.approval.different-person
+      evidence: [ev.approval.service, ev.decision.service]
+    - id: approve-control
+      transition:
+        ref: tr.approval.approve
+        aggregate: agg.approval
+        from: PROPOSED
+        to: APPROVED
+        operation: op.behandling.decide
+        effect: 保存批准决定与审批人。
+      evidence: [ev.approval.service]
+    - id: decide-draft
+      transition:
+        ref: tr.vedtak.decide
+        aggregate: agg.vedtak
+        from: DRAFT
+        to: DECIDED
+        operation: op.behandling.decide
+        effect: 设置决定日期并生成决定信内容。
+      evidence: [ev.decision.service, ev.vedtak.entity]
+    - id: accept-implementation
+      transition:
+        ref: tr.behandling.approve
+        aggregate: agg.behandling
+        from: FATTER_VEDTAK
+        to: IVERKSETTER_VEDTAK
+        operation: op.behandling.decide
+        effect: 接受异步支付执行。
+      evidence: [ev.approval.service, ev.decision.service]
+    - createTask:
+        operation: op.task.implement-payment
+        interaction: ix.ba-task-payment
+        purpose: 支付发生变化时排队经济系统执行任务。
+      evidence: [ev.decision.service, ev.payment.task]
+    - return: outcome.decision.approved-payment
+      evidence: [ev.decision.service]
+
+  alternatives:
+    - id: approved-without-payment-change
+      name: 批准但没有支付变化
+      when: 决定获批且无需向经济系统发送新支付指令。
+      chain:
+        - id: validate-separation-no-payment
+          require:
+            condition: 审批人与提案人不同，处理仍处于 FATTER_VEDTAK。
+            aggregate: agg.approval
+            invariant: inv.approval.different-person
+          evidence: [ev.approval.service]
+        - transition:
+            ref: tr.approval.approve
+            aggregate: agg.approval
+            from: PROPOSED
+            to: APPROVED
+            operation: op.behandling.decide
+            effect: 保存批准决定。
+          evidence: [ev.approval.service]
+        - transition:
+            ref: tr.vedtak.decide
+            aggregate: agg.vedtak
+            from: DRAFT
+            to: DECIDED
+            operation: op.behandling.decide
+            effect: 完成决定并生成信函。
+          evidence: [ev.decision.service]
+        - transition:
+            ref: tr.behandling.approve
+            aggregate: agg.behandling
+            from: FATTER_VEDTAK
+            to: IVERKSETTER_VEDTAK
+            operation: op.behandling.decide
+            effect: 接受无支付变化的异步后处理。
+          evidence: [ev.approval.service, ev.decision.service]
+        - createTask:
+            operation: op.task.journal-decision-letter
+            interaction: ix.ba-task-letter-journal
+            purpose: 跳过支付执行，直接排队决定信归档。
+          evidence: [ev.decision.service, ev.decision.test]
+        - return: outcome.decision.approved-no-payment
+          evidence: [ev.decision.test]
+
+    - id: rejected-for-rework
+      name: 驳回并退回修订
+      when: 审批决定为 UNDERKJENT。
+      chain:
+        - id: validate-separation-reject
+          require:
+            condition: 审批人与提案处理人不同。
+            aggregate: agg.approval
+            invariant: inv.approval.different-person
+          evidence: [ev.approval.service]
+        - transition:
+            ref: tr.approval.reject
+            aggregate: agg.approval
+            from: PROPOSED
+            to: REJECTED
+            operation: op.behandling.decide
+            effect: 保存驳回决定与审批人。
+          evidence: [ev.approval.service]
+        - transition:
+            ref: tr.vedtak.supersede
+            aggregate: agg.vedtak
+            from: DRAFT
+            to: SUPERSEDED
+            operation: op.behandling.decide
+            effect: 停用旧决定草稿并创建新的活动草稿。
+          evidence: [ev.decision.service]
+        - transition:
+            ref: tr.behandling.reject
+            aggregate: agg.behandling
+            from: FATTER_VEDTAK
+            to: UTREDES
+            operation: op.behandling.decide
+            effect: 退回处理人继续调查修订。
+          evidence: [ev.approval.service, ev.decision.service]
+        - return: outcome.decision.rejected
+          evidence: [ev.decision.test]
+
+    - id: same-person-forbidden
+      name: 提案人与审批人相同
+      when: 当前身份与双人控制中的 saksbehandlerId 相同。
+      chain:
+        - id: validate-separation-failure
+          require:
+            condition: 提案处理人与决定审批人必须不同。
+            aggregate: agg.approval
+            invariant: inv.approval.different-person
+          evidence: [ev.approval.service]
+        - return: outcome.decision.forbidden
+          evidence: [ev.approval.service, ev.error.mapping]
+
+  outcomes:
+    - id: outcome.decision.approved-payment
+      kind: ACCEPTED
+      paths: [main]
+      result: 决定已批准，支付执行已进入异步任务链。
+      observable: 处理为 IVERKSETTER_VEDTAK，双人控制 APPROVED，决定 DECIDED。
+      finalState: {agg.behandling: IVERKSETTER_VEDTAK, agg.approval: APPROVED, agg.vedtak: DECIDED}
+      evidence: [ev.approval.service, ev.decision.service]
+    - id: outcome.decision.approved-no-payment
+      kind: ACCEPTED
+      paths: [approved-without-payment-change]
+      result: 决定已批准并直接进入信函处理。
+      observable: 支付任务未创建，决定信归档任务已创建。
+      finalState: {agg.behandling: IVERKSETTER_VEDTAK, agg.approval: APPROVED, agg.vedtak: DECIDED}
+      evidence: [ev.decision.service, ev.decision.test]
+    - id: outcome.decision.rejected
+      kind: SUCCESS
+      paths: [rejected-for-rework]
+      result: 决定被驳回，处理回到调查修订。
+      observable: 处理为 UTREDES，旧草稿非活动并存在新的活动草稿。
+      finalState: {agg.behandling: UTREDES, agg.approval: REJECTED, agg.vedtak: SUPERSEDED}
+      evidence: [ev.approval.service, ev.decision.service, ev.decision.test]
+    - id: outcome.decision.forbidden
+      kind: BUSINESS_FAILURE
+      paths: [same-person-forbidden]
+      result: 审批未记录，所有聚合保持待审批状态。
+      observable: API 返回职责分离业务错误。
+      finalState: {agg.behandling: FATTER_VEDTAK, agg.approval: PROPOSED, agg.vedtak: DRAFT}
+      failure:
+        failingStep: validate-separation-failure
+        discriminator: TotrinnskontrollService same saksbehandlerId and beslutterId
+        condition: 同一身份尝试提案并审批。
+        violatedRule: 双人控制要求职责分离。
+      evidence: [ev.approval.service, ev.error.mapping]
+
+  bindings:
+    - id: binding.decision-approval
+      from: trigger.path.behandlingId
+      to: approve-control.aggregate.behandlingId
+      meaning: 处理、决定草稿和双人控制使用同一 behandlingId。
+      evidence: [ev.approval.service, ev.decision.service]
+  invariants: [inv.behandling.separate-approver, inv.approval.different-person]
+  evidence: [ev.approval.service, ev.decision.service, ev.decision.test]
+  confidence: HIGH

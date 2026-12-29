@@ -1,0 +1,129 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-update-wait
+  projectRef: familie-ba-sak
+  name: Update Behandling wait
+  goal: Revise the active wait configuration while preserving the treatment's SATT_PÅ_VENT status.
+  triggers:
+  - operationRef: op.http.sett-pa-vent-controller.oppdater-sett-behandling-pa-vent
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+  scenarios:
+  - id: revise-active-wait
+    kind: MAIN
+    stateBindings:
+      wait:
+        aggregateRef: SettPåVent
+        instanceRef: activeWaitForBehandling
+        stateDimension: configuration
+    initialState: &id003
+      wait: ACTIVE_WITH_ORIGINAL_CONFIGURATION
+    steps:
+    - id: transition-1-wait
+      kind: TRANSITION
+      stateRef: wait
+      stateMutationRef: sm.wait.revise-configuration
+      from: ACTIVE_WITH_ORIGINAL_CONFIGURATION
+      to: ACTIVE_WITH_REVISED_CONFIGURATION
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    finalState:
+      wait: ACTIVE_WITH_REVISED_CONFIGURATION
+    outcome:
+      kind: SUCCESS
+    evidence: &id004
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  - id: reject-identical-wait-update
+    kind: FAILURE
+    stateBindings:
+      wait: &id002
+        aggregateRef: SettPåVent
+        instanceRef: activeWaitForBehandling
+        stateDimension: configuration
+    initialState: &id005
+      wait: ACTIVE_WITH_ORIGINAL_CONFIGURATION
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: The service independently rejects equal frist and equal årsak before assignment.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+    finalState:
+      wait: ACTIVE_WITH_ORIGINAL_CONFIGURATION
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-update-without-active-wait
+    kind: FAILURE
+    stateBindings:
+      wait: *id002
+    initialState: &id006
+      wait: NON_EXISTENT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: No active SettPåVent row exists for the treatment.
+      evidence: *id001
+    finalState:
+      wait: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-revised-past-deadline
+    kind: FAILURE
+    stateBindings:
+      wait: *id002
+    initialState: &id007
+      wait: ACTIVE_WITH_ORIGINAL_CONFIGURATION
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: The revised frist must still pass the future-date validation.
+      evidence: *id001
+    finalState:
+      wait: ACTIVE_WITH_ORIGINAL_CONFIGURATION
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-revise-active-wait
+    condition: Source path for revise-active-wait
+    sourceCondition: scenario arm revise-active-wait
+    expectedInitialState: *id003
+    disposition: SCENARIO
+    scenarioRefs:
+    - revise-active-wait
+    evidence: *id004
+  - id: branch-2-reject-identical-wait-update
+    condition: Source path for reject-identical-wait-update
+    sourceCondition: scenario arm reject-identical-wait-update
+    expectedInitialState: *id005
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-identical-wait-update
+    evidence: *id001
+  - id: branch-3-reject-update-without-active-wait
+    condition: Source path for reject-update-without-active-wait
+    sourceCondition: scenario arm reject-update-without-active-wait
+    expectedInitialState: *id006
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-update-without-active-wait
+    evidence: *id001
+  - id: branch-4-reject-revised-past-deadline
+    condition: Source path for reject-revised-past-deadline
+    sourceCondition: scenario arm reject-revised-past-deadline
+    expectedInitialState: *id007
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-revised-past-deadline
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

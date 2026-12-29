@@ -1,0 +1,30 @@
+batchId: BADMIN_SKATT
+endpointIds:
+- op.http.skatteetaten-controller.finn-personer-med-utvidet-barnetrygd
+- op.http.skatteetaten-controller.finn-personer-med-utvidet-barnetrygd-test
+- op.http.skatteetaten-controller.hent-perioder-med-utvidet-barnetrygd
+- op.http.skatteetaten-controller.hent-perioder-med-utvidet-barnetrygd-for-midlertidig-test
+status: CHECKED_WITH_BOUNDED_UNKNOWNS
+sourceReview: COMPLETED_WITH_BOUNDED_RUNTIME_UNKNOWNS
+checks:
+  routes: 4 unique operations; test sourceSet MAIN and no Profile restriction
+  branches: Normal routes flag true/false; tests unconditional real. Cache hit/miss.
+    BA precedence. Missing result and null fallback. Sharing merge short circuit.
+  loops: Zero/first/middle/last/failure checked for filtering, per-person grouping,
+    period fold, percentage merge and combine. Empty request still enters remote POST
+    on real branch; SQL empty-IN handling version dependent.
+  effects: No source repository writes; in-memory caches not local persistence; Infotrygd
+    queries remain sent if later local conversion fails.
+  transaction: No service/controller transaction; no cross-HTTP transaction assumed
+findings:
+- 'Unused latest-treatment accumulator: groupBy(getId()) followed by fold over original
+  stonadPerioder; reads/errors preserved'
+- Merged period end is current end, not max(previous,current)
+- Persons real path invokes Infotrygd before year.toInt; fixtures toInt inside filter
+- External DTO/schema unknown is not hidden as source-trace incompleteness
+next: PensjonController
+structure: PASS
+corrections:
+- Represented percentage groups as enclosing LOOP before sorting/merging each group
+- External DTO nested input wire pointers marked UNKNOWN rather than asserting source
+  property names serialize identically

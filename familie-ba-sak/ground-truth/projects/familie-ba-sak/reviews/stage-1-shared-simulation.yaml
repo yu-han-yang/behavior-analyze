@@ -1,0 +1,576 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope:
+- SimuleringService source proxy/selfcall and refresh
+- SimuleringUtil complete formulas/mapping
+- KontrollerNyUtbetalingsgenerator overloads and callback timelines
+- BeregningService paymentchange predicate
+evidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringService.kt
+  handler: SimuleringService
+  lines:
+    start: 54
+    end: 163
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringUtil.kt
+  handler: SimuleringUtil
+  lines:
+    start: 14
+    end: 301
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+  handler: KontrollerNyUtbetalingsgeneratorService
+  lines:
+    start: 39
+    end: 292
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/domene/ØkonomiSimuleringMottakerRepository.kt
+  handler: ØkonomiSimuleringMottakerRepository
+  lines:
+    start: 8
+    end: 17
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/domene/ØkonomiSimuleringMottaker.kt
+  handler: ØkonomiSimuleringMottaker
+  lines:
+    start: 25
+    end: 56
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/domene/ØkonomiSimuleringPostering.kt
+  handler: ØkonomiSimuleringPostering
+  lines:
+    start: 26
+    end: 102
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/domene/SimuleringPeriodeTidslinje.kt
+  handler: SimuleringPeriodeTidslinje
+  lines:
+    start: 9
+    end: 21
+- path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+  handler: ØkonomiKlient
+  lines:
+    start: 53
+    end: 68
+- path: src/main/kotlin/no/nav/familie/ba/sak/config/RestTemplateConfig.kt
+  handler: RestTemplateConfig
+  lines:
+    start: 118
+    end: 118
+dtoFlow:
+- id: projectionFilter
+  kind: ACTION
+  action: COMPUTE
+  target: Copy recipients retaining only posteringType FEILUTBETALING OR YTELSE; flatten/groupByfom across recipients
+    in encounterorder; zero recipients ->emptyperiodlist; firstrecipient.opprettetDate used; periodtom/forfall from
+    firstentry pergroup
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringUtil.kt
+    handler: SimuleringUtil
+    lines:
+      start: 60
+      end: 107
+  result:
+    groups: Map<LocalDate,List<Postering>>
+- id: projectionGroups
+  kind: LOOP
+  over:
+    ref: $steps.projectionFilter.result.groups
+  item: group
+  index: index
+  mode: SEQUENTIAL
+  evaluation: Source collection evaluated at this point; no implicit parallelism
+  body:
+  - id: projectionManualFlag
+    kind: DECISION
+    condition:
+      predicate: erManuellPosteringTogglePå
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringUtil.kt
+        handler: SimuleringUtil
+        lines:
+          start: 80
+          end: 103
+    then:
+    - id: projectionNewAmounts
+      kind: ACTION
+      action: COMPUTE
+      target: 'New formulas: positive nonmanualYTELSE minus positive nonmanualFEIL; prior=-(negativeNonmanualYTELSE
+        -negativeNonmanualFEIL) ifFEIL<0 else-negativeYTELSE-manualAmount; manualAmount=sumManualYTELSE-sumManualFEIL;
+        result=-allFEIL ifsum>0 else newAmount-prior; afterpay considers only due<=fetchedDate, zero ifallFEILpositive
+        elsemax0(result+negativeFEIL); periodFEIL=sumPositiveFEIL(allmanual/nonmanual)'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringUtil.kt
+        handler: SimuleringUtil
+        lines:
+          start: 118
+          end: 261
+    else:
+    - id: projectionOldAmounts
+      kind: ACTION
+      action: COMPUTE
+      target: 'Old formulas: positiveYTELSE(allmanual/nonmanual) minuspositiveNonmanualFEIL; prior negativeYTELSE
+        adjustednegativeNonmanualFEIL; result=-nonmanualFEIL ifpositive ELSE NEWnewAmount minus OLDprior (sourcecross-versionmix);
+        manualAmount0; afterpay0 ifanypositiveFEIL elsemax0(sumYTELSE due<=fetched); periodFEIL=sumPositiveFEIL'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringUtil.kt
+        handler: SimuleringUtil
+        lines:
+          start: 110
+          end: 240
+    merge: Next sibling when selected branch completes normally
+  - id: projectionPeriod
+    kind: ACTION
+    action: COMPUTE
+    target: SimuleringsPeriode(fomgroupkey,tom/forfall firstentry, calculatedsevenamounts); no sort/groups bytom
+      or recipient
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringUtil.kt
+      handler: SimuleringUtil
+      lines:
+        start: 75
+        end: 105
+  onEmpty:
+    flow: []
+    meaning: No groups ->empty periods; no zero-filled placeholder
+  exit:
+    normal: Exhaust collection then next sibling
+    early: Only explicitly modeled break/return
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not executed after failing item
+    completed: Purememory computations no sourcecatch; decimal/date/typefailure propagate
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringUtil.kt
+    handler: SimuleringUtil
+    lines:
+      start: 75
+      end: 105
+- id: projectionTotals
+  kind: ACTION
+  action: COMPUTE
+  target: fetched=firstrecipient?.createdDate; futureperiod if fom>fetched OR(tom>fetched &&forfall>fetched); next=minfom
+    with feilutbetaling==BigDecimal.ZERO scale-sensitive; lastpaid=maxTom where nextnull OR fom<next.fom; totalafterpay=max0(sumafterpay
+    before next.fom); totalFEIL=max0(sumpositiveFEIL before next.fom); fom=minfom; nextdatefieldsnullable; no simulation
+    IDs inresponse
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/SimuleringUtil.kt
+    handler: SimuleringUtil
+    lines:
+      start: 25
+      end: 58
+  result:
+    dto: RestSimulering
+comparisonFlow:
+- id: comparisonScope
+  kind: ACTION
+  action: COMPUTE
+  target: Actual inner comparison overload try(Exception); caller ignores diagnostics; each guarded return represented
+    by alternate branch then explicit resultmerge
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+    handler: KontrollerNyUtbetalingsgeneratorService
+    lines:
+      start: 63
+      end: 165
+  flow:
+  - id: comparisonFlag
+    kind: ACTION
+    action: READ
+    target: FeatureToggleService KONTROLLER_NY_UTBETALINGSGENERATOR defaultfalse; actual Dummy implementation mayreturntrue
+      irrespectivedefault
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+      handler: KontrollerNyUtbetalingsgeneratorService
+      lines:
+        start: 205
+        end: 206
+    result:
+      enabled: Boolean
+  - id: comparisonEnabled
+    kind: DECISION
+    condition:
+      predicate: Flagtrue
+      args:
+      - ref: $steps.comparisonFlag.result.enabled
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+        handler: KontrollerNyUtbetalingsgeneratorService
+        lines:
+          start: 69
+          end: 69
+    then:
+    - id: newGeneration
+      kind: ACTION
+      action: WRITE
+      target: Newgenerator with currentprincipal.take(8), erSimulering fromcaller; local mutations/transactions
+        actualgenerator sharedsource; .tilRest...
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+        handler: KontrollerNyUtbetalingsgeneratorService
+        lines:
+          start: 83
+          end: 101
+      result:
+        order: RestUtbetalingsoppdrag
+        shares: List<AndelMedPeriodeIdLongId>
+      sourceTraceRef: reviews/stage-1-shared-economy-generation.yaml
+    - id: comparisonHasOrder
+      kind: DECISION
+      condition:
+        predicate: new order.skalIverksettesMotOppdrag()
+        args:
+        - ref: $steps.newGeneration.result.order
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+          handler: KontrollerNyUtbetalingsgeneratorService
+          lines:
+            start: 90
+            end: 96
+      then:
+      - id: compareShares
+        kind: ACTION
+        action: READ
+        target: Read TilkjentYtelse; filter amount!=0; sizemismatch->FeilAntallAndeler ELSE missing originalidamongnew
+          ->AndelerMatcherIkke ELSEnull; accumulatefirstnonnull diagnostic
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+          handler: KontrollerNyUtbetalingsgeneratorService
+          lines:
+            start: 167
+            end: 186
+      - id: newRemote
+        kind: ACTION
+        action: SYNC_CALL
+        target: InjectedØkonomiClient POST /simulering/v1 neworder; unwrap; @Retryable Exception3,delayExpression
+          retry.backoff.delay default500ms, proxydependent
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+          handler: ØkonomiKlient
+          lines:
+            start: 53
+            end: 68
+        result:
+          new: DetaljertSimuleringResultat
+      - id: bothEmpty
+        kind: DECISION
+        condition:
+          predicate: Both new/old recipientlists empty
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+            handler: KontrollerNyUtbetalingsgeneratorService
+            lines:
+              start: 113
+              end: 115
+        then:
+        - id: emptyComparison
+          kind: ACTION
+          action: COMPUTE
+          target: Return currentdiagnostics; no periodmapping
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+            handler: KontrollerNyUtbetalingsgeneratorService
+            lines:
+              start: 113
+              end: 115
+        else:
+        - id: nonempty
+          kind: ACTION
+          action: READ
+          target: ReadTYfuturegrants forlogging; source bothNyOgGammelGirEtResultat checks bothrecipientlistsnonempty
+            (no amounttest)
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+            handler: KontrollerNyUtbetalingsgeneratorService
+            lines:
+              start: 188
+              end: 202
+          result:
+            bothNonempty: Boolean
+        - id: bothNonempty
+          kind: DECISION
+          condition:
+            predicate: nonempty.bothNonempty
+            args:
+            - ref: $steps.nonempty.result.bothNonempty
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+              handler: KontrollerNyUtbetalingsgeneratorService
+              lines:
+                start: 117
+                end: 127
+          then:
+          - id: periodMaps
+            kind: ACTION
+            action: COMPUTE
+            target: Convert old/new recipients/postings to detachedentitygraphs (no save); map manualflagTRUE regardlessHTTPtoggle;
+              sortfom; constructmonthtimelines
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+              handler: KontrollerNyUtbetalingsgeneratorService
+              lines:
+                start: 129
+                end: 138
+            result:
+              old: SimuleringPeriodeTidslinje
+              new: SimuleringPeriodeTidslinje
+            sourceTraceRef: reviews/stage-1-shared-simulation.yaml
+          - id: earlier
+            kind: ACTION
+            action: COMPUTE
+            target: Truncate old[oldstart!! .. newstart!!.previousmonth]; filter result.compareTo(0)!=0 ->TidligerePerioderIGammelUlik0;
+              nullbound/timelineinvalid throws
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+              handler: KontrollerNyUtbetalingsgeneratorService
+              lines:
+                start: 243
+                end: 260
+          - id: later
+            kind: ACTION
+            action: COMPUTE
+            target: Truncate old[newstart!! .. oldend!!]; unionmonthcombine(gammel?.resultat ==(ny?.resultat ?:BigDecimal.ZERO))
+              scale-sensitive; absentoldnull!=newzero; filterfalse ->UliktResultatISammePeriode; accumulatendiagnostics
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+              handler: KontrollerNyUtbetalingsgeneratorService
+              lines:
+                start: 208
+                end: 238
+          else:
+          - id: oneEmpty
+            kind: ACTION
+            action: COMPUTE
+            target: Append DetEneSimuleringsresultatetErTomt; skip remainingcomparison andreturn
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+              handler: KontrollerNyUtbetalingsgeneratorService
+              lines:
+                start: 123
+                end: 127
+          merge: Next sibling when selected branch completes normally
+        merge: Next sibling when selected branch completes normally
+      else:
+      - id: noNewOrder
+        kind: ACTION
+        action: COMPUTE
+        target: Source empty result[]; skip sharevalidation/remote/comparison
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+          handler: KontrollerNyUtbetalingsgeneratorService
+          lines:
+            start: 90
+            end: 96
+      merge: Next sibling when selected branch completes normally
+    else:
+    - id: noComparison
+      kind: ACTION
+      action: COMPUTE
+      target: Return[]; no generator/remote
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+        handler: KontrollerNyUtbetalingsgeneratorService
+        lines:
+          start: 69
+          end: 69
+    merge: Next sibling when selected branch completes normally
+  - id: comparisonResult
+    kind: ACTION
+    action: COMPUTE
+    target: Merge guarded normalbranches into actualreturnlist, preserving diagnostic order
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+      handler: KontrollerNyUtbetalingsgeneratorService
+      lines:
+        start: 145
+        end: 157
+    result:
+      diagnostics: List<DiffFeilType>
+  result:
+    diagnostics:
+      type: List<DiffFeilType>
+      normalFrom: $steps.comparisonResult.result.diagnostics
+      catchFrom: literal [UventetFeil]
+  onFailure:
+  - when:
+      predicate: Inner comparison catches Exception =>[UventetFeil], Error bypasses; earlier generator/remote effects
+        followactualboundaries
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+        handler: KontrollerNyUtbetalingsgeneratorService
+        lines:
+          start: 158
+          end: 164
+    handling: SOURCE_CATCH
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+      handler: KontrollerNyUtbetalingsgeneratorService
+      lines:
+        start: 158
+        end: 164
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Inner comparison catches Exception =>[UventetFeil], Error bypasses; earlier generator/remote effects
+          followactualboundaries
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: comparisonScope
+        exception: Exception
+        reason: Inner comparison catches Exception =>[UventetFeil], Error bypasses; earlier generator/remote effects
+          followactualboundaries
+        propagation: SOURCE_CATCH
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/simulering/KontrollerNyUtbetalingsgeneratorService.kt
+          handler: KontrollerNyUtbetalingsgeneratorService
+          lines:
+            start: 158
+            end: 164
+      effectDisposition: []
+    control:
+      kind: NEXT
+    fallback:
+      literal:
+      - UventetFeil
+comparisonOverloads:
+  outer: Flagfalse return[]; oldgenerator simulationfactory (erSimulering defaultfalse!) then !skalIverksettes->[]
+    else oldremoteSimu; these steps outsideinnercatch and failures propagate; callsinner samebean
+  inner: Try catches Exception aroundtoggle/newgenerator/shares/newremote/transform/timelinecomparison, fallback
+    [UventetFeil]; Error bypasses; simulationcaller ignores returneddiagnostics
+  effectBoundary: New/oldgenerator mayalreadycommit mutations; comparisonfallback not rollback/compensation
+transaction:
+  http: Injected oppdaterSimuleringPåBehandlingVedBehov NOTannotated; samebean calls annotatedoppdater/slett/lagre
+    bypass serviceproxy, so no single enclosingservicetx fromannotations
+  delete: 'Repository deleteByBehandlingId explicitly@Transactional+Modifying: separate proxyboundary expected when
+    noouter; bulkdelete isn''t ORM orphanremoval cascade; DBFKcascade UNKNOWN'
+  save: Repository saveAll normalframework transaction expected independently; mappingconstructedgraph before save;
+    cascadeALL postings, BaseEntitet timestamp/version, DBrolelisteners
+  failure: Generator/remote failure beforedelete retainsoldsimulation; deletecommitted thenmap/save failure mayleaveempty;
+    outputprojection aftersave failuredoesnotrollback earliercommits
+  alternateCallers: Injected direct public oppdaterSimuleringPåBehandling/lagre/slett may createREQUIREDtx/joinouter;
+    distinguish these fromthisHTTPselfcall
+paymentChange:
+  steps:
+  - Querycurrentshares by treatment; getall implemented(paymentordernonnull) for samecase; keep earlieractivation
+    AND stepBEHANDLING_AVSLUTTET; maxactivation elseprior[]
+  - Bothcurrent/prior [] ->emptytimeline ->nochange
+  - Distinctactors union; for each actor iterate GLOBALdistincttypes(current+prior) (not actor-specifictypecollection);
+    eachpair filteractor&type
+  - Perpair timeline monthperiods, missing amount=0; currentamount !=previousamount; sum not used; zeroadded/removed
+    notchange
+  - Combine perpairtimeline callback anytrue, final anyperiodcontenttrue ->ENDRING elseINGEN; invalidoverlap timeline
+    throws ratherthan fallback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+    handler: BeregningService
+    lines:
+      start: 129
+      end: 157
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 60
+      end: 63
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/Behandlingutils.kt
+    handler: Behandlingutils
+    lines:
+      start: 29
+      end: 46
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingRepository.kt
+    handler: BehandlingRepository
+    lines:
+      start: 69
+      end: 74
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/forrigebehandling/EndringIUtbetalingUtil.kt
+    handler: EndringIUtbetalingUtil
+    lines:
+      start: 26
+      end: 76
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/AndelTilkjentYtelseTidslinje.kt
+    handler: AndelTilkjentYtelseTidslinje
+    lines:
+      start: 12
+      end: 26
+timeline:
+  semantics: Lazy perioder sorts andvalidates dates/nonoverlap/infiniteinterior, caches aftersuccessfulvalidation;
+    monthmap independent ofday; first/lastbounds null onempty; !!canthrow. Truncate finitebounds maxstart/minend,
+    emptyoriginal returnsitself, reversedfinite range generates[]; finiteinclusive sequentialmonthiteration; combine
+    unionrange ignorespoints wherebothlackcontent; nullvsabsentdistinct; coalesce adjacent equalcontents.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/Tidslinje.kt
+    handler: Tidslinje
+    lines:
+      start: 18
+      end: 78
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/tidsrom/Tidsrom.kt
+    handler: Tidsrom
+    lines:
+      start: 15
+      end: 58
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/tidsrom/TidspunktClosedRange.kt
+    handler: TidspunktClosedRange
+    lines:
+      start: 44
+      end: 108
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/transformasjon/BeskjæreTidslinje.kt
+    handler: BeskjæreTidslinje
+    lines:
+      start: 51
+      end: 72
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeKombinator.kt
+    handler: TidslinjeKombinator
+    lines:
+      start: 19
+      end: 29
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeKombinator.kt
+    handler: TidslinjeKombinator
+    lines:
+      start: 103
+      end: 111
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeFraTidspunkt.kt
+    handler: TidslinjeFraTidspunkt
+    lines:
+      start: 13
+      end: 27
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeFraTidspunkt.kt
+    handler: TidslinjeFraTidspunkt
+    lines:
+      start: 58
+      end: 93
+loopChecks:
+- Recipient/posting zero/first/middle/last aggregate groups byfom; emptygroupsnotindexed
+- Firstrecipienttimestamp maynotlatest; no maxaggregate
+- Comparisonbothzero earlyreturn, onezero diagnostic; periods mayempty withrecipientsnonempty ->!!caughtException
+  fallback
+- Remote simulationclient @Retryable Exception3, retry.backoff.delay default500ms; generator remoteeffects cannot
+  be undone by localrollback
+runtimeUnknowns:
+- Remote simulation semantic sideeffects beyondrequest unknown
+- Pinnedproxies/dependencies/serializer
+- Bulkdelete DBFKcascade and persistencecontext details
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

@@ -1,0 +1,288 @@
+dslVersion: 0.2.8
+profile: sbr-source-v1
+kind: Endpoint
+id: op.http.execGet
+method: GET
+routes:
+  - /jobExecutions/{id}
+scope: CORE
+purpose: 按 executionId 直读 JobExplorer，绕过历史列表缓存。
+source:
+  path: src/api/src/main/java/com/github/chrisgleissner/springbatchrest/api/core/jobexecution/JobExecutionController.java
+  handler: com.github.chrisgleissner.springbatchrest.api.core.jobexecution.JobExecutionController#get(long)
+  lines:
+    start: 35
+    end: 39
+  baselineRef: source-manifest.yaml
+  treeSha256: 2fc0cf5619736cbf9462312f5824ea401d3f6d0a17e2a3093135778d4b82689a
+availability:
+  sourceSet: MAIN
+  conditions:
+    - com.github.chrisgleissner.springbatchrest.enabled = true 或未配置
+    - Core 自动配置生效
+  evidence:
+    - enable
+    - scan
+    - reg
+    - disabled
+transport:
+  produces: application/hal+json
+  authentication: 当前示例未见显式身份守卫，部署层另验
+  advice: 默认启用 controllerAdvice。框架反序列化、类型绑定、媒体协商状态不在应用异常映射中。
+inputs:
+  - id: id
+    type: long
+    location: PATH
+    name: id
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 执行主键，无正数校验
+    validation:
+      - 匹配路径段并成功绑定 long
+    evidence:
+      - execGet
+      - explore
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    nullable: false
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    evidence:
+      - execGet
+  - id: id
+    location: RESPONSE_BODY
+    pointer: /jobExecution/id
+    type: long
+    semantics: 执行主键，传入 GET /jobExecutions/{id}
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: jobId
+    location: RESPONSE_BODY
+    pointer: /jobExecution/jobId
+    type: long
+    semantics: 作业实例标识，允许一个实例有多次执行
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: jobName
+    location: RESPONSE_BODY
+    pointer: /jobExecution/jobName
+    type: String
+    semantics: 所属作业名
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: status
+    location: RESPONSE_BODY
+    pointer: /jobExecution/status
+    type: BatchStatus.name
+    semantics: 批次状态
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: exitCode
+    location: RESPONSE_BODY
+    pointer: /jobExecution/exitCode
+    type: String
+    semantics: 退出码，独立于 status
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: true
+  - id: exitDescription
+    location: RESPONSE_BODY
+    pointer: /jobExecution/exitDescription
+    type: String
+    semantics: 退出描述
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: true
+  - id: startTime
+    location: RESPONSE_BODY
+    pointer: /jobExecution/startTime
+    type: LocalDateTime
+    semantics: 本机时区起始时间
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: true
+  - id: endTime
+    location: RESPONSE_BODY
+    pointer: /jobExecution/endTime
+    type: LocalDateTime
+    semantics: 本机时区结束时间
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: true
+  - id: exceptions
+    location: RESPONSE_BODY
+    pointer: /jobExecution/exceptions
+    type: List<String>
+    semantics: 投影失败消息与堆栈，跨请求不假设完整保留
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: apiError
+    location: RESPONSE_BODY
+    pointer: ''
+    type: ApiError(status,message,exception,detail)
+    nullable: false
+    availableWhen: 默认 Advice 构造错误体时
+    semantics: 与作业执行资源分开解码
+    evidence:
+      - exception
+      - batchError
+      - noExecution
+flow:
+  - kind: ACTION
+    id: get
+    action: READ
+    target: JobExplorer.getJobExecution
+    with:
+      id:
+        ref: $endpoint.inputs.id
+    result:
+      execution: JobExecution?
+    evidence:
+      - explore
+  - id: found
+    kind: DECISION
+    condition:
+      predicate: nonNull
+      args:
+        - ref: $steps.get.result.execution
+      evidence:
+        - explore
+    then:
+      - kind: ACTION
+        id: project
+        action: COMPUTE
+        target: JobExecution.fromSpring → JobExecutionResource
+        with:
+          execution:
+            ref: $steps.get.result.execution
+        result: {}
+        evidence:
+          - projection
+          - clock
+          - wire
+      - id: foundExecution
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: SUCCESS
+            meaning: 返回当前快照，允许执行中或已失败
+            code: null
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          effectDisposition: []
+        evidence:
+          - execGet
+          - execTest
+    else:
+      - id: missing
+        kind: END
+        result:
+          http:
+            status: 404
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            meaning: javax.batch.operations.NoSuchJobExecutionException → ApiError
+            code: null
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: BUSINESS
+              step: get
+              reason: javax.batch.operations.NoSuchJobExecutionException → ApiError
+              mapping: HTTP 404
+              evidence:
+                - explore
+                - noExecution
+                - execTest
+          effectDisposition: []
+        evidence:
+          - explore
+          - noExecution
+          - execTest
+effects:
+  - 无显式业务写入
+exceptions:
+  - when: JobExplorer 返回 null 且默认 Advice 生效
+    status: 404
+    body: ApiError
+    evidence:
+      - noExecution
+  - when: 未被框架专用处理器或下列专用映射处理且进入 handleAnyException 的 Exception
+    status: 500
+    body: ApiError
+    evidence:
+      - exception
+continuations: []
+tests:
+  - execTest
+  - serviceTest
+  - emZero
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+unresolved: []

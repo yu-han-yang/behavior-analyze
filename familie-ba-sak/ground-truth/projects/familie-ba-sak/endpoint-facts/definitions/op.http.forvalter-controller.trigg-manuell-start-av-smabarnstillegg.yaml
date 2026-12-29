@@ -1,0 +1,1381 @@
+dslVersion: 0.2.2
+kind: Endpoint
+id: op.http.forvalter-controller.trigg-manuell-start-av-smabarnstillegg
+method: POST
+routes:
+- /api/forvalter/start-manuell-restart-av-smaabarnstillegg-jobb/skalOppretteOppgaver/{skalOppretteOppgaver}
+purpose: Find current-month restarted small-child benefits not already justified
+  and optionally persist VurderLivshendelse tasks.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+  handler: ForvalterController.triggManuellStartAvSmåbarnstillegg
+  lines: &id001
+    start: 60
+    end: 70
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions: &id006 []
+  unresolved:
+  - DEPENDENCY_RUNTIME
+inputs:
+- id: createTasks
+  location: PATH
+  name: skalOppretteOppgaver
+  type: Boolean
+  required: true
+  nullable: false
+  default:
+    kind: LITERAL
+    value: true
+  validation:
+  - rule: PATH segment remains required; Kotlin default does not define 
+      missing-route alias
+    evidence: &id002
+    - &id038
+      path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+      handler: ForvalterController.triggManuellStartAvSmåbarnstillegg
+      lines: *id001
+  semantics: Path cannot be omitted despite Kotlin default true
+  evidence: *id002
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal response
+  semantics: 200 normal
+  evidence: *id002
+- id: body
+  location: RESPONSE_BODY
+  pointer: ''
+  type: String
+  nullable: false
+  availableWhen: Normal response
+  semantics: Literal OK only; no selected case/task IDs
+  evidence: *id002
+flow:
+- id: jobStartLog
+  kind: ACTION
+  action: SYNC_CALL
+  target: logger.info start message with skalOppretteOppgaver flag
+  with: {}
+  evidence: &id003
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+    handler: entry log before candidate query
+    lines:
+      start: 48
+      end: 50
+  externalEffects:
+  - id: jobStartLogEffect
+    target: application logging sink
+    action: LOG
+    when: logger.info returns; sink delivery is not established
+    evidence: *id003
+- id: month
+  kind: ACTION
+  action: COMPUTE
+  target: Evaluate YearMonth.now at 
+    finnAlleFagsakerMedRestartetSmåbarnstilleggIMåned default argument, not 
+    fixed source date
+  with: &id004 {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+    handler: RestartAvSmåbarnstilleggService
+    lines:
+      start: 71
+      end: 73
+  result:
+    month:
+      type: YearMonth
+      nullable: false
+- id: implemented
+  kind: ACTION
+  action: READ
+  target: Read latest nonnull-payment-order treatment per running nonarchived 
+    case DISTINCT ON activated desc; no AVSLUTTET guard in SQL
+  with: *id004
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingRepository.kt
+    handler: BehandlingRepository
+    lines:
+      start: 56
+      end: 67
+  result:
+    ids: &id005
+      type: List<Long>
+      nullable: false
+- id: chunks
+  kind: LOOP
+  over:
+    transform: chunked10000
+    args:
+    - ref: $steps.implemented.result.ids
+    evidence: &id013
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+      handler: BehandlingHentOgPersisterService
+      lines:
+        start: 109
+        end: 112
+  item: chunk
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: starts
+    kind: ACTION
+    action: READ
+    target: Query distinct case ids for treatment in chunk + grant type SMA + 
+      fom==month; exclude ANY same-case treatment status!=AVSLUTTET
+    with:
+      implemented:
+        ref: $loop.chunks.item
+      month:
+        ref: $steps.month.result.month
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+      handler: FagsakRepository
+      lines:
+        start: 156
+        end: 173
+    result: &id010
+      caseIds: *id005
+  - id: latestSmaRateMonth
+    kind: ACTION
+    action: COMPUTE
+    target: SatsService.finnSisteSatsFor(SMA).gyldigFom.toYearMonth(), evaluated
+      after the chunk's start query
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+      handler: finnAlleFagsakerMedOppstartSmåbarnstilleggIMåned
+      lines:
+        start: 90
+        end: 112
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/SatsService.kt
+      handler: finnSisteSatsFor
+      lines:
+        start: 58
+        end: 58
+    result:
+      month:
+        type: YearMonth
+        nullable: false
+  - id: rateMonth
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.latestSmaRateMonth.result.month
+      - ref: $steps.month.result.month
+      evidence: &id009
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: RestartAvSmåbarnstilleggService
+        lines:
+          start: 90
+          end: 112
+    then:
+    - id: sameRateCases
+      kind: LOOP
+      over:
+        ref: $steps.starts.result.caseIds
+      item: case
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: latestDecided
+        kind: ACTION
+        action: READ
+        target: Read same-case treatments, filter !henlagt && statusAVSLUTTET 
+          max activation
+        with:
+          fagsakId: &id007
+            ref: $loop.sameRateCases.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+          handler: BehandlingHentOgPersisterService
+          lines:
+            start: 80
+            end: 95
+        result: &id025
+          treatment:
+            type: Behandling
+            nullable: true
+      - id: hasDecided
+        kind: DECISION
+        condition:
+          ne:
+          - ref: $steps.latestDecided.result.treatment
+          - literal:
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+            handler: RestartAvSmåbarnstilleggService
+            lines:
+              start: 96
+              end: 108
+        then:
+        - id: smallGrants
+          kind: ACTION
+          action: READ
+          target: 
+            AndelTilkjentYtelseRepository.finnAndelerTilkjentYtelseForBehandling
+            for the latest decided treatment
+          with:
+            treatmentId:
+              ref: $steps.latestDecided.result.treatment.id
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+            handler: latest decided treatment grant read
+            lines:
+              start: 96
+              end: 101
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelseRepository.kt
+            handler: finnAndelerTilkjentYtelseForBehandling
+            lines:
+              start: 17
+              end: 18
+          result:
+            grants:
+              type: List<AndelTilkjentYtelse>
+              nullable: false
+        - id: smallGrantTypeFilter
+          kind: LOOP
+          over:
+            ref: $steps.smallGrants.result.grants
+          item: grant
+          index: grantIndex
+          mode: SEQUENTIAL
+          body:
+          - id: smallGrantTypeMatches
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $loop.smallGrantTypeFilter.item.type
+              - literal: SMÅBARNSTILLEGG
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+                handler: erSmåbarnstillegg
+                lines:
+                  start: 165
+                  end: 165
+            then: []
+            else: []
+            emptyBranchMeaning: A pure filter retains only the matching grant 
+              and has no branch effects
+            merge: Continue filtering later grants in source order
+          onEmpty:
+            flow: []
+            meaning: No grants means there are no small-child grants and the 
+              any-check has zero iterations
+          exit:
+            normal: Exhaust all grants to complete filter before the later any 
+              pass
+            early: None
+          onItemFailure:
+            handling: PROPAGATE
+            completed: No mutation; in-memory partial filtered values are not 
+              returned
+            remaining: Not executed
+          collect:
+            smallChildGrants:
+              value:
+                ref: $loop.smallGrantTypeFilter.item
+              when:
+                eq:
+                - ref: $loop.smallGrantTypeFilter.item.type
+                - literal: SMÅBARNSTILLEGG
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+                  handler: erSmåbarnstillegg
+                  lines:
+                    start: 165
+                    end: 165
+              ordering: Original repository-result order after the source filter
+              failure: Filter failure aborts candidate filtering before task 
+                scheduling
+          result:
+            smallChildGrants:
+              type: Collection<AndelTilkjentYtelse>
+              nullable: false
+              collectionBinding:
+                value:
+                  ref: $loop.smallGrantTypeFilter.item
+                when:
+                  eq:
+                  - ref: $loop.smallGrantTypeFilter.item.type
+                  - literal: SMÅBARNSTILLEGG
+                ordering: Original repository-result order after the source 
+                  filter
+                failure: Filter failure aborts candidate filtering before task 
+                  scheduling
+        - id: smallGrantEndingCheck
+          kind: LOOP
+          over:
+            ref: $steps.smallGrantTypeFilter.result.smallChildGrants
+          item: grant
+          index: grantIndex
+          mode: SEQUENTIAL
+          body:
+          - id: previousSmallGrantMonth
+            kind: ACTION
+            action: COMPUTE
+            target: Target YearMonth.minusMonths(1), evaluated inside the source
+              any predicate for this filtered grant
+            with:
+              month:
+                ref: $steps.month.result.month
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+              handler: has SMA grant ending previous month
+              lines:
+                start: 97
+                end: 101
+            result:
+              month:
+                type: YearMonth
+                nullable: false
+          - id: grantEndsPreviousMonth
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $loop.smallGrantEndingCheck.item.stønadTom
+              - ref: $steps.previousSmallGrantMonth.result.month
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+                handler: any grant ending at targetMonth.minusMonths(1)
+                lines:
+                  start: 97
+                  end: 101
+            then:
+            - id: stopAfterFirstPreviousEnd
+              kind: ACTION
+              action: COMPUTE
+              target: Kotlin any stops at first matching SMA grant end month
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+                handler: any grant ending at targetMonth.minusMonths(1)
+                lines:
+                  start: 97
+                  end: 101
+              control:
+                kind: BREAK
+                target: smallGrantEndingCheck
+            else: []
+            emptyBranchMeaning: Nonmatching grant does not stop the any scan
+            merge: Continue to the next filtered grant when this grant does not 
+              match
+          onEmpty:
+            flow: []
+            meaning: No SMA grants means no end-month comparison and no match
+          exit:
+            normal: Exhaust filtered grants if none matches
+            early: BREAK at first matching end month, as source any does
+          onItemFailure:
+            handling: PROPAGATE
+            completed: No mutation; in-memory partial match list is not returned
+            remaining: Not executed
+          collect:
+            matchingGrants:
+              value:
+                ref: $loop.smallGrantEndingCheck.item
+              when:
+                eq:
+                - ref: $loop.smallGrantEndingCheck.item.stønadTom
+                - ref: $steps.previousSmallGrantMonth.result.month
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+                  handler: any grant ending at targetMonth.minusMonths(1)
+                  lines:
+                    start: 97
+                    end: 101
+              ordering: At most the first source-matching grant due BREAK
+              failure: Failure propagates before candidate filtering completes
+          result:
+            matchingGrants:
+              type: Collection<AndelTilkjentYtelse>
+              nullable: false
+              collectionBinding:
+                value:
+                  ref: $loop.smallGrantEndingCheck.item
+                when:
+                  eq:
+                  - ref: $loop.smallGrantEndingCheck.item.stønadTom
+                  - ref: $steps.previousSmallGrantMonth.result.month
+                ordering: At most the first source-matching grant due BREAK
+                failure: Failure propagates before candidate filtering completes
+        - id: hasPreviousMonthEnd
+          kind: ACTION
+          action: COMPUTE
+          target: Whether the source-filtered sequential any-check produced a 
+            matching grant
+          with:
+            matchingGrants:
+              ref: $steps.smallGrantEndingCheck.result.matchingGrants
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+            handler: has SMA grant ending previous month
+            lines:
+              start: 97
+              end: 101
+          result:
+            value:
+              type: Boolean
+              nullable: false
+        - id: noPreviousMonthEnd
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.hasPreviousMonthEnd.result.value
+            - literal: false
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+              handler: RestartAvSmåbarnstilleggService
+              lines:
+                start: 100
+                end: 107
+          then:
+          - id: keepSameRateCase
+            kind: ACTION
+            action: COMPUTE
+            target: Include case id
+            with: *id004
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+              handler: RestartAvSmåbarnstilleggService
+              lines:
+                start: 103
+                end: 105
+          else: *id006
+          merge: Next sibling on normal branch completion
+        else: *id006
+        merge: Next sibling on normal branch completion
+      onEmpty: &id016
+        flow: *id006
+        meaning: Empty input -> empty output, no item effects
+      exit: &id011
+        normal: Exhaust collection then continue next sibling
+        early: None unless body explicitly terminates
+      onItemFailure: &id012
+        handling: PROPAGATE
+        completed: Only in-memory candidate results from already completed 
+          items; no task scheduling or external/persistent effect occurs before 
+          this filtering phase completes.
+        remaining: Not executed
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: RestartAvSmåbarnstilleggService
+        lines:
+          start: 91
+          end: 109
+      collect:
+        cases: &id008
+          value: *id007
+          when:
+            predicate: Decided treatment exists and no SMA grant.tom==month-1
+            args: *id006
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+              handler: RestartAvSmåbarnstilleggService
+              lines:
+                start: 96
+                end: 107
+          ordering: Case query order
+          failure: Abort no candidate list
+      result:
+        cases:
+          type: Collection source-defined cases
+          nullable: false
+          collectionBinding: *id008
+    else:
+    - id: keepAllStarts
+      kind: ACTION
+      action: COMPUTE
+      target: No extra latest-treatment/SMA-ended-previous-month filter outside 
+        rate-start month
+      with: *id004
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: RestartAvSmåbarnstilleggService
+        lines:
+          start: 110
+          end: 112
+    merge: Next sibling on normal branch completion
+  - id: mergeCaseCandidates
+    kind: ACTION
+    action: COMPUTE
+    target: Merge selected branch filtered cases or original starts
+    with: *id004
+    evidence: *id009
+    result: *id010
+  onEmpty:
+    flow: *id006
+    meaning: No candidates, no filters/task saves
+  exit: *id011
+  onItemFailure: *id012
+  evidence: *id013
+  collect:
+    cases: &id014
+      value:
+        ref: $steps.mergeCaseCandidates.result.caseIds
+      ordering: FlatMap chunk order then case query order
+      failure: No completed partial result returned
+  result:
+    cases:
+      type: Collection source-defined cases
+      nullable: false
+      collectionBinding: *id014
+- id: filterCandidates
+  kind: LOOP
+  over:
+    ref: $steps.chunks.result.cases
+  item: case
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: migration
+    kind: ACTION
+    action: READ
+    target: Repository SQL MIN(migreringsdato) on same case
+    with:
+      fagsakId: &id022
+        ref: $loop.filterCandidates.item
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingMigreringsinfoRepository.kt
+      handler: BehandlingMigreringsinfoRepository
+      lines:
+        start: 9
+        end: 15
+    result:
+      date:
+        type: LocalDate
+        nullable: true
+  - id: previousMigrationMonth
+    kind: ACTION
+    action: COMPUTE
+    target: LocalDate.now().minusMonths(1).month evaluated in this candidate's 
+      filter predicate
+    with: {}
+    evidence: &id015
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+      handler: finnAlleFagsakerMedRestartetSmåbarnstilleggIMåned migration 
+        filter
+      lines:
+        start: 73
+        end: 79
+    result:
+      month:
+        type: java.time.Month
+        nullable: false
+  - id: migrationMonthNumber
+    kind: ACTION
+    action: COMPUTE
+    target: migrationDate?.month (safe-call; null remains null)
+    with:
+      date:
+        ref: $steps.migration.result.date
+    evidence: *id015
+    result:
+      month:
+        type: java.time.Month
+        nullable: true
+  - id: notPreviousCalendarMonth
+    kind: DECISION
+    condition:
+      ne:
+      - ref: $steps.migrationMonthNumber.result.month
+      - ref: $steps.previousMigrationMonth.result.month
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: RestartAvSmåbarnstilleggService
+        lines:
+          start: 74
+          end: 77
+    then:
+    - id: decidedTreatments
+      kind: ACTION
+      action: READ
+      target: Read case treatments, filter erVedtatt=statusAVSLUTTET&&!henlagt
+      with: *id004
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: RestartAvSmåbarnstilleggService
+        lines:
+          start: 114
+          end: 120
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+        handler: Behandling
+        lines:
+          start: 172
+          end: 178
+      result:
+        treatments:
+          type: List<Behandling>
+          nullable: false
+    - id: decisions
+      kind: LOOP
+      over:
+        ref: $steps.decidedTreatments.result.treatments
+      item: treatment
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: activeDecision
+        kind: ACTION
+        action: READ
+        target: VedtakService.hentAktivForBehandlingThrows 
+          ->findByBehandlingAndAktiv nonnull
+        with:
+          behandling:
+            ref: $loop.decisions.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakService.kt
+          handler: VedtakService
+          lines:
+            start: 24
+            end: 26
+        result:
+          vedtak:
+            type: Vedtak
+            nullable: false
+      - id: periods
+        kind: ACTION
+        action: READ
+        target: VedtaksperiodeService.hentPersisterteVedtaksperioder -> 
+          HentOgPersister.finnVedtaksperioderFor(vedtak.id) direct repository
+        with:
+          vedtak:
+            ref: $steps.activeDecision.result.vedtak
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+          handler: VedtaksperiodeService
+          lines:
+            start: 379
+            end: 381
+        result:
+          periods:
+            type: List<VedtaksperiodeMedBegrunnelser>
+            nullable: false
+      onEmpty: *id016
+      exit: *id011
+      onItemFailure: *id012
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: RestartAvSmåbarnstilleggService
+        lines:
+          start: 119
+          end: 124
+      collect:
+        periods: &id017
+          value:
+            ref: $steps.periods.result.periods
+          ordering: FlatMap source query order
+          failure: Missing active decision aborts all candidate filtering
+      result:
+        periods:
+          type: Collection source-defined periods
+          nullable: false
+          collectionBinding: *id017
+    - id: priorJustificationPeriods
+      kind: LOOP
+      over:
+        ref: $steps.decisions.result.periods
+      item: period
+      index: periodIndex
+      mode: SEQUENTIAL
+      body:
+      - id: periodStartMonth
+        kind: ACTION
+        action: COMPUTE
+        target: period.fom?.toYearMonth(), preserving null
+        with:
+          period:
+            ref: $loop.priorJustificationPeriods.item
+        evidence: &id018
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/domene/VedtaksperiodeMedBegrunnelser.kt
+          handler: erAlleredeBegrunnetMedBegrunnelse
+          lines:
+            start: 133
+            end: 140
+        result:
+          month:
+            type: YearMonth
+            nullable: true
+      - id: periodStartsInTargetMonth
+        kind: DECISION
+        condition:
+          eq: &id020
+          - ref: $steps.periodStartMonth.result.month
+          - ref: $steps.month.result.month
+          evidence: *id018
+        then:
+        - id: matchingGrounds
+          kind: LOOP
+          over:
+            ref: $loop.priorJustificationPeriods.item.begrunnelser
+          item: ground
+          index: groundIndex
+          mode: SEQUENTIAL
+          body:
+          - id: isSmallBenefitGround
+            kind: DECISION
+            condition:
+              eq: &id019
+              - ref: $loop.matchingGrounds.item.standardbegrunnelse
+              - literal: INNVILGET_SMÅBARNSTILLEGG
+              evidence: *id018
+            then:
+            - id: breakMatchingGrounds
+              kind: ACTION
+              action: COMPUTE
+              target: First matching reason ends the source any scan
+              with: {}
+              evidence: *id018
+              control:
+                kind: BREAK
+                target: matchingGrounds
+            else: []
+            emptyBranchMeaning: Nonmatching reason continues the scan
+            merge: Continue unless matched
+          onEmpty:
+            flow: []
+            meaning: No reasons means false
+          exit:
+            normal: Exhaust reasons
+            early: Break on first matching reason
+          onItemFailure:
+            handling: PROPAGATE
+            completed: No persistent effects
+            remaining: Not executed
+          evidence: *id018
+          collect:
+            matches:
+              value:
+                ref: $loop.matchingGrounds.item
+              when:
+                eq: *id019
+                evidence: *id018
+              ordering: At most first matching reason
+              failure: Propagates
+          result:
+            matches:
+              type: Collection<Begrunnelse>
+              nullable: false
+              collectionBinding:
+                value:
+                  ref: $loop.matchingGrounds.item
+                when:
+                  eq: *id019
+                ordering: At most first match
+        - id: hasMatchingGround
+          kind: ACTION
+          action: COMPUTE
+          target: Inner source any is true iff its match collection is nonempty
+          with:
+            matches:
+              ref: $steps.matchingGrounds.result.matches
+          evidence: *id018
+          result:
+            value:
+              type: Boolean
+              nullable: false
+        - id: matchingGroundFound
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.hasMatchingGround.result.value
+            - literal: true
+            evidence: *id018
+          then:
+          - id: breakPriorPeriods
+            kind: ACTION
+            action: COMPUTE
+            target: First qualifying period ends the source outer any scan
+            with: {}
+            evidence: *id018
+            control:
+              kind: BREAK
+              target: priorJustificationPeriods
+          else: []
+          emptyBranchMeaning: No matching reason; continue to next period
+          merge: Continue unless qualifying period found
+        else: []
+        emptyBranchMeaning: Null or different start month skips inner any
+        merge: Continue unless qualifying period found
+      onEmpty:
+        flow: []
+        meaning: No periods means false
+      exit:
+        normal: Exhaust periods
+        early: Break at first qualifying period
+      onItemFailure:
+        handling: PROPAGATE
+        completed: Earlier scans are read-only
+        remaining: Not executed
+      evidence: *id018
+      collect:
+        matches:
+          value:
+            ref: $loop.priorJustificationPeriods.item
+          when:
+            and:
+            - eq: *id020
+            - eq:
+              - ref: $steps.hasMatchingGround.result.value
+              - literal: true
+            evidence: *id018
+          ordering: At most first qualifying period
+          failure: Propagates before candidate list completes
+      result:
+        matches:
+          type: Collection<VedtaksperiodeMedBegrunnelser>
+          nullable: false
+          collectionBinding:
+            value:
+              ref: $loop.priorJustificationPeriods.item
+            ordering: At most first qualifying period
+    - id: alreadyJustified
+      kind: ACTION
+      action: COMPUTE
+      target: Outer any result is true iff a target-month period has the 
+        requested standard reason
+      with:
+        matches:
+          ref: $steps.priorJustificationPeriods.result.matches
+      evidence: *id018
+      result:
+        already:
+          type: Boolean
+          nullable: false
+    - id: notJustified
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.alreadyJustified.result.already
+        - literal: false
+        evidence: &id021
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+          handler: RestartAvSmåbarnstilleggService
+          lines:
+            start: 77
+            end: 79
+      then:
+      - id: eligible
+        kind: ACTION
+        action: COMPUTE
+        target: Include case id
+        with: *id004
+        evidence: *id021
+      else: *id006
+      merge: Next sibling on normal branch completion
+    else: *id006
+    merge: Next sibling on normal branch completion
+  onEmpty: *id016
+  exit: *id011
+  onItemFailure: *id012
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+    handler: RestartAvSmåbarnstilleggService
+    lines:
+      start: 73
+      end: 79
+  collect:
+    cases: &id023
+      value: *id022
+      when:
+        predicate: Migration month differs and not already justified
+        args: *id006
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+          handler: RestartAvSmåbarnstilleggService
+          lines:
+            start: 74
+            end: 79
+      ordering: Original candidate order; entire filtering completes before main
+        loop
+      failure: No task created yet if filter phase fails
+  result:
+    cases:
+      type: Collection source-defined cases
+      nullable: false
+      collectionBinding: *id023
+- id: scheduleCases
+  kind: LOOP
+  over:
+    ref: $steps.filterCandidates.result.cases
+  item: case
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: candidateLog
+    kind: ACTION
+    action: SYNC_CALL
+    target: logger.info candidate fagsak message before re-reading latest 
+      implemented treatment
+    with: {}
+    evidence: &id024
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+      handler: candidate log before per-case latest treatment read
+      lines:
+        start: 50
+        end: 55
+    externalEffects:
+    - id: candidateLogEffect
+      target: application logging sink
+      action: LOG
+      when: logger.info returns; sink delivery is not established
+      evidence: *id024
+  - id: latestImplementedAgain
+    kind: ACTION
+    action: READ
+    target: Re-read latest implemented treatment for current case; result may 
+      differ from candidate phase
+    with:
+      fagsakId:
+        ref: $loop.scheduleCases.item
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+      handler: RestartAvSmåbarnstilleggService
+      lines:
+        start: 53
+        end: 54
+    result: *id025
+  - id: canSchedule
+    kind: DECISION
+    condition:
+      ne:
+      - &id026
+        ref: $steps.latestImplementedAgain.result.treatment
+      - literal:
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: RestartAvSmåbarnstilleggService
+        lines:
+          start: 56
+          end: 66
+    then:
+    - id: createTasksEnabled
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $endpoint.inputs.createTasks
+        - literal: true
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: manual task creation/dry-run branch
+        lines:
+          start: 56
+          end: 66
+      then:
+      - id: constructTask
+        kind: ACTION
+        action: COMPUTE
+        target: OpprettTaskService.opprettOppgaveTask -> 
+          OpprettOppgaveTask.opprettTask; type opprettOppgaveTask, payload 
+          DTO(treatment.id,VurderLivshendelse,LocalDate.now(),null,fixed 
+          description,null)
+        with:
+          behandling: *id026
+          oppgavetype:
+            literal: VurderLivshendelse
+          description:
+            literal: 'Småbarnstillegg: endring i overgangsstønad må behandles manuelt'
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+          handler: OpprettTaskService
+          lines:
+            start: 32
+            end: 46
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt
+          handler: OpprettOppgaveTask
+          lines:
+            start: 40
+            end: 61
+        result:
+          task:
+            type: Task<OpprettOppgaveTaskDTO>
+            nullable: false
+      - id: scheduleTask
+        kind: ASYNC_SCHEDULE
+        continuationRef: task.opprett-oppgave
+        with:
+          task:
+            ref: $steps.constructTask.result.task
+        mechanism: TaskRepositoryWrapper.save -> TaskService.save
+        durability: PERSISTED_TASK
+        schedulePoint: Save accepted; engine transaction/activation rules 
+          UNKNOWN
+        activation: Independent processor after actual task commit
+        evidence: &id027
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+          handler: OpprettTaskService
+          lines:
+            start: 38
+            end: 46
+        localEffects:
+        - id: taskRow
+          target: Task store
+          action: SAVE
+          when: Constructed task in enabled branch
+          evidence: *id027
+          phase: UNKNOWN task-store transaction
+        asyncEffects:
+        - id: taskScheduled
+          target: task.opprett-oppgave
+          action: SCHEDULE
+          when: Task actually committed/eligible
+          evidence: *id027
+      else:
+      - id: dryRunLog
+        kind: ACTION
+        action: SYNC_CALL
+        target: logger.info actual dry-run message for this nonnull treatment 
+          and case ID
+        with:
+          treatment:
+            ref: $steps.latestImplementedAgain.result.treatment
+          caseId:
+            ref: $loop.scheduleCases.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+          handler: dry-run logger.info
+          lines:
+            start: 64
+            end: 65
+        externalEffects:
+        - id: dryRunLogEffect
+          target: application logging sink
+          action: LOG
+          when: createTasks is false and latest implemented treatment is nonnull
+            and logger.info returns
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+            handler: dry-run logger.info
+            lines:
+              start: 64
+              end: 65
+      merge: Next sibling on normal branch completion
+    else: *id006
+    merge: Next sibling on normal branch completion
+  onEmpty:
+    flow: *id006
+    meaning: No tasks, still200 OK
+  exit: *id011
+  onItemFailure:
+    handling: PROPAGATE no item catch
+    completed: Earlier saved tasks may remain and execute independently; no 
+      outer HTTP transaction annotation
+    remaining: Skipped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+    handler: RestartAvSmåbarnstilleggService
+    lines:
+      start: 50
+      end: 68
+- id: jobFinishLog
+  kind: ACTION
+  action: SYNC_CALL
+  target: logger.info normal job completion message after all selected 
+    candidates
+  with: {}
+  evidence: &id028
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+    handler: completion log after the forEach
+    lines:
+      start: 67
+      end: 69
+  externalEffects:
+  - id: jobFinishLogEffect
+    target: application logging sink
+    action: LOG
+    when: logger.info returns; sink delivery is not established
+    evidence: *id028
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code:
+      meaning: 200 plain string OK; dry-run/empty/missing latest treatment also 
+        OK, no task IDs or counts
+    background:
+      status: UNKNOWN
+      continuationRefs:
+      - task.opprett-oppgave
+      meaning: Conditional task saving occurs when a candidate survives filters,
+        the latest treatment re-read is nonnull, and createTasks=true; 
+        TaskService persistence/activation is runtime-unconfirmed, while dry-run
+        and empty paths schedule nothing.
+    failures: *id006
+    effectDisposition:
+    - effectRef: &id029
+        definitionRef: 
+          op.http.forvalter-controller.trigg-manuell-start-av-smabarnstillegg
+        effectId: taskRow
+        iterations: &id031
+        - loopId: scheduleCases
+          index:
+            ref: $quantifiers.i0
+      sourceStep: scheduleTask
+      evidence: *id027
+      sourceTransactionContext: No enclosing explicit transaction node at this 
+        source call; consult source-specific service boundary/caller and 
+        unresolved. Repository/managed entity writes do not imply encompassing 
+        transaction.
+      quantification: &id030
+        forEach:
+        - variable: i0
+          loopId: scheduleCases
+          domain: REACHED_ITERATIONS
+      state: NOT_EXECUTED
+      when: &id032
+        predicate: Within this execution and selected iteration, producing step 
+          scheduleTask; original producing condition remains authoritative; 
+          effect-producing operation was not reached/issued
+        args: *id006
+        evidence: *id027
+      reason: Conditional branch, prior failure or zero/unreached operation; 
+        does not invent future execution
+    - effectRef: *id029
+      sourceStep: scheduleTask
+      evidence: *id027
+      sourceTransactionContext: No enclosing explicit transaction node at this 
+        source call; consult source-specific service boundary/caller and 
+        unresolved. Repository/managed entity writes do not imply encompassing 
+        transaction.
+      quantification: *id030
+      state: UNKNOWN
+      when: &id034
+        predicate: Within this execution and selected iteration, producing step 
+          scheduleTask; original producing condition remains authoritative; 
+          local/Task effect was reached but its actual owning commit/rollback, 
+          flush or engine persistence is not confirmed; source-specific 
+          transaction exit rules above remain in force
+        args: *id006
+        evidence: *id027
+      reason: Source pending writes and task save are not observed commit; no 
+        synthetic rollback/compensation/retry. UNKNOWN is bounded to actual 
+        persistence context, not unread call chain.
+    - effectRef: &id033
+        definitionRef: 
+          op.http.forvalter-controller.trigg-manuell-start-av-smabarnstillegg
+        effectId: taskScheduled
+        iterations: *id031
+      sourceStep: scheduleTask
+      evidence: *id027
+      sourceTransactionContext: No enclosing explicit transaction node at this 
+        source call; consult source-specific service boundary/caller and 
+        unresolved. Repository/managed entity writes do not imply encompassing 
+        transaction.
+      quantification: *id030
+      state: NOT_EXECUTED
+      when: *id032
+      reason: Conditional branch, prior failure or zero/unreached operation; 
+        does not invent future execution
+    - effectRef: *id033
+      sourceStep: scheduleTask
+      evidence: *id027
+      sourceTransactionContext: No enclosing explicit transaction node at this 
+        source call; consult source-specific service boundary/caller and 
+        unresolved. Repository/managed entity writes do not imply encompassing 
+        transaction.
+      quantification: *id030
+      state: UNKNOWN
+      when: *id034
+      reason: Source pending writes and task save are not observed commit; no 
+        synthetic rollback/compensation/retry. UNKNOWN is bounded to actual 
+        persistence context, not unread call chain.
+    - effectRef:
+        definitionRef: 
+          op.http.forvalter-controller.trigg-manuell-start-av-smabarnstillegg
+        effectId: dryRunLogEffect
+        iterations:
+        - loopId: scheduleCases
+          index:
+            ref: $quantifiers.i0
+      sourceStep: dryRunLog
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: dry-run logger.info
+        lines:
+          start: 64
+          end: 65
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: scheduleCases
+          domain: REACHED_ITERATIONS
+      state: NOT_EXECUTED
+      when:
+        predicate: The case iteration completed normally without the dry-run 
+          logger call; either createTasks=true or the re-read treatment was null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+          handler: task/dry-run condition
+          lines:
+            start: 56
+            end: 66
+      reason: Only the false-createTasks branch with a nonnull latest treatment 
+        invokes this logger
+    - effectRef:
+        definitionRef: 
+          op.http.forvalter-controller.trigg-manuell-start-av-smabarnstillegg
+        effectId: dryRunLogEffect
+        iterations:
+        - loopId: scheduleCases
+          index:
+            ref: $quantifiers.i0
+      sourceStep: dryRunLog
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: dry-run logger.info
+        lines:
+          start: 64
+          end: 65
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: scheduleCases
+          domain: REACHED_ITERATIONS
+      state: UNKNOWN
+      when:
+        predicate: createTasks=false and latest treatment is nonnull, so 
+          dryRunLog was reached; sink delivery is not established by the source 
+          call returning
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+          handler: dry-run logger.info
+          lines:
+            start: 64
+            end: 65
+      reason: A synchronous logger call does not prove durable sink delivery
+    - effectRef:
+        definitionRef: 
+          op.http.forvalter-controller.trigg-manuell-start-av-smabarnstillegg
+        effectId: jobStartLogEffect
+        iterations: []
+      sourceStep: jobStartLog
+      evidence: &id035
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: entry logger.info
+        lines:
+          start: 48
+          end: 50
+      state: UNKNOWN
+      when:
+        predicate: The logger.info invocation was reached and returned; source 
+          code does not prove durable sink delivery
+        args: []
+        evidence: *id035
+      reason: A synchronous logger call is an external logging request; 
+        delivery/retention by the configured sink is not established by this 
+        repository source.
+    - effectRef:
+        definitionRef: 
+          op.http.forvalter-controller.trigg-manuell-start-av-smabarnstillegg
+        effectId: candidateLogEffect
+        iterations:
+        - loopId: scheduleCases
+          index:
+            ref: $quantifiers.i0
+      sourceStep: candidateLog
+      evidence: &id036
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: per-candidate logger.info
+        lines:
+          start: 50
+          end: 55
+      state: UNKNOWN
+      when:
+        predicate: The logger.info invocation was reached and returned; source 
+          code does not prove durable sink delivery
+        args: []
+        evidence: *id036
+      reason: A synchronous logger call is an external logging request; 
+        delivery/retention by the configured sink is not established by this 
+        repository source.
+      quantification:
+        forEach:
+        - variable: i0
+          loopId: scheduleCases
+          domain: REACHED_ITERATIONS
+    - effectRef:
+        definitionRef: 
+          op.http.forvalter-controller.trigg-manuell-start-av-smabarnstillegg
+        effectId: jobFinishLogEffect
+        iterations: []
+      sourceStep: jobFinishLog
+      evidence: &id037
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+        handler: normal completion logger.info
+        lines:
+          start: 67
+          end: 69
+      state: UNKNOWN
+      when:
+        predicate: The logger.info invocation was reached and returned; source 
+          code does not prove durable sink delivery
+        args: []
+        evidence: *id037
+      reason: A synchronous logger call is an external logging request; 
+        delivery/retention by the configured sink is not established by this 
+        repository source.
+continuations:
+- id: task.opprett-oppgave
+  definitionRef: endpoint-facts/continuations/task.opprett-oppgave.yaml
+  with: *id004
+  bindingSource: flow.scheduleCases.body.canSchedule.then.scheduleTask.with; one
+    explicit Task per selected loop execution
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence:
+  semanticEvidence: reviews/stage-1-BADMIN-Forvalter-restart.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire 
+      limitations retained, no external clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine
+    commit/activation and token registration unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor 
+    in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+transaction:
+  scope: No @Transactional on manual target method or HTTP; scheduler 
+    method40-46 annotation/leader guard not entered
+  taskStore: UNKNOWN library save transaction, earlier tasks may persist after 
+    later failure
+  evidence:
+  - *id038
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+    handler: RestartAvSmåbarnstilleggService
+    lines:
+      start: 40
+      end: 69
+objectIdentity:
+  target: Selected case and its re-read latest implemented treatment
+  ownershipValidation: SQL candidate same-case/no open treatment; no explicit 
+    caller case-person access validation
+  producedRecords: Task rows only; external GOSYS later worker, not HTTP 
+    completion
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/småbarnstillegg/RestartAvSmåbarnstilleggService.kt
+    handler: RestartAvSmåbarnstilleggService
+    lines:
+      start: 48
+      end: 131

@@ -1,0 +1,185 @@
+evidenceId: SHARED_RESET_PROGRESSION
+status: SOURCE_TRACED_FOR_LISTED_METHODS
+notAnIndependentEndpointDefinition: true
+scope:
+- TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat
+- TilbakestillBehandlingService.resettStegVedEndringPåVilkår
+- TilbakestillBehandlingService.tilbakestillBehandlingTilVilkårsvurdering
+- TilbakestillBehandlingService.tilbakestillDataTilVilkårsvurderingssteg
+- BehandlingService.leggTilStegPåBehandlingOgSettTidligereStegSomUtført and entity step helpers
+resultReset:
+  order:
+  - Load treatment (missing ->Feil)
+  - Read last step; empty list ->NoSuchElementException
+  - If last step BEHANDLINGSRESULTAT && IKKE_UTFØRT ->return same treatment before writes, second conjunct short-circuited
+  - Otherwise required active decision lookup ->bulk delete its periods
+  - Optional recovery record exists ->repository.delete; absent->skip
+  - Add/move BEHANDLINGSRESULTAT step via progression helper ->save treatment then publish stats
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingTilBehandlingsresultatService.kt
+    handler: fun tilbakestillBehandlingTilBehandlingsresultat
+    lines:
+      start: 24
+      end: 48
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingTilBehandlingsresultatService.kt
+    handler: private fun Behandling.erTilbakestilt
+    lines:
+      start: 44
+      end: 48
+eligibilityChangeReset:
+  order:
+  - Load treatment
+  - Required active decision lookup ->bulk delete periods
+  - Optional recovery delete
+  - Set result IKKE_VURDERT ->save treatment ->stats event
+  - Progress treatment to VILKÅRSVURDERING ->another save then stats event
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt
+    handler: fun resettStegVedEndringPåVilkår
+    lines:
+      start: 85
+      end: 100
+resetToEligibility:
+  guard: status != UTREDES && status != SATT_PÅ_VENT ->Feil before writes; left to right short circuit
+  order:
+  - Optional awarded-benefit aggregate lookup ->delete if present (source ORM cascade REMOVE/orphanRemoval shares)
+  - Optional active decision lookup ->delete periods if present
+  - Optional recovery delete
+  - Progress VILKÅRSVURDERING ->save +event
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt
+    handler: fun tilbakestillBehandlingTilVilkårsvurdering
+    lines:
+      start: 56
+      end: 74
+resetDataOnly:
+  order:
+  - Required active decision lookup
+  - Bulk delete periods only; no treatment step/result change in this method
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt
+    handler: fun tilbakestillDataTilVilkårsvurderingssteg
+    lines:
+      start: 73
+      end: 80
+progression:
+  transaction: No @Transactional on BehandlingService class or this method; participates caller context if any.
+    Controller/service caller proxy boundaries must be kept separately.
+  order:
+  - Load treatment
+  - 'If target !=HENLEGG_BEHANDLING: filter all current steps with rekkefølge >target and remove them (empty filter
+    no-op)'
+  - 'Compare current steg (last()) to target: if differs mark current last UTFØRT; else mark current last IKKE_UTFØRT'
+  - If no existing target step add new BehandlingStegTilstand (status UTFØRT for SISTE_STEG, otherwise IKKE_UTFØRT);
+    if exists do not duplicate
+  - 'BehandlingHentOgPersisterService.lagreEllerOppdater default sendTilDvh=true: repository.save first, then publishBehandlingsstatistikk
+    in .also callback'
+  failure: If removing future steps leaves empty collection, subsequent steg/last fails before save; prior managed
+    removals may still be in caller context. Stats/event failure occurs after save call; commit not proven by save.
+  persistence: 'Behandling OneToMany steps cascade ALL/orphanRemoval=true: source targets parent update, step status
+    update, added/deleted step rows; role/listener and BaseEntitet version/audit at provider lifecycle.'
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+    handler: fun leggTilStegPåBehandlingOgSettTidligereStegSomUtført
+    lines:
+      start: 250
+      end: 260
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+    handler: fun leggTilBehandlingStegTilstand
+    lines:
+      start: 180
+      end: 195
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+    handler: private fun leggTilStegOmDetIkkeFinnesFraFør
+    lines:
+      start: 214
+      end: 234
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+    handler: private fun setSisteStegSomUtført
+    lines:
+      start: 230
+      end: 249
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+    handler: '@OneToMany(mappedBy'
+    lines:
+      start: 51
+      end: 54
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: fun lagreEllerOppdater
+    lines:
+      start: 15
+      end: 22
+deletion:
+  periods: VedtaksperiodeHentOgPersisterService.slettVedtaksperioderFor ->@Modifying JPQL DELETE FROM Vedtaksperiode
+    WHERE vedtak=:vedtak. Bulk delete is not evidence of ORM callback invocation. SQL migrations set DB ON DELETE
+    CASCADE for standard/free-text/EEA reasoning rows, if schema migrations applied.
+  recovery: findByBehandlingId nullable ->let repository.delete actual entity; no remote recovery service call/compensation
+  benefits: BeregningService.slettTilkjentYtelseForBehandling uses nullable find then entity.delete; TilkjentYtelse
+    shares Cascade.REMOVE +orphanRemoval
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeHentOgPersisterService.kt
+    handler: fun slettVedtaksperioderFor
+    lines:
+      start: 30
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/domene/VedtaksperiodeRepository.kt
+    handler: '@Modifying'
+    lines:
+      start: 10
+      end: 14
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+    handler: fun slettTilbakekrevingPåBehandling
+    lines:
+      start: 84
+      end: 86
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+    handler: fun slettTilkjentYtelseForBehandling
+    lines:
+      start: 51
+      end: 54
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt
+    handler: '@OneToMany'
+    lines:
+      start: 69
+      end: 76
+  - path: src/main/resources/db/migration/V139__cascade_delete_foreign_keys.sql
+    handler: ALTER TABLE vedtaksbegrunnelse
+    lines:
+      start: 1
+      end: 7
+  - path: src/main/resources/db/migration/V143__cascade_delete_foreign_keys_fritekst.sql
+    handler: ALTER TABLE
+    lines:
+      start: 1
+      end: 6
+  - path: src/main/resources/db/migration/V208__legg_til_eos_begrunnelse_tabell.sql
+    handler: CREATE TABLE
+    lines:
+      start: 1
+      end: 6
+statistics: 'Source event listener persistence/PDL/work-assignment effects and future delivery boundary: reviews/stage-1-shared-statistics.yaml;
+  continuation.saksstatistikk.send-pending, never HTTP completed'
+transaction: Public reset service methods @Transactional. Activated injected proxy can share outer REQUIRED/default
+  manager; exact runtime versions/activation UNKNOWN. No source catch/retry or remote rollback/compensation in listed
+  reset methods. Separate callbacks may already own transactions.
+checks:
+  branchBothSides: Reviewed early return/guard/optional row/step existence/target branches
+  loopCases: Removal filter zero/many, membership none short circuit, ordering by source step comparator, intermediate
+    failure propagation
+  effects: Bulk SQL vs entity callback distinction, schema cascade evidence, double event on eligibility-change
+    reset preserved
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null
+relatedInitialization:
+  method: initierOgSettBehandlingTilVilkårsvurdering
+  reason: Initialization source subtree completed by core agent and integrated into caller definitions
+  knownOrder:
+  - Init eligibility with default bekreft=true and previous decided treatment
+  - Required active decision
+  - Delete benefits then periods
+  - Progress eligibility step
+  - Delete recovery
+  - saveAndFlush decision
+  status: SOURCE_TRACED_IN_REFERENCED_EVIDENCE
+  evidenceRef: reviews/stage-1-shared-eligibility-initialization.yaml

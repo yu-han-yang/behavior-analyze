@@ -1,0 +1,108 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.skyggesak-cleanup
+  projectRef: familie-ba-sak
+  name: Clean sent Skyggesak rows
+  goal: Delete acknowledged Skyggesak rows after the retention period.
+  triggers:
+  - operationRef: op.scheduled-job.skyggesak-scheduler.rydd-opp-isendte-skyggesaker
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#ryddOppISendteSkyggesaker
+  scenarios:
+  - id: delete-old-sent-rows
+    kind: MAIN
+    stateBindings:
+      skyggesak:
+        aggregateRef: Skyggesak
+        instanceRef: sentSkyggesakOlderThan14Days
+        stateDimension: lifecycle
+    initialState: &id002
+      skyggesak: SENT
+    steps:
+    - id: transition-1-skyggesak
+      kind: TRANSITION
+      stateRef: skyggesak
+      stateMutationRef: sm.skyggesak.delete-old-sent
+      from: SENT
+      to: DELETED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#fjernGamleSkyggesakInnslag
+    finalState:
+      skyggesak: DELETED
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#ryddOppISendteSkyggesaker
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#fjernGamleSkyggesakInnslag
+  - id: no-old-sent-rows
+    kind: ALTERNATIVE
+    stateBindings:
+      skyggesak:
+        aggregateRef: Skyggesak
+        instanceRef: sentSkyggesakOlderThan14Days
+        stateDimension: lifecycle
+    initialState: &id004
+      skyggesak: SENT_RECENTLY
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: The repository selection is empty when no sent row is older than the threshold.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#ryddOppISendteSkyggesaker
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#fjernGamleSkyggesakInnslag
+    finalState:
+      skyggesak: SENT_RECENTLY
+    outcome:
+      kind: SUCCESS
+    evidence: *id001
+  - id: skip-cleanup-on-nonleader
+    kind: ALTERNATIVE
+    stateBindings:
+      skyggesak:
+        aggregateRef: Skyggesak
+        instanceRef: sentSkyggesakOlderThan14Days
+        stateDimension: lifecycle
+    initialState: &id005
+      skyggesak: SENT
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: Non-leader instances do not invoke fjernGamleSkyggesakInnslag.
+      evidence: *id001
+    finalState:
+      skyggesak: SENT
+    outcome:
+      kind: ACCEPTED
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-delete-old-sent-rows
+    condition: Source path for delete-old-sent-rows
+    sourceCondition: scenario arm delete-old-sent-rows
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - delete-old-sent-rows
+    evidence: *id003
+  - id: branch-2-no-old-sent-rows
+    condition: Source path for no-old-sent-rows
+    sourceCondition: scenario arm no-old-sent-rows
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - no-old-sent-rows
+    evidence: *id001
+  - id: branch-3-skip-cleanup-on-nonleader
+    condition: Source path for skip-cleanup-on-nonleader
+    sourceCondition: scenario arm skip-cleanup-on-nonleader
+    expectedInitialState: *id005
+    disposition: SCENARIO
+    scenarioRefs:
+    - skip-cleanup-on-nonleader
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#ryddOppISendteSkyggesaker
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#fjernGamleSkyggesakInnslag
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

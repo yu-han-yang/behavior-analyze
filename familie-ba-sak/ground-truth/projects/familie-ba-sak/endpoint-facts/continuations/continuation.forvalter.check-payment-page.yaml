@@ -1,0 +1,1985 @@
+dslVersion: 0.2.3
+kind: Continuation
+id: continuation.forvalter.check-payment-page
+purpose: Sequentially diagnose latest implemented treatments in one captured case-id page; only >100 exception is
+  caught for logging.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+  handler: ForvalterService
+  lines:
+    start: 190
+    end: 208
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: scope.async under Dispatchers.Default.limitedParallelism(10)
+  activation: Actual coroutine creation per captured page; deferred later awaited
+  correlation: Outer callId + source page number (not persisted task identity)
+executionBoundary:
+  root: One page coroutine; no HTTP
+  transaction: No explicit @Transactional on diagnostic chain
+  failure: Independent CoroutineScope; source no sibling cancel or persistence
+inputs:
+- id: caseIds
+  location: BODY
+  name: fagsaker
+  pointer: ''
+  type: List<Long>
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 190
+        end: 190
+  semantics: Captured page snapshot
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService
+    lines:
+      start: 190
+      end: 190
+- id: callId
+  location: BODY
+  name: callId
+  pointer: ''
+  type: String
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 166
+        end: 170
+  semantics: Inherited diagnostic correlation set in per-page MDC
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService
+    lines:
+      start: 166
+      end: 170
+- id: sideNr
+  location: BODY
+  name: sideNr
+  pointer: ''
+  type: Int
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Captured current page number in actual async lambda, not HTTP body
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: sideNr captured by async
+    lines:
+      start: 161
+      end: 168
+outputs: []
+flow:
+- id: paymentPageExecution
+  kind: ACTION
+  action: COMPUTE
+  target: Actual one scheduled page lambda; sequential cases, no new transaction or scheduling operation
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: page async lambda and chunk
+    lines:
+      start: 165
+      end: 208
+  flow:
+  - id: pageMdc
+    kind: ACTION
+    action: COMPUTE
+    target: MDC.put capturedcallId before chunk; no source cleanup
+    with:
+      callId:
+        ref: $continuation.inputs.callId
+    evidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: page async MDC.put
+      lines:
+        start: 166
+        end: 166
+    onFailure:
+    - when: Actual new Throwable raised by this source operation, excluding child propagation
+      handling: PROPAGATE
+      handlerEvidence: *id001
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: MDC.put capturedcallId before chunk; no source cleanup
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: pageMdc
+          reason: MDC.put capturedcallId before chunk; no source cleanup
+          exception: Actual source invocation Throwable
+          propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+          evidence: *id001
+        effectDisposition: []
+        failureCollections:
+        - &id003
+          ref: $steps.paymentPageExecution.result.sourceFailures
+      control:
+        kind: PROPAGATE_FAILURE
+      flow: []
+  - id: cases
+    kind: LOOP
+    over:
+      ref: $continuation.inputs.caseIds
+    item: case
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: latest
+      kind: ACTION
+      action: READ
+      target: DISTINCTON fagsak, paymentorder IS NOT NULL, fagsak.arkivert=false, behandling.status=AVSLUTTET; activationDESC
+        first; nullable
+      with:
+        fagsakId:
+          ref: $loop.cases.item
+      evidence: &id002
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 191
+          end: 193
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingRepository.kt
+        handler: finnSisteIverksatteBehandling
+        lines:
+          start: 77
+          end: 88
+      result:
+        behandling:
+          type: Behandling
+          nullable: true
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding child propagation
+        handling: PROPAGATE
+        handlerEvidence: *id002
+        result:
+          http:
+            status: NOT_APPLICABLE
+            bodyPresent: NOT_APPLICABLE
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: DISTINCTON fagsak, paymentorder IS NOT NULL, fagsak.arkivert=false, behandling.status=AVSLUTTET;
+              activationDESC first; nullable
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: latest
+            reason: DISTINCTON fagsak, paymentorder IS NOT NULL, fagsak.arkivert=false, behandling.status=AVSLUTTET;
+              activationDESC first; nullable
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+            evidence: *id002
+          effectDisposition: []
+          failureCollections:
+          - *id003
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    - id: hasLatest
+      kind: DECISION
+      condition:
+        ne:
+        - ref: $steps.latest.result.behandling
+        - literal: null
+      then:
+      - id: validateCase
+        kind: ACTION
+        action: COMPUTE
+        target: Source try around direct validerAtBarnIkkeFårFlereUtbetalingerSammePeriode, without migration/rate/control-approved
+          gates of outer safety validator
+        with:
+          behandling:
+            ref: $steps.latest.result.behandling
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 195
+            end: 203
+        flow:
+        - id: diagnosticSafetyCurrentAward
+          kind: ACTION
+          action: READ
+          target: Required current award via repository.findByBehandling; no outer migration/rate/two-person approval
+            gates
+          with:
+            behandling:
+              ref: $steps.latest.result.behandling
+          evidence: &id004
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+            handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+            lines:
+              start: 33
+              end: 57
+          result:
+            award:
+              type: TilkjentYtelse
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id004
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Required current award via repository.findByBehandling; no outer migration/rate/two-person
+                  approval gates
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: diagnosticSafetyCurrentAward
+                reason: Required current award via repository.findByBehandling; no outer migration/rate/two-person
+                  approval gates
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id004
+              effectDisposition: []
+              failureCollections:
+              - *id003
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: diagnosticSafetyChildren
+          kind: ACTION
+          action: READ
+          target: Query activebasis SØKER/BARN projection ->takeIf nonempty ?:error; .barn filters BARN
+          with:
+            behandling:
+              ref: $steps.latest.result.behandling
+          evidence: *id004
+          result:
+            children:
+              type: List<PersonEnkel>
+            persons:
+              type: List<PersonEnkel>
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id004
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Query activebasis SØKER/BARN projection ->takeIf nonempty ?:error; .barn filters BARN
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: diagnosticSafetyChildren
+                reason: Query activebasis SØKER/BARN projection ->takeIf nonempty ?:error; .barn filters BARN
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id004
+              effectDisposition: []
+              failureCollections:
+              - *id003
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: diagnosticSafetyChildCases
+          kind: LOOP
+          over:
+            ref: $steps.diagnosticSafetyChildren.result.children
+          item: item
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: diagnosticSafetyOtherCases
+            kind: ACTION
+            action: READ
+            target: Distinct fagsaker via Person matching actor and active grunnlag; no archive/activebehandling
+              filter; exclude current fagsak id
+            with:
+              child:
+                ref: $loop.diagnosticSafetyChildCases.item
+              current:
+                ref: $steps.latest.result.behandling
+            evidence: &id005
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+              handler: hentRelevanteTilkjentYtelserForBarn
+              lines:
+                start: 94
+                end: 128
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonRepository.kt
+              handler: findFagsakerByAktør
+              lines:
+                start: 16
+                end: 23
+            result:
+              cases:
+                type: List<Fagsak>
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id005
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Distinct fagsaker via Person matching actor and active grunnlag; no archive/activebehandling
+                    filter; exclude current fagsak id
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: diagnosticSafetyOtherCases
+                  reason: Distinct fagsaker via Person matching actor and active grunnlag; no archive/activebehandling
+                    filter; exclude current fagsak id
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id005
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: diagnosticSafetyCases
+            kind: LOOP
+            over:
+              ref: $steps.diagnosticSafetyOtherCases.result.cases
+            item: item
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: diagnosticSafetySelectTreatment
+              kind: ACTION
+              action: READ
+              target: Query treatments lateststep BESLUTTE notperformed .singleOrNull; null(includingmultiple) ->query
+                statusIVERKSETTER .singleOrNull; nullagain ->latestdecidednondismissed; missing all skipcase. No
+                additional equality/oneactiveassertion.
+              with:
+                case:
+                  ref: $loop.diagnosticSafetyCases.item
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+                handler: hentRelevanteTilkjentYtelserForBarn
+                lines:
+                  start: 94
+                  end: 128
+              result:
+                treatment:
+                  type: Behandling
+                  nullable: true
+                  semantics: Normal approval candidate if nonnull; else implementing candidate if nonnull; else
+                    decidedCandidate, including null. Only executed branch result, not reading skipped candidate.
+              flow:
+              - id: approvalCandidates
+                kind: ACTION
+                action: READ
+                target: 'Query last step by createdDESC: BESLUTTE_VEDTAK/IKKE_UTFØRT; singleOrNull, including multiple
+                  ->null'
+                with:
+                  fagsak:
+                    ref: $loop.diagnosticSafetyCases.item
+                evidence: &id006
+                - &id007
+                  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+                  handler: hentRelevanteTilkjentYtelserForBarn
+                  lines:
+                    start: 94
+                    end: 127
+                result:
+                  candidate:
+                    type: Behandling
+                    nullable: true
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *id006
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: 'Query last step by createdDESC: BESLUTTE_VEDTAK/IKKE_UTFØRT; singleOrNull, including
+                        multiple ->null'
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: approvalCandidates
+                      reason: 'Query last step by createdDESC: BESLUTTE_VEDTAK/IKKE_UTFØRT; singleOrNull, including
+                        multiple ->null'
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation preserves this
+                        occurrence
+                      evidence: *id006
+                    effectDisposition: []
+                    failureCollections:
+                    - *id003
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: approvalAbsent
+                kind: DECISION
+                condition:
+                  eq:
+                  - ref: $steps.approvalCandidates.result.candidate
+                  - literal: null
+                then:
+                - id: implementingCandidates
+                  kind: ACTION
+                  action: READ
+                  target: Query status IVERKSETTER_VEDTAK; singleOrNull, zero or multiple ->null
+                  with:
+                    fagsak:
+                      ref: $loop.diagnosticSafetyCases.item
+                  evidence: *id006
+                  result:
+                    candidate:
+                      type: Behandling
+                      nullable: true
+                  onFailure:
+                  - when: Actual new Throwable raised by this source operation, excluding child propagation
+                    handling: PROPAGATE
+                    handlerEvidence: *id006
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Query status IVERKSETTER_VEDTAK; singleOrNull, zero or multiple ->null
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: implementingCandidates
+                        reason: Query status IVERKSETTER_VEDTAK; singleOrNull, zero or multiple ->null
+                        exception: Actual source invocation Throwable
+                        propagation: Actual new failure at source operation; subsequent propagation preserves this
+                          occurrence
+                        evidence: *id006
+                      effectDisposition: []
+                      failureCollections:
+                      - *id003
+                    control:
+                      kind: PROPAGATE_FAILURE
+                    flow: []
+                - id: implementingAbsent
+                  kind: DECISION
+                  condition:
+                    eq:
+                    - ref: $steps.implementingCandidates.result.candidate
+                    - literal: null
+                  then:
+                  - id: decidedCandidate
+                    kind: ACTION
+                    action: READ
+                    target: finnBehandlinger currentcase; !erHenlagt AND AVSLUTTET ->maxByOrNull aktivertTidspunkt;
+                      four henlagt results excluded; nullable
+                    with:
+                      fagsak:
+                        ref: $loop.diagnosticSafetyCases.item
+                    evidence: &id008
+                    - *id007
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+                      handler: hentSisteBehandlingSomErVedtatt
+                      lines:
+                        start: 80
+                        end: 95
+                    result:
+                      candidate:
+                        type: Behandling
+                        nullable: true
+                    onFailure:
+                    - when: Actual new Throwable raised by this source operation, excluding child propagation
+                      handling: PROPAGATE
+                      handlerEvidence: *id008
+                      result:
+                        http:
+                          status: NOT_APPLICABLE
+                          bodyPresent: NOT_APPLICABLE
+                        business:
+                          status: UNKNOWN
+                          code: null
+                          meaning: finnBehandlinger currentcase; !erHenlagt AND AVSLUTTET ->maxByOrNull aktivertTidspunkt;
+                            four henlagt results excluded; nullable
+                        background:
+                          status: NOT_APPLICABLE
+                          continuationRefs: []
+                        failures:
+                        - kind: TECHNICAL
+                          step: decidedCandidate
+                          reason: finnBehandlinger currentcase; !erHenlagt AND AVSLUTTET ->maxByOrNull aktivertTidspunkt;
+                            four henlagt results excluded; nullable
+                          exception: Actual source invocation Throwable
+                          propagation: Actual new failure at source operation; subsequent propagation preserves
+                            this occurrence
+                          evidence: *id008
+                        effectDisposition: []
+                        failureCollections:
+                        - *id003
+                      control:
+                        kind: PROPAGATE_FAILURE
+                      flow: []
+                  else: []
+                  merge: Normal branch return joins next sibling; no implicit root END.
+                  evidence: *id006
+                else: []
+                merge: Normal branch return joins next sibling; no implicit root END.
+                evidence: *id006
+            onEmpty:
+              flow: []
+              meaning: No items evaluated; continue to next sibling
+            exit:
+              normal: After last item, continue
+              early: No source break unless explicit body control
+            onItemFailure:
+              handling: PROPAGATE
+              remaining: Not evaluated
+              completed: Preserve prior local/external effects under actual transaction rules; never assume remote
+                rollback
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+              lines:
+                start: 164
+                end: 200
+            collect:
+              mode: MAP_NOT_NULL
+              value:
+                ref: $steps.diagnosticSafetySelectTreatment.result.treatment
+              result: selected
+            result:
+              selected:
+                type: List<Behandling>
+          - id: otherAwards
+            kind: LOOP
+            over:
+              ref: $steps.diagnosticSafetyCases.result.selected
+            item: item
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: diagnosticSafetyOtherAward
+              kind: ACTION
+              action: READ
+              target: Required award repository.findByBehandling for selected treatment; all award reads precede
+                any child-filter query
+              with:
+                treatment:
+                  ref: $loop.otherAwards.item
+              evidence: &id009
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+                handler: hentRelevanteTilkjentYtelserForBarn
+                lines:
+                  start: 94
+                  end: 128
+              result:
+                award:
+                  type: TilkjentYtelse
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id009
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Required award repository.findByBehandling for selected treatment; all award reads
+                      precede any child-filter query
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: diagnosticSafetyOtherAward
+                    reason: Required award repository.findByBehandling for selected treatment; all award reads precede
+                      any child-filter query
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id009
+                  effectDisposition: []
+                  failureCollections:
+                  - *id003
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            onEmpty:
+              flow: []
+              meaning: Zero iterations; empty collect/normal continuation.
+            exit:
+              normal: Exhaust then next sibling
+              early: No break in source unless explicitly stated.
+            onItemFailure:
+              handling: PROPAGATE
+              remaining: Skipped
+              completed: Prior reached source effects retained under actual transaction boundary.
+            evidence: *id006
+            collect:
+              mode: MAP
+              value:
+                ref: $steps.diagnosticSafetyOtherAward.result.award
+              result: awards
+            result:
+              awards:
+                type: List<TilkjentYtelse>
+          - id: filterOtherAwards
+            kind: LOOP
+            over:
+              ref: $steps.otherAwards.result.awards
+            item: item
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: childStillPresent
+              kind: ACTION
+              action: READ
+              target: Read active SØKER/BARN actors for award.behandling.id, .barn().map actor.contains original
+                child.actor; empty ->false, no required-nonempty guard
+              with:
+                award:
+                  ref: $loop.filterOtherAwards.item
+                child:
+                  ref: $loop.diagnosticSafetyChildCases.item
+              evidence: *id006
+              result:
+                keep:
+                  type: Boolean
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id006
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Read active SØKER/BARN actors for award.behandling.id, .barn().map actor.contains original
+                      child.actor; empty ->false, no required-nonempty guard
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: childStillPresent
+                    reason: Read active SØKER/BARN actors for award.behandling.id, .barn().map actor.contains original
+                      child.actor; empty ->false, no required-nonempty guard
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id006
+                  effectDisposition: []
+                  failureCollections:
+                  - *id003
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            onEmpty:
+              flow: []
+              meaning: Zero iterations; empty collect/normal continuation.
+            exit:
+              normal: Exhaust then next sibling
+              early: No break in source unless explicitly stated.
+            onItemFailure:
+              handling: PROPAGATE
+              remaining: Skipped
+              completed: Prior reached source effects retained under actual transaction boundary.
+            evidence: *id006
+            collect:
+              mode: FILTER
+              value:
+                ref: $loop.filterOtherAwards.item
+              condition:
+                ref: $steps.childStillPresent.result.keep
+              result: awards
+            result:
+              awards:
+                type: List<TilkjentYtelse>
+          onEmpty:
+            flow: []
+            meaning: No items evaluated; continue to next sibling
+          exit:
+            normal: After last item, continue
+            early: No source break unless explicit body control
+          onItemFailure:
+            handling: PROPAGATE
+            remaining: Not evaluated
+            completed: Preserve prior local/external effects under actual transaction rules; never assume remote
+              rollback
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+            handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+            lines:
+              start: 164
+              end: 200
+          collect:
+            mode: MAP
+            value:
+              expression: Pair(current child, filtered awards)
+              args:
+              - ref: $loop.diagnosticSafetyChildCases.item
+              - ref: $steps.filterOtherAwards.result.awards
+            result: pairs
+          result:
+            pairs:
+              type: List<Pair<PersonEnkel,List<TilkjentYtelse>>>
+        - id: diagnosticCurrentLog
+          kind: ACTION
+          action: COMPUTE
+          target: secureLogger.info current shares before other shares log
+          with:
+            award:
+              ref: $steps.diagnosticSafetyCurrentAward.result.award
+          evidence: *id004
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id004
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: secureLogger.info current shares before other shares log
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: diagnosticCurrentLog
+                reason: secureLogger.info current shares before other shares log
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id004
+              effectDisposition: []
+              failureCollections:
+              - *id003
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: diagnosticOtherLog
+          kind: ACTION
+          action: COMPUTE
+          target: secureLogger.info mapped child/other awards before pure validation
+          with:
+            pairs:
+              ref: $steps.diagnosticSafetyChildCases.result.pairs
+          evidence: *id004
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id004
+            result:
+              http:
+                status: NOT_APPLICABLE
+                bodyPresent: NOT_APPLICABLE
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: secureLogger.info mapped child/other awards before pure validation
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: diagnosticOtherLog
+                reason: secureLogger.info mapped child/other awards before pure validation
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id004
+              effectDisposition: []
+              failureCollections:
+              - *id003
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: diagnosticSafetyOverlap
+          kind: ACTION
+          action: COMPUTE
+          target: Sortcurrentchildren bybirth; perchildfilter current and other-casegrants; perYtelseType groupallgrants
+            bybehandlingId topercenttimelines; when noothergrants returnemptytimeline; foldsumpercent withnull0
+            ->>100; combineanytype overlap; maptrueperiods. No amount comparison; percentages notrounded.
+          with:
+            award:
+              ref: $steps.diagnosticSafetyCurrentAward.result.award
+            persons:
+              ref: $steps.diagnosticSafetyChildren.result.persons
+            otherPairs:
+              ref: $steps.diagnosticSafetyChildCases.result.pairs
+          evidence: &id010
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+            handler: child overlap and percent timelines
+            lines:
+              start: 164
+              end: 202
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+            handler: overlap per type
+            lines:
+              start: 225
+              end: 273
+          result:
+            violations:
+              type: Map<PersonEnkel,List<MånedPeriode>>
+              semantics: Same source diagnosticViolationMap.value after checkChildren exhausted; actual put only
+                for nonempty periods; zero children returns empty map. No reads of skipped item ordinary results.
+          flow:
+          - id: sortedChildShares
+            kind: ACTION
+            action: COMPUTE
+            target: persons.barn sorted birth; pair each child with current award shares matching actor
+            with:
+              persons:
+                ref: $steps.diagnosticSafetyChildren.result.persons
+              award:
+                ref: $steps.diagnosticSafetyCurrentAward.result.award
+            evidence: *id010
+            result:
+              pairs:
+                type: List<Pair<PersonEnkel,List<AndelTilkjentYtelse>>>
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id010
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: persons.barn sorted birth; pair each child with current award shares matching actor
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: sortedChildShares
+                  reason: persons.barn sorted birth; pair each child with current award shares matching actor
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id010
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: diagnosticViolationMap
+            kind: ACTION
+            action: COMPUTE
+            target: Source mutableMapOf before barnasAndeler.forEach
+            with:
+              initial:
+                literal: {}
+            evidence: &id011
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: mutable violation map initialization
+              lines:
+                start: 173
+                end: 173
+            result:
+              value:
+                type: MutableMap<PersonEnkel,List<MånedPeriode>>
+                nullable: false
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id011
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Source mutableMapOf before barnasAndeler.forEach
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: diagnosticViolationMap
+                  reason: Source mutableMapOf before barnasAndeler.forEach
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id011
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: checkChildren
+            kind: LOOP
+            over:
+              ref: $steps.sortedChildShares.result.pairs
+            item: item
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: otherChildShares
+              kind: ACTION
+              action: COMPUTE
+              target: Filter otherPairs by equal child actor; flatMap awards then shares then matching actor
+              with:
+                childPair:
+                  ref: $loop.checkChildren.item
+                otherPairs:
+                  ref: $steps.diagnosticSafetyChildCases.result.pairs
+              evidence: *id010
+              result:
+                shares:
+                  type: List<AndelTilkjentYtelse>
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id010
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Filter otherPairs by equal child actor; flatMap awards then shares then matching actor
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: otherChildShares
+                    reason: Filter otherPairs by equal child actor; flatMap awards then shares then matching actor
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id010
+                  effectDisposition: []
+                  failureCollections:
+                  - *id003
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: allTypes
+              kind: ACTION
+              action: COMPUTE
+              target: YtelseType.values in declaration order
+              with: {}
+              evidence: *id010
+              result:
+                types:
+                  type: List<YtelseType>
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id010
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: YtelseType.values in declaration order
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: allTypes
+                    reason: YtelseType.values in declaration order
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id010
+                  effectDisposition: []
+                  failureCollections:
+                  - *id003
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: checkTypes
+              kind: LOOP
+              over:
+                ref: $steps.allTypes.result.types
+              item: item
+              index: index
+              mode: SEQUENTIAL
+              body:
+              - id: diagnosticTypeTimeline
+                kind: ACTION
+                action: COMPUTE
+                target: One source lagErOver100ProsentUtbetalingPåYtelseTidslinje invocation, returns to map iteration
+                with: {}
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+                  handler: lagErOver100ProsentUtbetalingPåYtelseTidslinje
+                  lines:
+                    start: 244
+                    end: 263
+                result:
+                  timeline:
+                    type: Tidslinje<Boolean,Måned>
+                    semantics: other empty ->noOtherType.timeline; other nonempty ->sumPercent.timeline; only selected
+                      normal source return
+                flow:
+                - id: matchingTypeShares
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Filter current pair.shares and otherChildShares by type
+                  with:
+                    currentChildPair:
+                      ref: $loop.checkChildren.item
+                    otherShares:
+                      ref: $steps.otherChildShares.result.shares
+                    type:
+                      ref: $loop.checkTypes.item
+                  evidence: *id010
+                  result:
+                    current:
+                      type: List<AndelTilkjentYtelse>
+                    other:
+                      type: List<AndelTilkjentYtelse>
+                  onFailure:
+                  - when: Actual new Throwable raised by this source operation, excluding child propagation
+                    handling: PROPAGATE
+                    handlerEvidence: *id010
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Filter current pair.shares and otherChildShares by type
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: matchingTypeShares
+                        reason: Filter current pair.shares and otherChildShares by type
+                        exception: Actual source invocation Throwable
+                        propagation: Actual new failure at source operation; subsequent propagation preserves this
+                          occurrence
+                        evidence: *id010
+                      effectDisposition: []
+                      failureCollections:
+                      - *id003
+                    control:
+                      kind: PROPAGATE_FAILURE
+                    flow: []
+                - id: hasOtherType
+                  kind: DECISION
+                  condition:
+                    predicate: CollectionIsNotEmpty
+                    args:
+                    - ref: $steps.matchingTypeShares.result.other
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+                      handler: other shares empty early return
+                      lines:
+                        start: 248
+                        end: 250
+                  then:
+                  - id: groupsForPercent
+                    kind: ACTION
+                    action: COMPUTE
+                    target: current+other groupBy behandlingId, groups in insertion order
+                    with:
+                      current:
+                        ref: $steps.matchingTypeShares.result.current
+                      other:
+                        ref: $steps.matchingTypeShares.result.other
+                    evidence: *id010
+                    result:
+                      groups:
+                        type: List<List<AndelTilkjentYtelse>>>
+                    onFailure:
+                    - when: Actual new Throwable raised by this source operation, excluding child propagation
+                      handling: PROPAGATE
+                      handlerEvidence: *id010
+                      result:
+                        http:
+                          status: NOT_APPLICABLE
+                          bodyPresent: NOT_APPLICABLE
+                        business:
+                          status: UNKNOWN
+                          code: null
+                          meaning: current+other groupBy behandlingId, groups in insertion order
+                        background:
+                          status: NOT_APPLICABLE
+                          continuationRefs: []
+                        failures:
+                        - kind: TECHNICAL
+                          step: groupsForPercent
+                          reason: current+other groupBy behandlingId, groups in insertion order
+                          exception: Actual source invocation Throwable
+                          propagation: Actual new failure at source operation; subsequent propagation preserves
+                            this occurrence
+                          evidence: *id010
+                        effectDisposition: []
+                        failureCollections:
+                        - *id003
+                      control:
+                        kind: PROPAGATE_FAILURE
+                      flow: []
+                  - id: percentGroups
+                    kind: LOOP
+                    over:
+                      ref: $steps.groupsForPercent.result.groups
+                    item: item
+                    index: index
+                    mode: SEQUENTIAL
+                    body:
+                    - id: groupPercentTimeline
+                      kind: ACTION
+                      action: COMPUTE
+                      target: Map every share period fom/tom and prosent to monthPeriode; tilTidslinje; intra-group
+                        overlaps follow unavailable timeline library, no amount conversion
+                      with:
+                        shares:
+                          ref: $loop.percentGroups.item
+                      evidence: *id010
+                      result:
+                        timeline:
+                          type: Tidslinje<BigDecimal,Måned>
+                      onFailure:
+                      - when: Actual new Throwable raised by this source operation, excluding child propagation
+                        handling: PROPAGATE
+                        handlerEvidence: *id010
+                        result:
+                          http:
+                            status: NOT_APPLICABLE
+                            bodyPresent: NOT_APPLICABLE
+                          business:
+                            status: UNKNOWN
+                            code: null
+                            meaning: Map every share period fom/tom and prosent to monthPeriode; tilTidslinje; intra-group
+                              overlaps follow unavailable timeline library, no amount conversion
+                          background:
+                            status: NOT_APPLICABLE
+                            continuationRefs: []
+                          failures:
+                          - kind: TECHNICAL
+                            step: groupPercentTimeline
+                            reason: Map every share period fom/tom and prosent to monthPeriode; tilTidslinje; intra-group
+                              overlaps follow unavailable timeline library, no amount conversion
+                            exception: Actual source invocation Throwable
+                            propagation: Actual new failure at source operation; subsequent propagation preserves
+                              this occurrence
+                            evidence: *id010
+                          effectDisposition: []
+                          failureCollections:
+                          - *id003
+                        control:
+                          kind: PROPAGATE_FAILURE
+                        flow: []
+                    onEmpty:
+                      flow: []
+                      meaning: Zero iterations; empty collect/normal continuation.
+                    exit:
+                      normal: Exhaust then next sibling
+                      early: No break in source unless explicitly stated.
+                    onItemFailure:
+                      handling: PROPAGATE
+                      remaining: Skipped
+                      completed: Prior reached source effects retained under actual transaction boundary.
+                    evidence: *id010
+                    collect:
+                      mode: MAP
+                      value:
+                        ref: $steps.groupPercentTimeline.result.timeline
+                      result: timelines
+                    result:
+                      timelines:
+                        type: List<Tidslinje<BigDecimal,Måned>>
+                        nullable: false
+                  - id: sumPercent
+                    kind: ACTION
+                    action: COMPUTE
+                    target: Sequential fold from empty timeline, combine null as BigDecimal.ZERO, map strict sum>100;
+                      no rounding
+                    with:
+                      timelines:
+                        ref: $steps.percentGroups.result.timelines
+                    evidence: *id010
+                    result:
+                      timeline:
+                        type: Tidslinje<Boolean,Måned>
+                    onFailure:
+                    - when: Actual new Throwable raised by this source operation, excluding child propagation
+                      handling: PROPAGATE
+                      handlerEvidence: *id010
+                      result:
+                        http:
+                          status: NOT_APPLICABLE
+                          bodyPresent: NOT_APPLICABLE
+                        business:
+                          status: UNKNOWN
+                          code: null
+                          meaning: Sequential fold from empty timeline, combine null as BigDecimal.ZERO, map strict
+                            sum>100; no rounding
+                        background:
+                          status: NOT_APPLICABLE
+                          continuationRefs: []
+                        failures:
+                        - kind: TECHNICAL
+                          step: sumPercent
+                          reason: Sequential fold from empty timeline, combine null as BigDecimal.ZERO, map strict
+                            sum>100; no rounding
+                          exception: Actual source invocation Throwable
+                          propagation: Actual new failure at source operation; subsequent propagation preserves
+                            this occurrence
+                          evidence: *id010
+                        effectDisposition: []
+                        failureCollections:
+                        - *id003
+                      control:
+                        kind: PROPAGATE_FAILURE
+                      flow: []
+                  else:
+                  - id: noOtherType
+                    kind: ACTION
+                    action: COMPUTE
+                    target: Empty timeline even if current-only shares exceed100
+                    with: {}
+                    evidence: *id010
+                    result:
+                      timeline:
+                        type: Tidslinje<Boolean,Måned>
+                    onFailure:
+                    - when: Actual new Throwable raised by this source operation, excluding child propagation
+                      handling: PROPAGATE
+                      handlerEvidence: *id010
+                      result:
+                        http:
+                          status: NOT_APPLICABLE
+                          bodyPresent: NOT_APPLICABLE
+                        business:
+                          status: UNKNOWN
+                          code: null
+                          meaning: Empty timeline even if current-only shares exceed100
+                        background:
+                          status: NOT_APPLICABLE
+                          continuationRefs: []
+                        failures:
+                        - kind: TECHNICAL
+                          step: noOtherType
+                          reason: Empty timeline even if current-only shares exceed100
+                          exception: Actual source invocation Throwable
+                          propagation: Actual new failure at source operation; subsequent propagation preserves
+                            this occurrence
+                          evidence: *id010
+                        effectDisposition: []
+                        failureCollections:
+                        - *id003
+                      control:
+                        kind: PROPAGATE_FAILURE
+                      flow: []
+                  merge: Normal branch return joins next sibling; no implicit root END.
+                  evidence: *id010
+              onEmpty:
+                flow: []
+                meaning: Zero iterations; empty collect/normal continuation.
+              exit:
+                normal: Exhaust then next sibling
+                early: No break in source unless explicitly stated.
+              onItemFailure:
+                handling: PROPAGATE
+                remaining: Skipped
+                completed: Prior reached source effects retained under actual transaction boundary.
+              evidence: *id010
+              collect:
+                mode: MAP
+                value:
+                  ref: $steps.diagnosticTypeTimeline.result.timeline
+                result: timelines
+              result:
+                timelines:
+                  type: List<Tidslinje<Boolean,Måned>>
+                  nullable: false
+            - id: overlapPeriods
+              kind: ACTION
+              action: COMPUTE
+              target: Combine type timelines with any true, periods.filter true ->MånedPeriode YearMonth; only nonempty
+                periods stored in violations map
+              with:
+                timelines:
+                  ref: $steps.checkTypes.result.timelines
+              evidence: *id010
+              result:
+                periods:
+                  type: List<MånedPeriode>
+                  nullable: false
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id010
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Combine type timelines with any true, periods.filter true ->MånedPeriode YearMonth;
+                      only nonempty periods stored in violations map
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: overlapPeriods
+                    reason: Combine type timelines with any true, periods.filter true ->MånedPeriode YearMonth;
+                      only nonempty periods stored in violations map
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id010
+                  effectDisposition: []
+                  failureCollections:
+                  - *id003
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: diagnosticHasOverlap
+              kind: DECISION
+              condition:
+                predicate: CollectionIsNotEmpty
+                args:
+                - ref: $steps.overlapPeriods.result.periods
+                evidence: &id012
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+                  handler: record nonempty overlap
+                  lines:
+                    start: 185
+                    end: 187
+              then:
+              - id: diagnosticRecordOverlap
+                kind: ACTION
+                action: COMPUTE
+                target: Actual mutable map put child ->nonempty overlap periods
+                with:
+                  map:
+                    ref: $steps.diagnosticViolationMap.result.value
+                  childPair:
+                    ref: $loop.checkChildren.item
+                  periods:
+                    ref: $steps.overlapPeriods.result.periods
+                evidence: *id012
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *id012
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Actual mutable map put child ->nonempty overlap periods
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: diagnosticRecordOverlap
+                      reason: Actual mutable map put child ->nonempty overlap periods
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation preserves this
+                        occurrence
+                      evidence: *id012
+                    effectDisposition: []
+                    failureCollections:
+                    - *id003
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              else: []
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence: *id012
+            onEmpty:
+              flow: []
+              meaning: Zero iterations; empty collect/normal continuation.
+            exit:
+              normal: Exhaust then next sibling
+              early: No break in source unless explicitly stated.
+            onItemFailure:
+              handling: PROPAGATE
+              remaining: Skipped
+              completed: Prior reached source effects retained under actual transaction boundary.
+            evidence: *id010
+        - id: diagnosticSafetyViolation
+          kind: DECISION
+          condition:
+            predicate: CollectionIsNotEmpty
+            args:
+            - ref: $steps.diagnosticSafetyOverlap.result.violations
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: nonempty violation guard
+              lines:
+                start: 189
+                end: 190
+          then:
+          - id: diagnosticViolationText
+            kind: ACTION
+            action: COMPUTE
+            target: 'First tilFeilmeldingTekst: map birth/periods then Utils.slåSammen regex replacement'
+            with:
+              violations:
+                ref: $steps.diagnosticSafetyOverlap.result.violations
+            evidence: &id013
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: melding text evaluation
+              lines:
+                start: 191
+                end: 193
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: tilFeilmeldingTekst
+              lines:
+                start: 201
+                end: 202
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/Utils.kt
+              handler: slåSammen
+              lines:
+                start: 23
+                end: 23
+            result:
+              text:
+                type: String
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id013
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: 'First tilFeilmeldingTekst: map birth/periods then Utils.slåSammen regex replacement'
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: diagnosticViolationText
+                  reason: 'First tilFeilmeldingTekst: map birth/periods then Utils.slåSammen regex replacement'
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id013
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: diagnosticViolationFrontendText
+            kind: ACTION
+            action: COMPUTE
+            target: Second actual tilFeilmeldingTekst invocation for frontendFeilmelding; no source memoization
+            with:
+              violations:
+                ref: $steps.diagnosticSafetyOverlap.result.violations
+            evidence: &id014
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: frontend text evaluation
+              lines:
+                start: 194
+                end: 196
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: tilFeilmeldingTekst
+              lines:
+                start: 201
+                end: 202
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/Utils.kt
+              handler: slåSammen
+              lines:
+                start: 23
+                end: 23
+            result:
+              text:
+                type: String
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id014
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Second actual tilFeilmeldingTekst invocation for frontendFeilmelding; no source memoization
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: diagnosticViolationFrontendText
+                  reason: Second actual tilFeilmeldingTekst invocation for frontendFeilmelding; no source memoization
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id014
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: diagnosticSafetyViolationFailure
+            kind: ACTION
+            action: COMPUTE
+            target: Actual throw UtbetalingsikkerhetFeil only after both message evaluations succeed
+            with:
+              messageText:
+                ref: $steps.diagnosticViolationText.result.text
+              frontendText:
+                ref: $steps.diagnosticViolationFrontendText.result.text
+            evidence: &id015
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: throw UtbetalingsikkerhetFeil
+              lines:
+                start: 189
+                end: 197
+            raise:
+              type: UtbetalingsikkerhetFeil
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+                handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+                lines:
+                  start: 164
+                  end: 200
+            onFailure:
+            - when: Actual source guard throw after nonempty map and both formatting expressions completed
+              handling: PROPAGATE
+              handlerEvidence: *id015
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual throw UtbetalingsikkerhetFeil only after both message evaluations succeed
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: BUSINESS
+                  step: diagnosticSafetyViolationFailure
+                  reason: Actual >100 overlap validation guard, not diagnostic logger
+                  exception: UtbetalingsikkerhetFeil
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id015
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          else: []
+          emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+        onFailure:
+        - when: UtbetalingsikkerhetFeil only from validation try
+          handling: SOURCE_CATCH
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService
+            lines:
+              start: 199
+              end: 203
+          flow:
+          - id: diagnosticCaughtThrowable
+            kind: ACTION
+            action: READ
+            target: Actual catch e parameter without reading message
+            with:
+              throwable:
+                sourceLocal: e
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: sjekkChunkMedFagsakerOmDeHarUtbetalingerOver100Prosent catch e
+              lines:
+                start: 199
+                end: 203
+            result:
+              throwable:
+                type: UtbetalingsikkerhetFeil
+                nullable: false
+          - id: loadUnitForDiagnostic
+            kind: ACTION
+            action: READ
+            target: ArbeidsfordelingService.hentArbeidsfordelingPåBehandling -> repository optional result ?:error;
+              catch branch itself may throw and abort page
+            with:
+              behandling:
+                ref: $steps.latest.result.behandling
+            evidence: &id016
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+              handler: ArbeidsfordelingService
+              lines:
+                start: 173
+                end: 176
+            result:
+              unit:
+                type: ArbeidsfordelingPåBehandling
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id016
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: ArbeidsfordelingService.hentArbeidsfordelingPåBehandling -> repository optional result
+                    ?:error; catch branch itself may throw and abort page
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: loadUnitForDiagnostic
+                  reason: ArbeidsfordelingService.hentArbeidsfordelingPåBehandling -> repository optional result
+                    ?:error; catch branch itself may throw and abort page
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id016
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: diagnosticCaughtMessage
+            kind: ACTION
+            action: READ
+            target: Actual e.message read after required unit succeeds
+            with:
+              throwable:
+                ref: $steps.diagnosticCaughtThrowable.result.throwable
+            evidence: &id017
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: e.message in secureLogger.warn
+              lines:
+                start: 202
+                end: 202
+            result:
+              value:
+                type: String?
+                nullable: true
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id017
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual e.message read after required unit succeeds
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: diagnosticCaughtMessage
+                  reason: Actual e.message read after required unit succeeds
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id017
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: diagnosticViolationLog
+            kind: ACTION
+            action: COMPUTE
+            target: secureLogger.warn currentcase/unit/error message; only after required unit succeeds
+            with:
+              unit:
+                ref: $steps.loadUnitForDiagnostic.result.unit
+              fagsakId:
+                ref: $loop.cases.item
+              message:
+                ref: $steps.diagnosticCaughtMessage.result.value
+            evidence: &id018
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: page coroutine and chunk
+              lines:
+                start: 154
+                end: 208
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id018
+              result:
+                http:
+                  status: NOT_APPLICABLE
+                  bodyPresent: NOT_APPLICABLE
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: secureLogger.warn currentcase/unit/error message; only after required unit succeeds
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: diagnosticViolationLog
+                  reason: secureLogger.warn currentcase/unit/error message; only after required unit succeeds
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id018
+                effectDisposition: []
+                failureCollections:
+                - *id003
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          result:
+            http:
+              status: NOT_APPLICABLE
+              bodyPresent: NOT_APPLICABLE
+            business:
+              status: UNKNOWN
+              code: OVER100_LOGGED
+              meaning: Caught violation, unit read and actual securewarn completed; then nextcase
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - *id003
+          control:
+            kind: NEXT
+      else:
+      - id: missingLatestLog
+        kind: ACTION
+        action: COMPUTE
+        target: logger.warn skip currentcase; no validation/unit lookup
+        with:
+          fagsakId:
+            ref: $loop.cases.item
+        evidence: *id018
+        onFailure:
+        - when: Actual new Throwable raised by this source operation, excluding child propagation
+          handling: PROPAGATE
+          handlerEvidence: *id018
+          result:
+            http:
+              status: NOT_APPLICABLE
+              bodyPresent: NOT_APPLICABLE
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: logger.warn skip currentcase; no validation/unit lookup
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: missingLatestLog
+              reason: logger.warn skip currentcase; no validation/unit lookup
+              exception: Actual source invocation Throwable
+              propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+              evidence: *id018
+            effectDisposition: []
+            failureCollections:
+            - *id003
+          control:
+            kind: PROPAGATE_FAILURE
+          flow: []
+      merge: Next sibling on normal branch completion
+    onEmpty:
+      flow: []
+      meaning: No checks, normal page return
+    exit:
+      normal: Exhaust collection then continue next sibling
+      early: None unless body explicitly terminates
+    onItemFailure:
+      handling: Only UtbetalingsikkerhetFeil caught+unit read/log. OtherException/Error/catch-unitlookup failure
+        propagates
+      completed: Read-only checks; no persisted partial findings
+      remaining: Skipped
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 190
+        end: 208
+  - id: pageCompletionLog
+    kind: ACTION
+    action: COMPUTE
+    target: logger.info sideNr completion only after all cases return; sideNr captured in outer closure
+    with:
+      sideNr:
+        ref: $continuation.inputs.sideNr
+    evidence: &id019
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: page async completion logger.info
+      lines:
+        start: 168
+        end: 168
+    onFailure:
+    - when: Actual new Throwable raised by this source operation, excluding child propagation
+      handling: PROPAGATE
+      handlerEvidence: *id019
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: logger.info sideNr completion only after all cases return; sideNr captured in outer closure
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: pageCompletionLog
+          reason: logger.info sideNr completion only after all cases return; sideNr captured in outer closure
+          exception: Actual source invocation Throwable
+          propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+          evidence: *id019
+        effectDisposition: []
+        failureCollections:
+        - *id003
+      control:
+        kind: PROPAGATE_FAILURE
+      flow: []
+  - id: success
+    kind: END
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: SUCCESS
+        code: null
+        meaning: Page completed, only logs; no persisted diagnosis/correction
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition: []
+      failureCollections:
+      - *id003
+  collect:
+    sourceFailures:
+      type: FailureCollection
+      sources:
+      - pageMdc
+      - latest
+      - diagnosticSafetyCurrentAward
+      - diagnosticSafetyChildren
+      - diagnosticSafetyOtherCases
+      - approvalCandidates
+      - implementingCandidates
+      - decidedCandidate
+      - diagnosticSafetyOtherAward
+      - childStillPresent
+      - diagnosticCurrentLog
+      - diagnosticOtherLog
+      - sortedChildShares
+      - diagnosticViolationMap
+      - otherChildShares
+      - allTypes
+      - matchingTypeShares
+      - groupsForPercent
+      - groupPercentTimeline
+      - sumPercent
+      - noOtherType
+      - overlapPeriods
+      - diagnosticRecordOverlap
+      - diagnosticViolationText
+      - diagnosticViolationFrontendText
+      - diagnosticSafetyViolationFailure
+      - loadUnitForDiagnostic
+      - diagnosticCaughtMessage
+      - diagnosticViolationLog
+      - missingLatestLog
+      - pageCompletionLog
+      availability: REACHED_PREFIX
+  result:
+    sourceFailures:
+      type: FailureCollection
+      nullable: false
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN

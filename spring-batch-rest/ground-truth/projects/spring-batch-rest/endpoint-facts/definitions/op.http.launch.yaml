@@ -1,0 +1,602 @@
+dslVersion: 0.2.8
+profile: sbr-source-v1
+kind: Endpoint
+id: op.http.launch
+method: POST
+routes:
+  - /jobExecutions
+scope: CORE
+purpose: 按名称定位既有作业，提交 JobConfig 并返回当前执行快照。
+source:
+  path: src/api/src/main/java/com/github/chrisgleissner/springbatchrest/api/core/jobexecution/JobExecutionController.java
+  handler: com.github.chrisgleissner.springbatchrest.api.core.jobexecution.JobExecutionController#put(JobConfig)
+  lines:
+    start: 64
+    end: 70
+  baselineRef: source-manifest.yaml
+  treeSha256: 2fc0cf5619736cbf9462312f5824ea401d3f6d0a17e2a3093135778d4b82689a
+availability:
+  sourceSet: MAIN
+  conditions:
+    - com.github.chrisgleissner.springbatchrest.enabled = true 或未配置
+    - Core 自动配置生效
+  evidence:
+    - enable
+    - scan
+    - reg
+    - disabled
+transport:
+  produces: application/hal+json
+  authentication: 当前示例未见显式身份守卫，部署层另验
+  advice: 默认启用 controllerAdvice。框架反序列化、类型绑定、媒体协商状态不在应用异常映射中。
+inputs:
+  - id: config
+    type: JobConfig
+    location: BODY
+    pointer: ''
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 完整 JSON 对象，字段约束见子项。
+    validation:
+      - '@RequestBody，未声明 @Valid'
+    evidence:
+      - launch
+      - request
+  - id: name
+    type: String
+    location: BODY
+    pointer: /name
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: DTO 可缺省，成功查找需要可解析的注册名。
+    validation: []
+    evidence:
+      - request
+      - starter
+  - id: properties
+    type: Map<String,Object>
+    location: BODY
+    pointer: /properties
+    required: false
+    nullable: true
+    default:
+      kind: LITERAL
+      value: {}
+    semantics: 缺省为空，显式 null 在参数转换时按空映射处理。
+    validation: []
+    evidence:
+      - request
+      - params
+  - id: asynchronous
+    type: boolean
+    location: BODY
+    pointer: /asynchronous
+    required: false
+    nullable: UNKNOWN
+    default:
+      kind: LITERAL
+      value: false
+    semantics: Java 原始类型缺省 false，显式 null 的绑定取决于 Jackson。
+    validation: []
+    evidence:
+      - request
+      - starter
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    nullable: false
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    evidence:
+      - launch
+  - id: id
+    location: RESPONSE_BODY
+    pointer: /jobExecution/id
+    type: long
+    semantics: 执行主键，传入 GET /jobExecutions/{id}
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: jobId
+    location: RESPONSE_BODY
+    pointer: /jobExecution/jobId
+    type: long
+    semantics: 作业实例标识，允许一个实例有多次执行
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: jobName
+    location: RESPONSE_BODY
+    pointer: /jobExecution/jobName
+    type: String
+    semantics: 所属作业名
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: status
+    location: RESPONSE_BODY
+    pointer: /jobExecution/status
+    type: BatchStatus.name
+    semantics: 批次状态
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: exitCode
+    location: RESPONSE_BODY
+    pointer: /jobExecution/exitCode
+    type: String
+    semantics: 退出码，独立于 status
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: true
+  - id: exitDescription
+    location: RESPONSE_BODY
+    pointer: /jobExecution/exitDescription
+    type: String
+    semantics: 退出描述
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: true
+  - id: startTime
+    location: RESPONSE_BODY
+    pointer: /jobExecution/startTime
+    type: LocalDateTime
+    semantics: 本机时区起始时间
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: true
+  - id: endTime
+    location: RESPONSE_BODY
+    pointer: /jobExecution/endTime
+    type: LocalDateTime
+    semantics: 本机时区结束时间
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: true
+  - id: exceptions
+    location: RESPONSE_BODY
+    pointer: /jobExecution/exceptions
+    type: List<String>
+    semantics: 投影失败消息与堆栈，跨请求不假设完整保留
+    evidence:
+      - projection
+      - wire
+      - serializer
+      - clock
+      - ids
+    availableWhen: HTTP 200 的执行资源或启动返回的 HTTP 500 执行资源
+    nullable: false
+  - id: apiError
+    location: RESPONSE_BODY
+    pointer: ''
+    type: ApiError(status,message,exception,detail)
+    nullable: false
+    availableWhen: 默认 Advice 构造错误体时
+    semantics: 与作业执行资源分开解码
+    evidence:
+      - exception
+      - batchError
+      - noExecution
+flow:
+  - kind: ACTION
+    id: locate
+    action: READ
+    target: JobLocator.getJob，名称不存在时不启动
+    with:
+      name:
+        ref: $endpoint.inputs.name
+    result:
+      job: Job
+    evidence:
+      - starter
+  - kind: ACTION
+    id: enable
+    action: WRITE
+    target: JobPropertyResolvers.started 按名称保存 resolver。后续异常不保证撤销。
+    with:
+      config:
+        ref: $endpoint.inputs.config
+    result: {}
+    evidence:
+      - starter
+      - resolution
+    localEffects:
+      - id: resolver
+        target: JobPropertyResolvers.resolvers
+        action: PUT
+        when: started 成功
+        transaction: IN_MEMORY
+        evidence:
+          - resolution
+  - kind: ACTION
+    id: convert
+    action: COMPUTE
+    target: Date、Long、Double 保留对应类型，其他值走字符串拼接。addUniqueJobParameter 默认 true 时用随机 UUID 覆盖同名键。
+    with:
+      properties:
+        ref: $endpoint.inputs.properties
+    result:
+      parameters: JobParameters
+    evidence:
+      - params
+      - starter
+      - executors
+  - id: mode
+    kind: DECISION
+    condition:
+      predicate: isTrue
+      args:
+        - ref: $endpoint.inputs.asynchronous
+      evidence:
+        - starter
+        - executors
+    then:
+      - id: async
+        kind: ASYNC_SCHEDULE
+        continuationRef: op.http.launch#batch
+        with:
+          job:
+            ref: $steps.locate.result.job
+          parameters:
+            ref: $steps.convert.result.parameters
+        mechanism: SimpleJobLauncher.run / SimpleAsyncTaskExecutor
+        durability: UNKNOWN
+        schedulePoint: run 调用内部交给执行器，实际调度时点不在项目源码
+        activation: 执行器接受且线程启动。只以后续同 id 的观测确认结果。
+        evidence:
+          - starter
+          - executors
+          - emAsync
+        asyncEffects:
+          - id: asyncRun
+            target: 异步启动器
+            action: SUBMIT
+            when: 异步 run 被接受
+            continuationRef: op.http.launch#batch
+            correlation: jobExecution.id
+            evidence:
+              - executors
+              - starter
+        result:
+          execution: JobExecution
+    else:
+      - kind: ACTION
+        id: sync
+        action: SYNC_CALL
+        target: SimpleJobLauncher.run / SyncTaskExecutor，在请求线程执行作业
+        with:
+          job:
+            ref: $steps.locate.result.job
+          parameters:
+            ref: $steps.convert.result.parameters
+        result:
+          execution: JobExecution
+        evidence:
+          - starter
+          - executors
+          - person
+        localEffects:
+          - id: syncRun
+            target: JobRepository 与 personJob 写入器
+            action: RUN
+            when: 同步启动并实际执行到相应步骤
+            transaction: UNKNOWN
+            evidence:
+              - starter
+              - person
+              - writer
+  - kind: ACTION
+    id: snapshot
+    action: COMPUTE
+    target: 任一 launcher 的返回值经 fromSpring 转为 JobExecutionResource；构造或投影失败仍可能已执行
+    with: {}
+    result:
+      exitCode: String?
+    evidence:
+      - submit
+      - projection
+      - wire
+  - id: hasCode
+    kind: DECISION
+    condition:
+      predicate: nonNull
+      args:
+        - ref: $steps.snapshot.result.exitCode
+      evidence:
+        - launch
+        - projection
+    then:
+      - id: failed
+        kind: DECISION
+        condition:
+          predicate: equals
+          args:
+            - ref: $steps.snapshot.result.exitCode
+            - literal: FAILED
+          evidence:
+            - launch
+        then:
+          - id: failedExecution
+            kind: END
+            result:
+              http:
+                status: 500
+                bodyPresent: true
+              business:
+                status: BUSINESS_FAILURE
+                meaning: 保留失败的 JobExecutionResource 和 id
+                code: null
+              background:
+                status: UNKNOWN
+                continuationRefs:
+                  - op.http.launch#batch
+              failures:
+                - kind: BUSINESS
+                  step: failedExecution
+                  reason: 保留失败的 JobExecutionResource 和 id
+                  mapping: HTTP 500
+                  evidence:
+                    - launch
+                    - httpFail
+                    - httpCode
+              effectDisposition:
+                - effectRef:
+                    definitionRef: op.http.launch
+                    effectId: resolver
+                  state: UNKNOWN
+                  when: 仅对已到达分支的效果实例适用
+                  reason: HTTP 返回不足以证明仓储提交或后续清理
+                - effectRef:
+                    definitionRef: op.http.launch
+                    effectId: syncRun
+                  state: UNKNOWN
+                  when: 仅对已到达分支的效果实例适用
+                  reason: HTTP 返回不足以证明仓储提交或后续清理
+                - effectRef:
+                    definitionRef: op.http.launch
+                    effectId: asyncRun
+                  state: UNKNOWN
+                  when: 仅对已到达分支的效果实例适用
+                  reason: HTTP 返回不足以证明仓储提交或后续清理
+            evidence:
+              - launch
+              - httpFail
+              - httpCode
+        else:
+          - id: returned
+            kind: END
+            result:
+              http:
+                status: 200
+                bodyPresent: true
+              business:
+                status: SUCCESS
+                meaning: 非 FAILED 的执行快照，包括 STARTING / UNKNOWN。完成需另验。
+                code: null
+              background:
+                status: UNKNOWN
+                continuationRefs:
+                  - op.http.launch#batch
+              failures: []
+              effectDisposition:
+                - effectRef:
+                    definitionRef: op.http.launch
+                    effectId: resolver
+                  state: UNKNOWN
+                  when: 仅对已到达分支的效果实例适用
+                  reason: HTTP 返回不足以证明仓储提交或后续清理
+                - effectRef:
+                    definitionRef: op.http.launch
+                    effectId: syncRun
+                  state: UNKNOWN
+                  when: 仅对已到达分支的效果实例适用
+                  reason: HTTP 返回不足以证明仓储提交或后续清理
+                - effectRef:
+                    definitionRef: op.http.launch
+                    effectId: asyncRun
+                  state: UNKNOWN
+                  when: 仅对已到达分支的效果实例适用
+                  reason: HTTP 返回不足以证明仓储提交或后续清理
+            evidence:
+              - launch
+              - emAsync
+    else:
+      - id: nullCode
+        kind: END
+        result:
+          http:
+            status: 500
+            bodyPresent: true
+          business:
+            status: UNKNOWN
+            meaning: getExitCode().equals 空指针进入通用 Advice
+            code: TECHNICAL_FAILURE
+          background:
+            status: UNKNOWN
+            continuationRefs:
+              - op.http.launch#batch
+          failures:
+            - kind: TECHNICAL
+              step: nullCode
+              reason: getExitCode().equals 空指针进入通用 Advice
+              mapping: HTTP 500
+              evidence:
+                - launch
+                - exception
+          effectDisposition:
+            - effectRef:
+                definitionRef: op.http.launch
+                effectId: resolver
+              state: UNKNOWN
+              when: 仅对已到达分支的效果实例适用
+              reason: HTTP 返回不足以证明仓储提交或后续清理
+            - effectRef:
+                definitionRef: op.http.launch
+                effectId: syncRun
+              state: UNKNOWN
+              when: 仅对已到达分支的效果实例适用
+              reason: HTTP 返回不足以证明仓储提交或后续清理
+            - effectRef:
+                definitionRef: op.http.launch
+                effectId: asyncRun
+              state: UNKNOWN
+              when: 仅对已到达分支的效果实例适用
+              reason: HTTP 返回不足以证明仓储提交或后续清理
+        evidence:
+          - launch
+          - exception
+effects:
+  - 启动可产生 JobInstance、JobExecution、步骤及业务写入。无跨请求原子性。
+  - personJob 使用 person.csv，按姓氏前缀过滤并变换大小写，写入共享内存列表。
+  - JobRepository.update 前置通知在 !isRunning 时加入缓存并移除 resolver。
+exceptions:
+  - when: JobExecutionException 被包为 BatchRuntimeException，按 cause 类型映射
+    mapping:
+      '400':
+        - JobParametersInvalidException
+        - JobParametersNotFoundException
+      '404':
+        - NoSuchJobException
+        - NoSuchJobExecutionException
+        - NoSuchJobInstanceException
+      '409':
+        - DuplicateJobException
+        - JobExecutionAlreadyRunningException
+        - JobInstanceAlreadyCompleteException
+      default: 500
+    body: ApiError
+    evidence:
+      - starter
+      - batchError
+      - errorTest
+  - when: 其他 Exception 包为 RuntimeException
+    status: 500
+    body: ApiError
+    evidence:
+      - starter
+      - exception
+      - errorTest
+  - when: 未被框架专用处理器或下列专用映射处理且进入 handleAnyException 的 Exception
+    status: 500
+    body: ApiError
+    evidence:
+      - exception
+continuations:
+  - id: batch
+    trigger: async launcher 接受任务
+    correlation: 同一 JobExecution.id，保留 jobId 和 jobName
+    inputs:
+      - id: job
+        type: Job
+      - id: parameters
+        type: JobParameters
+    outputs: []
+    flow:
+      - kind: ACTION
+        id: process
+        action: SYNC_CALL
+        target: personJob 示例读取 CSV，每块 3 条，按 lastNamePrefix 和 upperCase 处理，输出追加到 CacheItemWriter。
+        with:
+          job:
+            ref: $continuation.inputs.job
+          parameters:
+            ref: $continuation.inputs.parameters
+        result: {}
+        evidence:
+          - person
+          - csvReader
+          - filter
+          - writer
+      - kind: ACTION
+        id: notify
+        action: WRITE
+        target: 当 Repository 更新触发切面时，非运行中执行入缓存并清理 resolver。更新前通知不保证最终提交。
+        with: {}
+        result: {}
+        evidence:
+          - aspect
+          - accept
+          - resolution
+      - id: workerBoundary
+        kind: END
+        result:
+          http:
+            status: NOT_APPLICABLE
+            bodyPresent: NOT_APPLICABLE
+          business:
+            status: UNKNOWN
+            meaning: 实际终态只能由独立读返回确认。
+            code: null
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          effectDisposition: []
+        evidence:
+          - explore
+    unresolved:
+      - WORKER
+tests:
+  - errorTest
+  - httpCode
+  - httpFail
+  - writerTest
+  - asyncTest
+  - emAsync
+  - emNoJob
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+unresolved:
+  - WORKER
+  - CACHE_VISIBILITY
+  - FRAMEWORK

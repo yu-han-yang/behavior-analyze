@@ -1,0 +1,3361 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope: Manualrequest bindings/preparation/template/PDF, manualarchive/duty/wait/dispatchtasks; distribution/fallback
+  workers inshareddefinitions
+sourceEvidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+  handler: ManueltBrevRequest
+  lines:
+    start: 1
+    end: 456
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+  handler: genererManueltBrev
+  lines:
+    start: 53
+    end: 77
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+  handler: Brev
+  lines:
+    start: 1
+    end: 415
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+  handler: sendManueltBrev
+  lines:
+    start: 74
+    end: 136
+- path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+  handler: journalførDokument
+  lines:
+    start: 52
+    end: 106
+- path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt
+  handler: doTask
+  lines:
+    start: 26
+    end: 55
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+  handler: DokumentDistribueringService
+  lines:
+    start: 1
+    end: 144
+- path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+  handler: doTask
+  lines:
+    start: 50
+    end: 83
+manualTreatmentPreparation:
+- id: manualTreatment
+  kind: ACTION
+  action: READ
+  target: Required treatment by pathid
+  with:
+    id:
+      ref: $endpoint.inputs.behandlingId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+    handler: ManueltBrevRequest
+    lines:
+      start: 1
+      end: 456
+  result:
+    treatment:
+      type: Behandling
+- id: manualStoredUnit
+  kind: ACTION
+  action: READ
+  target: ArbeidsfordelingService.hentArbeidsfordelingPåBehandling required; queryunit BEFORE recipient/personmapping;
+    copy as request Enhet
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+    handler: ManueltBrevRequest
+    lines:
+      start: 1
+      end: 456
+- id: manualInstitutionRequest
+  kind: DECISION
+  condition:
+    predicate: recipientIdent.length==9 &&all.isDigit
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+  then:
+  - id: manualInstitutionRegarding
+    kind: ACTION
+    action: READ
+    target: 'Use actualcaseactor.singleActiveFNR, PersongrunnlagService.hentPersonerPåBehandling(listOfFNR,treatment):
+      resolve actor(false), requiredactivebasis filtermatchedactors singleOrNull elseerror. Copy unit+regarding(applicantFNR/name);
+      retain callerrecipientName/language.'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+    result:
+      request:
+        type: ManueltBrevRequest
+    evidenceRef: reviews/stage-1-shared-personident.yaml
+  else:
+  - id: manualPersonRecipient
+    kind: ACTION
+    action: READ
+    target: Resolve requestrecipient actor(false), activebasisfilter.singleOrNull elseerror; copy storedrecipientmålform/name+unit.
+      Doesnot overwrite recipientIdent with activeFNR; historicalID canresolve sameactor.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+    result:
+      request:
+        type: ManueltBrevRequest
+    evidenceRef: reviews/stage-1-shared-personident.yaml
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: manualPreparedRequest
+  kind: ACTION
+  action: COMPUTE
+  target: Merge branch prepared request, no persistence of ManueltBrevRequest
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+    handler: ManueltBrevRequest
+    lines:
+      start: 1
+      end: 456
+  result:
+    request:
+      type: ManueltBrevRequest
+manualCasePreparation:
+- id: manualUnitIdentifiers
+  kind: ACTION
+  action: READ
+  target: 'ArbeidsfordelingService.hentArbeidsfordelingsenhetPåIdenter: (request.barnIBrev +request.mottakerIdent)
+    mapped in that order; each hentAktør(false) thenPDLENKEL, no unsupportedchildcatch in this overload; strongestprotection
+    fold retains earlier on equality'
+  with:
+    children:
+      ref: $endpoint.inputs.children
+    recipient:
+      ref: $endpoint.inputs.recipientIdent
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+    handler: hentArbeidsfordelingsenhetPåIdenter
+    lines:
+      start: 199
+      end: 206
+  result:
+    ident:
+      type: String
+  externalEffects:
+  - id: manualUnitPeople
+    target: PDL/graphql
+    action: Personreads
+    when: Cache misses during all identifier mapping
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+  evidenceRef: reviews/stage-1-shared-personident.yaml
+- id: manualRemoteUnit
+  kind: ACTION
+  action: SYNC_CALL
+  target: IntegrasjonClient.hentBehandlendeEnhet(selectedID ?:recipientID) POST arbeidsfordeling/enhet/BAR; shortCache;
+    public RetryableException3delay5000 ifactualproxy; require exactlyone unit elseFeil. Copy request.enhet=id/name,
+    don't change requestrecipientName/language/regarding.
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+    handler: hentArbeidsfordelingsenhetPåIdenter
+    lines:
+      start: 199
+      end: 206
+  result:
+    request:
+      type: ManueltBrevRequest
+  externalEffects:
+  - id: manualUnitLookup
+    target: familie-integrasjoner arbeidsfordeling/enhet/BAR
+    action: Unitquery
+    when: Identifier mapping returned
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+manualPdfFlow:
+- id: manualSignature
+  kind: ACTION
+  action: COMPUTE
+  target: SaksbehandlerContext groups contains rolle.kode6 ->empty signature else SikkerhetContext.hentSaksbehandlerNavn
+    fallbackSystem
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+    handler: hentSaksbehandlerSignaturTilBrev
+    lines:
+      start: 12
+      end: 21
+  result:
+    signature:
+      type: String
+- id: manualUnitName
+  kind: ACTION
+  action: COMPUTE
+  target: 'tilBrev builds SignaturDelmal first: request.enhet?.enhetNavn ?:error, even unsupportedtemplate failsunit
+    first'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+    handler: ManueltBrevRequest
+    lines:
+      start: 1
+      end: 456
+- id: manualTemplate
+  kind: SWITCH
+  select:
+    ref: $endpoint.inputs.template
+  cases:
+  - when:
+      literal: VARSEL_OM_REVURDERING_SAMBOER
+    flow:
+    - id: manualMissingAgreement
+      kind: DECISION
+      condition:
+        predicate: datoAvtale==null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      then:
+      - id: manualAgreementFailure
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Samboer letter requiresagreementdate
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Samboer letter requiresagreementdate
+            step: manualAgreementFailure
+            exception: FunksjonellFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+          effectDisposition: []
+        raise:
+          type: FunksjonellFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+      else:
+      - id: manualParseAgreement
+        kind: ACTION
+        action: COMPUTE
+        target: LocalDate.parse(datoAvtale) ->formatteddate; parseexceptionwrappedFeil500 by outergenerationcatch
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - when:
+      literal: SVARTIDSBREV
+    flow:
+    - id: manualMissingCategory
+      kind: DECISION
+      condition:
+        predicate: behandlingKategori==null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      then:
+      - id: manualCategoryFailure
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Need category to generate svartidsbrev
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Need category to generate svartidsbrev
+            step: manualCategoryFailure
+            exception: Feil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+          effectDisposition: []
+        raise:
+          type: Feil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - when:
+      predicate: template in FORLENGET_SVARTIDSBREV or _INSTITUSJON
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+        handler: ManueltBrevRequest
+        lines:
+          start: 1
+          end: 456
+    flow:
+    - id: manualMissingWeeks
+      kind: DECISION
+      condition:
+        predicate: antallUkerSvarfrist==null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      then:
+      - id: manualWeeksFailure
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Weeksrequired; no sourcepositivity/max guard
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Weeksrequired; no sourcepositivity/max guard
+            step: manualWeeksFailure
+            exception: FunksjonellFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+          effectDisposition: []
+        raise:
+          type: FunksjonellFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - when:
+      predicate: 'template requires childbirthdate list: VARSEL_ANNEN_FORELDER_MED_SELVSTENDIG_RETT_SØKT, VARSEL_OM_VEDTAK_ETTER_SØKNAD_I_SED,
+        INNHENTE_OPPLYSNINGER_ETTER_SØKNAD_I_SED, INNHENTE_OPPLYSNINGER_OG_INFORMASJON_OM_AT_ANNEN_FORELDER_MED_SELVSTENDIG_RETT_HAR_SØKT'
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+        handler: ManueltBrevRequest
+        lines:
+          start: 1
+          end: 456
+    flow:
+    - id: manualMissingBirthdates
+      kind: DECISION
+      condition:
+        predicate: barnasFødselsdager==null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      then:
+      - id: manualBirthdatesFailure
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Birthdate listrequired; emptylist valid
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Birthdate listrequired; emptylist valid
+            step: manualBirthdatesFailure
+            exception: Feil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+          effectDisposition: []
+        raise:
+          type: Feil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - when:
+      predicate: template in VARSEL_OM_ÅRLIG_REVURDERING_EØS or _MED_INNHENTING_AV_OPPLYSNINGER
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+        handler: ManueltBrevRequest
+        lines:
+          start: 1
+          end: 456
+    flow:
+    - id: manualNorway
+      kind: DECISION
+      condition:
+        predicate: mottakerlandSed.contains(NO)
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      then:
+      - id: manualNorwayFailure
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Norway notallowed asSEDrecipient country
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Norway notallowed asSEDrecipient country
+            step: manualNorwayFailure
+            exception: FunksjonellFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+          effectDisposition: []
+        raise:
+          type: FunksjonellFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: manualEmptySed
+      kind: DECISION
+      condition:
+        predicate: mottakerlandSed.isEmpty()
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      then:
+      - id: manualSedFailure
+        kind: END
+        result:
+          http:
+            status: 500
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: SED recipientcountries required
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: SED recipientcountries required
+            step: manualSedFailure
+            exception: IllegalStateException
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+          effectDisposition: []
+        raise:
+          type: IllegalStateException
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: manualCountryCodes
+      kind: ACTION
+      action: COMPUTE
+      target: Use source countrylist encounterorder
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+        handler: ManueltBrevRequest
+        lines:
+          start: 1
+          end: 456
+      result:
+        countries:
+          type: List<String>
+    - id: manualCountryNames
+      kind: LOOP
+      over:
+        ref: $steps.manualCountryCodes.result.countries
+      item: item
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: manualCountryCodebook
+        kind: ACTION
+        action: SYNC_CALL
+        target: Invoke callbackFIRST IntegrasjonClient.hentLandkoderISO2 @dailyCache GET/kodeverk/landkoderISO2;
+          THEN tilLandNavn checks code.length==2 elseFeil, requiredmapkey elseFeil. No uppercasing normalization;
+          lookup exactcase; priorGET may precede invalidcodefailure.
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+        externalEffects:
+        - id: manualCodebookRead
+          target: familie-integrasjoner /kodeverk/landkoderISO2
+          action: GETcodebook
+          when: Percountry cachemiss, beforecodevalidation
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+      onEmpty:
+        flow: []
+        meaning: No items evaluated; continue to next sibling
+      exit:
+        normal: After last item, continue
+        early: No source break unless explicit body control
+      onItemFailure:
+        handling: PROPAGATE
+        remaining: Not evaluated
+        completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+        handler: ManueltBrevRequest
+        lines:
+          start: 1
+          end: 456
+  - when:
+      predicate: Brevmal.erVedtaksbrev true (all17decision/automatictemplates explicitly rejected by tilBrev)
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+        handler: ManueltBrevRequest
+        lines:
+          start: 1
+          end: 456
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+        handler: Brev
+        lines:
+          start: 1
+          end: 415
+    flow:
+    - id: manualUnsupportedTemplate
+      kind: END
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot map manualrequest to decision/automaticletter template
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Cannot map manualrequest to decision/automaticletter template
+          step: manualUnsupportedTemplate
+          exception: Feil
+          propagation: No local catch; matching ApiExceptionHandler advice
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        effectDisposition: []
+      raise:
+        type: Feil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+  default:
+  - id: manualOtherTemplate
+    kind: ACTION
+    action: COMPUTE
+    target: All remaining declared manualtemplates use source pureflettefelt/signatur mapping; no extra sourceguard/network
+      (institution Svartidsbrev setsEØSfalse, doesnot requirecategory)
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+    handler: ManueltBrevRequest
+    lines:
+      start: 1
+      end: 456
+- id: manualBuildData
+  kind: ACTION
+  action: COMPUTE
+  target: 'Construct Brev for selectedtemplate: requestname/identifier or regardingFNR/name forinstitutionvariant,
+    selectedvalues/childdates, signature. erTilInstitusjon based9digits notcaseownership. Date/name formatting only;
+    no separate statewrites.'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+    handler: ManueltBrevRequest
+    lines:
+      start: 1
+      end: 456
+  result:
+    letter:
+      type: Brev
+- id: manualSerializeData
+  kind: ACTION
+  action: COMPUTE
+  target: BrevKlient.genererBrev buildsURI then eagerly brev.data.toBrevString() JSON inloginterpolation BEFORE
+    POST; serializationerror abortsremote.
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+    handler: genererBrev
+    lines:
+      start: 22
+      end: 31
+- id: manualPdfRemote
+  kind: ACTION
+  action: SYNC_CALL
+  target: POST FAMILIE_BREV_API_URL/api/SANITY_DATASET/dokument/{bokmaal|nynorsk}/{brev.mal.apiNavn}/pdf withbrev.data
+    via kallEksternTjeneste; NB→bokmaal NN→nynorsk. No methodretry/cache declared forPDF.
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+    handler: genererBrev
+    lines:
+      start: 22
+      end: 31
+  result:
+    pdf:
+      type: ByteArray
+  externalEffects:
+  - id: manualPdfRequest
+    target: familie-brev /api/{dataset}/dokument/{language}/{apiName}/pdf
+    action: GeneratePDF request
+    when: Payloadconstruction+JSONlogserialization succeeds
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+      handler: genererManueltBrev
+      lines:
+        start: 53
+        end: 77
+manualTreatmentSend:
+- id: manualProtection
+  kind: ACTION
+  action: SYNC_CALL
+  target: 'ValiderBrevmottakerService: no storedrecipients->return; missingbasis/emptyapplicantchildren->return;
+    else SystemOnlyPDL bolk requiredata/perentryOK+person, source doesnotcheck requestedresponsecardinality; anystrictSTRENGT_FORTROLIG/UTLAND
+    ->Funks; missingPDLdata fails'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/ValiderBrevmottakerService.kt
+    handler: ValiderBrevmottakerService
+    lines:
+      start: 1
+      end: 36
+  externalEffects:
+  - id: manualProtectionRead
+    target: PDL/graphql systemonly
+    action: Addressprotectionbatch
+    when: Storedmanualrecipients andpersonbasis IDs nonempty
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+- id: manualGeneration
+  kind: ACTION
+  action: SYNC_CALL
+  target: DokumentGenereringService.genererManueltBrev(source preparedrequest, previewflag=false) source tryException
+    boundary
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+    handler: genererManueltBrev
+    lines:
+      start: 53
+      end: 77
+  flow:
+  - id: manualSignature
+    kind: ACTION
+    action: COMPUTE
+    target: SaksbehandlerContext groups contains rolle.kode6 ->empty signature else SikkerhetContext.hentSaksbehandlerNavn
+      fallbackSystem
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+      handler: hentSaksbehandlerSignaturTilBrev
+      lines:
+        start: 12
+        end: 21
+    result:
+      signature:
+        type: String
+  - id: manualUnitName
+    kind: ACTION
+    action: COMPUTE
+    target: 'tilBrev builds SignaturDelmal first: request.enhet?.enhetNavn ?:error, even unsupportedtemplate failsunit
+      first'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+  - id: manualTemplate
+    kind: SWITCH
+    select:
+      ref: $endpoint.inputs.template
+    cases:
+    - when:
+        literal: VARSEL_OM_REVURDERING_SAMBOER
+      flow:
+      - id: manualMissingAgreement
+        kind: DECISION
+        condition:
+          predicate: datoAvtale==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualAgreementFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Samboer letter requiresagreementdate
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Samboer letter requiresagreementdate
+              step: manualAgreementFailure
+              exception: FunksjonellFeil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else:
+        - id: manualParseAgreement
+          kind: ACTION
+          action: COMPUTE
+          target: LocalDate.parse(datoAvtale) ->formatteddate; parseexceptionwrappedFeil500 by outergenerationcatch
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - when:
+        literal: SVARTIDSBREV
+      flow:
+      - id: manualMissingCategory
+        kind: DECISION
+        condition:
+          predicate: behandlingKategori==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualCategoryFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Need category to generate svartidsbrev
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Need category to generate svartidsbrev
+              step: manualCategoryFailure
+              exception: Feil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: Feil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - when:
+        predicate: template in FORLENGET_SVARTIDSBREV or _INSTITUSJON
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      flow:
+      - id: manualMissingWeeks
+        kind: DECISION
+        condition:
+          predicate: antallUkerSvarfrist==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualWeeksFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Weeksrequired; no sourcepositivity/max guard
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Weeksrequired; no sourcepositivity/max guard
+              step: manualWeeksFailure
+              exception: FunksjonellFeil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - when:
+        predicate: 'template requires childbirthdate list: VARSEL_ANNEN_FORELDER_MED_SELVSTENDIG_RETT_SØKT, VARSEL_OM_VEDTAK_ETTER_SØKNAD_I_SED,
+          INNHENTE_OPPLYSNINGER_ETTER_SØKNAD_I_SED, INNHENTE_OPPLYSNINGER_OG_INFORMASJON_OM_AT_ANNEN_FORELDER_MED_SELVSTENDIG_RETT_HAR_SØKT'
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      flow:
+      - id: manualMissingBirthdates
+        kind: DECISION
+        condition:
+          predicate: barnasFødselsdager==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualBirthdatesFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Birthdate listrequired; emptylist valid
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Birthdate listrequired; emptylist valid
+              step: manualBirthdatesFailure
+              exception: Feil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: Feil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - when:
+        predicate: template in VARSEL_OM_ÅRLIG_REVURDERING_EØS or _MED_INNHENTING_AV_OPPLYSNINGER
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      flow:
+      - id: manualNorway
+        kind: DECISION
+        condition:
+          predicate: mottakerlandSed.contains(NO)
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualNorwayFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Norway notallowed asSEDrecipient country
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Norway notallowed asSEDrecipient country
+              step: manualNorwayFailure
+              exception: FunksjonellFeil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+      - id: manualEmptySed
+        kind: DECISION
+        condition:
+          predicate: mottakerlandSed.isEmpty()
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualSedFailure
+          kind: END
+          result:
+            http:
+              status: 500
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: SED recipientcountries required
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: SED recipientcountries required
+              step: manualSedFailure
+              exception: IllegalStateException
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: IllegalStateException
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+      - id: manualCountryCodes
+        kind: ACTION
+        action: COMPUTE
+        target: Use source countrylist encounterorder
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+        result:
+          countries:
+            type: List<String>
+      - id: manualCountryNames
+        kind: LOOP
+        over:
+          ref: $steps.manualCountryCodes.result.countries
+        item: item
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: manualCountryCodebook
+          kind: ACTION
+          action: SYNC_CALL
+          target: Invoke callbackFIRST IntegrasjonClient.hentLandkoderISO2 @dailyCache GET/kodeverk/landkoderISO2;
+            THEN tilLandNavn checks code.length==2 elseFeil, requiredmapkey elseFeil. No uppercasing normalization;
+            lookup exactcase; priorGET may precede invalidcodefailure.
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+          externalEffects:
+          - id: manualCodebookRead
+            target: familie-integrasjoner /kodeverk/landkoderISO2
+            action: GETcodebook
+            when: Percountry cachemiss, beforecodevalidation
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        onEmpty:
+          flow: []
+          meaning: No items evaluated; continue to next sibling
+        exit:
+          normal: After last item, continue
+          early: No source break unless explicit body control
+        onItemFailure:
+          handling: PROPAGATE
+          remaining: Not evaluated
+          completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+    - when:
+        predicate: Brevmal.erVedtaksbrev true (all17decision/automatictemplates explicitly rejected by tilBrev)
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+          handler: Brev
+          lines:
+            start: 1
+            end: 415
+      flow:
+      - id: manualUnsupportedTemplate
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Cannot map manualrequest to decision/automaticletter template
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Cannot map manualrequest to decision/automaticletter template
+            step: manualUnsupportedTemplate
+            exception: Feil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+          effectDisposition: []
+        raise:
+          type: Feil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+    default:
+    - id: manualOtherTemplate
+      kind: ACTION
+      action: COMPUTE
+      target: All remaining declared manualtemplates use source pureflettefelt/signatur mapping; no extra sourceguard/network
+        (institution Svartidsbrev setsEØSfalse, doesnot requirecategory)
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+        handler: ManueltBrevRequest
+        lines:
+          start: 1
+          end: 456
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+  - id: manualBuildData
+    kind: ACTION
+    action: COMPUTE
+    target: 'Construct Brev for selectedtemplate: requestname/identifier or regardingFNR/name forinstitutionvariant,
+      selectedvalues/childdates, signature. erTilInstitusjon based9digits notcaseownership. Date/name formatting
+      only; no separate statewrites.'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+    result:
+      letter:
+        type: Brev
+  - id: manualSerializeData
+    kind: ACTION
+    action: COMPUTE
+    target: BrevKlient.genererBrev buildsURI then eagerly brev.data.toBrevString() JSON inloginterpolation BEFORE
+      POST; serializationerror abortsremote.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+      handler: genererBrev
+      lines:
+        start: 22
+        end: 31
+  - id: manualPdfRemote
+    kind: ACTION
+    action: SYNC_CALL
+    target: POST FAMILIE_BREV_API_URL/api/SANITY_DATASET/dokument/{bokmaal|nynorsk}/{brev.mal.apiNavn}/pdf withbrev.data
+      via kallEksternTjeneste; NB→bokmaal NN→nynorsk. No methodretry/cache declared forPDF.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+      handler: genererBrev
+      lines:
+        start: 22
+        end: 31
+    result:
+      pdf:
+        type: ByteArray
+    externalEffects:
+    - id: manualPdfRequest
+      target: familie-brev /api/{dataset}/dokument/{language}/{apiName}/pdf
+      action: GeneratePDF request
+      when: Payloadconstruction+JSONlogserialization succeeds
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: genererManueltBrev
+        lines:
+          start: 53
+          end: 77
+  result:
+    pdf:
+      type: ByteArray
+  onFailure:
+  - when: Exception in signature/template/JSON/PDF call, except Feil or FunksjonellFeil
+    handling: SOURCE_CATCH
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+      handler: genererManueltBrev
+      lines:
+        start: 53
+        end: 77
+    result:
+      http:
+        status: 500
+        bodyPresent: true
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Manualgenerationfailed beforearchive
+      background:
+        status: NOT_SCHEDULED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        reason: Exception wrapped Feil500; original preserved as throwable
+        step: manualGeneration
+        exception: Exception excluding Feil/FunksjonellFeil
+        propagation: PROPAGATE wrappedFeil to actualcaller
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: genererManueltBrev
+          lines:
+            start: 53
+            end: 77
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+  failureRules: Feil/Funks rethrow unchanged; Error notcaught by source Exception boundary. No compensatingremote
+    action.
+- id: manualFirstPage
+  kind: ACTION
+  action: COMPUTE
+  target: brevmal.skalGenerereForside true ->Førsteside(languageNB/NN,navSkjemaIdNAV33.00-07,constanttitle) else
+    null; decisiontemplates already rejected bymanualgeneration beforehere
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+    handler: Brev
+    lines:
+      start: 1
+      end: 415
+- id: manualCaseLookup
+  kind: ACTION
+  action: READ
+  target: FagsakRepository.finnFagsak(id,!archived) ?:error AFTERPDF generation; actualcaseactor.singleActiveFNR
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+  result:
+    case:
+      type: Fagsak
+- id: manualRecipientSelection
+  kind: ACTION
+  action: READ
+  target: 'Withtreatment: readstoredrecipients; ifrequest9digitinstitution require actualcase.institution thenuseitsorg;
+    else storedrecipientsnonempty ->defaultargument hentMottakerNavn(applicant) (hentAktørfalse+PDL NAVN_OG_ADRESSE
+    name!! evaluated BEFORE recipientbranch); single DØDSBO overrides all; otherwise <=1 foreignuseraddress +<=1
+    nonforeignadditional (more throws), user+optionalrepresentative; no stored ->actualapplicantFNR.'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+    handler: lagMottakereFraBrevMottakere
+    lines:
+      start: 72
+      end: 106
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+    handler: hentMottakerNavn
+    lines:
+      start: 107
+      end: 113
+  result:
+    recipients:
+      type: List<MottakerInfo>
+  externalEffects:
+  - id: manualRecipientPersonRead
+    target: PDL/graphql
+    action: Applicant name/address read
+    when: Treatmentstoredmanualrecipientsnonempty; defaultparameter evaluated evenestate branch
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+- id: manualRecipients
+  kind: LOOP
+  over:
+    ref: $steps.manualRecipientSelection.result.recipients
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: manualSenderRecipient
+    kind: ACTION
+    action: COMPUTE
+    target: Request.erTilInstitusjon ->AvsenderMottaker(ORGNR,requestrecipientID, requestname.ifBlank orgGETname)
+      EVENcaselevel recipientInfoFNR; else recipientInfo.type!=ORGNR&&name!=null ->senderrecipient(type,idonlyiftypenonnull,name);
+      else null. No requestorg==actualcaseorg guard.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+    externalEffects:
+    - id: manualInstitutionName
+      target: familie-integrasjoner /organisasjon/{org}
+      action: GETorganizationname
+      when: Request9digitinstitution &&requestnameblank
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+  - id: manualRecipientTypeFlag
+    kind: ACTION
+    action: COMPUTE
+    target: tilManuellMottakerEllerVerge =recipientInfo.navn!=null &&recipientInfo.navn!=BrevmottakerService.hentMottakerNavn(actualcaseapplicant);
+      second namePDL default is evaluated peritem only whennamenonnull. DØDSBO gets applicantname and oftenflagfalse;
+      do not infermanualaddress always_verge.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+    externalEffects:
+    - id: manualRecipientNameCompare
+      target: PDL/graphql
+      action: Applicant name/address read
+      when: Currentrecipientname nonnull andcachemiss
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+  - id: manualArchive
+    kind: ACTION
+    action: SYNC_CALL
+    target: 'UtgåendeJournalføringService.journalførManueltBrev->journalførDokument: onePDFA; emptyattachments;
+      behandlingId omitted(null) in manualwrapper; externalref=fagsakId_null[_verge]_MDCcallId. No pinnedidempotency
+      beyond sourceexternalref; nullcallid platformbehavior UNKNOWN.'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+      handler: journalførDokument
+      lines:
+        start: 52
+        end: 106
+    flow:
+    - id: archiveExternalRef
+      kind: ACTION
+      action: COMPUTE
+      target: 'MDCOperations.getCallId(): MDC.get(MDC_CALL_ID) platformnull into nonnullString runtimeboundary;
+        derive externalref withmanualnameflag'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/MDCOperations.kt
+        handler: getCallId
+        lines:
+          start: 8
+          end: 9
+      result:
+        externalRef:
+          type: String
+    - id: archiveRemote
+      kind: ACTION
+      action: SYNC_CALL
+      target: IntegrasjonClient.journalførDokument ->POST /arkiv/v4 ArkiverDokumentRequest(actualcaseapplicantFNR,
+        actualcaseId, unit, forsøkFerdigstill=true, PDFA,firstpage,senderrecipient,externalRef); getDataOrThrow
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+        handler: journalførDokument
+        lines:
+          start: 52
+          end: 106
+      result:
+        journalpost:
+          type: ArkiverDokumentResponse
+      externalEffects:
+      - id: manualJournalArchive
+        target: familie-integrasjoner /arkiv/v4
+        action: Create/finalize archive journalpost
+        when: Before localjournal link
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+          handler: journalførDokument
+          lines:
+            start: 52
+            end: 106
+    - id: archiveNotFinalized
+      kind: DECISION
+      condition:
+        predicate: '!remoteJournalpost.ferdigstilt'
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+          handler: journalførDokument
+          lines:
+            start: 52
+            end: 106
+      then:
+      - id: archiveNotFinalizedFailure
+        kind: END
+        result:
+          http:
+            status: 500
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Archive response not finalized; remote record may already exist
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Archive response not finalized; remote record may already exist
+            step: archiveNotFinalizedFailure
+            exception: IllegalStateException
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+              handler: journalførDokument
+              lines:
+                start: 52
+                end: 106
+          effectDisposition: []
+        raise:
+          type: IllegalStateException
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+            handler: journalførDokument
+            lines:
+              start: 52
+              end: 106
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: archiveNormalID
+      kind: ACTION
+      action: COMPUTE
+      target: Return remoteJournalpost.journalpostId
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+        handler: journalførDokument
+        lines:
+          start: 52
+          end: 106
+      result:
+        journalpostId:
+          type: String
+    result:
+      journalpostId:
+        type: String
+    onFailure:
+    - when: RessursException httpStatus409 anywhere in source try POST/finalized handling
+      handling: SOURCE_CATCH
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+        handler: journalførDokument
+        lines:
+          start: 52
+          end: 106
+      flow:
+      - id: archiveConflictLookup
+        kind: ACTION
+        action: SYNC_CALL
+        target: POST /journalpost/bruker? clientactualhentJournalposterForBruker request userFNR,antall50; select.single
+          {externalRef==currentexternalRef}.journalpostId; zero/multiple throws; no fallback finalized revalidation
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+          handler: journalførDokument
+          lines:
+            start: 52
+            end: 106
+        result:
+          journalpostId:
+            type: String
+        externalEffects:
+        - id: manualArchiveConflictRead
+          target: familie-integrasjoner journalpostforbruker
+          action: POST existingjournalquery limit50
+          when: Archive409
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+            handler: journalførDokument
+            lines:
+              start: 52
+              end: 106
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: SUCCESS
+          code: null
+          meaning: Use exactlyone existingjournalpostID whenlookup succeeds
+        background:
+          status: NOT_SCHEDULED
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: 409 conflict resolved by exactsingle externalref lookup; original event retained
+          step: manualArchive
+          exception: RessursException409
+          propagation: Sourcecatch fallback normalreturn
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+            handler: journalførDokument
+            lines:
+              start: 52
+              end: 106
+        effectDisposition: []
+      control:
+        kind: NEXT
+    failureRules: Other Ressurs status rethrow; non-Ressurs errors not caught; fallback failure propagates, source
+      fallback not retried. Remote archive retained/UNKNOWN on timeout/localrollback.
+  - id: manualDistributionMap
+    kind: ACTION
+    action: COMPUTE
+    target: journalposterTilDistribusjon[journalpostId]=currentrecipient; sameID overwritten by latest recipient;
+      noduplicateidentity check
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+  - id: manualJournalLink
+    kind: ACTION
+    action: WRITE
+    target: JournalføringRepository.save DbJournalpost(actualtreatment,journalpostId,typeU) AFTER eacharchive returned;
+      everyloopiteration evenreusedID
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+    localEffects:
+    - id: manualJournalLocal
+      target: JOURNALPOST
+      action: insert outgoingjournal link
+      when: Non-nulltreatment
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+- id: manualInformationDuty
+  kind: DECISION
+  condition:
+    predicate: template in INNHENTE_OPPLYSNINGER(_INSTITUSJON) orVARSEL_OM_REVURDERING(_INSTITUSJON)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+      handler: Brev
+      lines:
+        start: 1
+        end: 415
+  then:
+  - id: manualDutyAssessment
+    kind: ACTION
+    action: WRITE
+    target: Activeassessment nullable elsegenericinit(confirmfalse,previousdecided) fullinitial/copy/residualguard.
+      Source no reset/progression here.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+    sourceTrace:
+      artifactKind: SOURCE_TRACE_EVIDENCE
+      status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+      notAnIndependentEndpointDefinition: true
+      scope:
+      - initierVilkårsvurderingForBehandling
+      - opprettVilkårsvurderingUtenomHovedflyt and migration/Satsendring branches
+      - initial/copy/person/condition helper tree
+      - birth automatic condition evaluation
+      initializationOrder:
+      - Required active person basis; automatic &&basis.barna.empty ->IllegalStateException (condition is automatic
+        flag, despite function name birth).
+      - Read active assessment nullable. Generate new initial assessment with already-assessed child actors matched
+        against new basis, then codebook-free metrics (no business path), then determine running undercategory via
+        previous decided grants.any(erUtvidet&&tom>currentMonth).
+      - 'If previous decided exists &&no current active assessment: require previous active assessment; move copied
+        results into initial; if typeREVURDERING cap last-ending condition pertype at death date ONLY when death
+        strictly before oldTom-orinfinity AND strictly after fom; same-date boundaries do not cap. Copy prior changed-payment
+        rows id0/current treatment, THEN deactivate/save old and save new assessment.'
+      - 'Else current active assessment exists: move deep-copied results; if residual source persons remain &&!bekreftEndringerViaFrontend
+        ->FunksjonellFeil (warning formatting uses active FNR may itself fail); else deactivate/save old then save
+        new.'
+      - 'Else lagreInitielt: independently require no active assessment else error; save initial.'
+      initialSelection:
+        order: birth cause first, else !automatic manual, else blank automatic
+        birth: Read annenForelder=singleOrNull ANNENPART; choose maxByOrNull(fødselsdato) among children NOT already
+          assessed (actual max, despite variable name eldste); none ->Feil. For each applicant/child derive allowed
+          condition types, evaluate each via enum dispatch, populate dates and automatic evaluation; nested loops
+          sequential/set sort.
+        manual: For each applicant/child create condition set. fom=birth only GIFT_PARTNERSKAP/UNDER18 else null.
+          tom=death if person.erDød, ELSE18th birthday-1 for UNDER18, else null. UNDER18 OPPFYLT; marriage OPPFYLT
+          if civilstatus empty OR lateststatus(expected UOPPGITT/UGIFT), else IKKE_VURDERT; all other IKKE_VURDERT.
+          automatic flag true only UNDER18/marriage. Source latest civilstatus single list takes single even null
+          fom; multiple ->max valid fom or null.
+        blankAutomatic: Each allowed condition IKKE_VURDERT/erAutomatiskVurdert=true, no dates; parent/lastChanged
+          current treatment.
+      typeSelection:
+        NORMAL:
+          BARN:
+          - UNDER18
+          - BOR_MED_SØKER
+          - GIFT_PARTNERSKAP
+          - BOSATT_I_RIKET
+          - LOVLIG_OPPHOLD
+          SØKER: BOSATT_I_RIKET+LOVLIG_OPPHOLD; addUTVIDET only undercategoryUTVIDET
+          ANNENPART: []
+        INSTITUSJON:
+          BARN: Same five child conditions
+          SØKER: []
+          ANNENPART: []
+        BARN_ENSLIG_MINDREÅRIG:
+          BARN: Samefive+UTVIDET if extended
+          SØKER: []
+          ANNENPART: []
+      moveDeepCopy:
+        source: VilkårsvurderingUtils.flyttResultaterTilInitielt
+        rules:
+        - Uses custom deep kopier; initial copy default omits andreVurderinger, active copy includes them. New parent/person/condition
+          IDs default new; no mutation of persisted active graph in the comparison stage.
+        - Iterate initial persons. No same-actor source person ->copy generated conditions. Existing ->per initial
+          condition type match source periods; when copying from different treatment only OPPFYLT eligible, within
+          same treatment all eligible. No eligible ->keep initial; otherwise copy all eligible and remove them from
+          residual source-copy.
+        - Other assessments copied ONLY within same treatment. Additional extended condition copied when no extended
+          condition already updated AND(actor had extended grants previous ORrunning undercategoryextended); eligible
+          source extended periods same filter.
+        - Remove source-copy person if no residual conditions, otherwise update remaining. Return new initial+residual
+          copies. setSorted... clears/adds sorted set; not direct old DB deletion.
+        - 'Death cap: person basis .single actor match (zero/multiple throws); only person with death and per conditiontype
+          maxTom-orinfinity candidate; strict date inequalities.'
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+          handler: flyttResultaterTilInitielt
+          lines:
+            start: 195
+            end: 242
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+          handler: oppdaterEksisterendePerson
+          lines:
+            start: 243
+            end: 316
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+          handler: filtrerVilkårÅKopiere
+          lines:
+            start: 412
+            end: 419
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingUtils.kt
+          handler: hentVilkårsvurderingMedDødsdatoSomTomDato
+          lines:
+            start: 75
+            end: 99
+      specialCauseOrder:
+      - case: ENDRE_MIGRERINGSDATO
+        action: Require previous treatment and newdate. Pernewbasis person require exactly1 previous matching actor,
+          keep fulfilled conditions, shift selected earliest FOM pertype; copy with new parent; changed interval
+          updates lastChanged current, blank reason becomes Migrering. Save assessment then lagreNedMigreringsdato.
+      - case: HELMANUELL_MIGRERING
+        action: Require newdate. Per allowed condition OPPFYLT/nonautomatic; fom birth for UNDER18/marriage or birth
+          after migration, else migration; tom18th birthday-1 only UNDER18; save then migration date.
+      - case: SATSENDRING
+        action: Require previous and both active bases/assessment. tilKopiForNyBehandling filters persons to matching
+          new-basis actor IDs, conditions fulfilled only, does NOT copy other assessments. Copy changed-payment
+          rows id0/current treatment, save new/deactivate old.
+      - case: Other except SØKNAD/FØDSELSHENDELSE
+        action: Call generic initialization bekreftEndringerViaFrontend=true
+      - case: SØKNAD/FØDSELSHENDELSE
+        action: No out-of-main-flow initialization here (only log); later actual step may initialize
+      migrationDates:
+        fom: If birth after migration OR condition always-frombirth ->birth; else prior comparator-min fom nonnull
+          before migration ->priorfom; else migration.
+        tom: UNDER18 uses periodFom+18years-1 (source uses passed fom), else prior comparator-min tom.
+        selection: Condition type list not distinct; choose minBy periodeFom!! within eachtype; nullFom may throw;
+          copies find shifted result by originalid.
+        persist: lagreNedMigreringsdato first latest storedcase migration else latest decided if migration ->activeassessment
+          minimum nonnullFOM excluding UNDER18/marriage (no fulfilled filter). For manual endre-migreringsdato and
+          prior notnull reject new YearMonth>=previous; else save migration info.
+      automaticConditionRules:
+        UNDER18: Person current age<18 ->OPPFYLT elseIKKE_OPPFYLT; date from max(newbornreference,birth), tom18th
+          birthday-1.
+        BOR_MED_SØKER: Child address list nonempty &&any childaddress where any applicantaddress interval contains
+          full childinterval (null bounds use infinity) and same address equality; unknown-address excluded from
+          equality.
+        GIFT_PARTNERSKAP: Filter valid-fom civilstatus. Exactly1 UOPPGITT ->OPPFYLT first, ELSEany GIFT/REGISTRERT_PARTNER
+          ->IKKE_OPPFYLT, elseOPPFYLT.
+        BOSATT_I_RIKET: Noaddresses->notfulfilled; allinvalidfom->fulfilled; latest valid address starts strictly
+          before referenceMONTH and open-ended->fulfilled; >1invalidfom->notfulfilled; else validfom nonempty &&max
+          uncovered days fromreference through today==0 ->fulfilled else not. Gap helper sorts intervals, closes
+          previousopen atnextfom-1, filters intersecting bounds; no periods gap=Duration reference-today; initial
+          gap chooses leading else trailing else0, zipNext maxgaps.
+        LOVLIG_OPPHOLD_CHILD: Always OPPFYLT (no actor remote check in rule).
+        LOVLIG_OPPHOLD_APPLICANT: 'Strongest currentmembership NORDEN->fulfilled; TREDJELAND: anyUKR->IKKE_VURDERT
+          before permitcheck; else any current permit with type!=OPPLYSNING_MANGLER ->fulfilled else not; EØS ->own
+          ongoing work(anyperiod.tom null inclnullperiod OR>=today) fulfilled; elseotherparentnull->not; not cohabiting
+          currentaddresses->not; other NORDENfulfilled,otherEØS requiresongoingwork,otherthird/stateless/unknown
+          not,othernull IKKE_VURDERT; applicantSTATSLØS/UKJENT requires validpermit else not; nullmembership IKKE_VURDERT.'
+        UTVIDET: Automatic enum dispatch throws Feil unsupported.
+        payload: Rule evaluation and objectMapper.writeValueAsString(ruleinput) occur before result record construction;
+          JSON failure propagates. Result enums source OPPFYLT/IKKE_OPPFYLT/IKKE_VURDERT; no external calls in rule
+          tree.
+      persistence:
+        order: lagreNyOgDeaktiverGammel ->lookup active ->ifnonnull setactivefalse/saveAndFlush ->save new assessment;
+          source service body no own @Transactional annotation. lagreInitielt rejects existing active before save.
+        copyChanges: EndretUtbetalingAndelService.kopier... @Transactional proxy when traversed; sequential prior-row
+          repository saves of copy(id0,new treatment), no subscriber callback in copy method. Empty rows zero saves;
+          midfailure stops, prior saves dependactualtx.
+        cascade: Assessment personResultater PERSIST/MERGE/REFRESH; child PersonResultat conditions/other assessments
+          ALL+orphanRemoval; roles/version callbacks on actual writes; deep comparison copies do not themselves
+          delete old data.
+        remote: No remote calls in init/copy/condition rule computation itself, aside from referenced type-category
+          timeline reads not remote; subsequent shared statistics/parent source may have remote work.
+      loopReview: Source sequential map/forEach/set construction; zero people/conditions may yield empty graph except
+        explicit birth-no-newchild/automatic-nochildren guards; first/middle/last records use matched parent. Uncaught
+        date/single/null/JSON/evaluation failure aborts; earlier saves/independent remote work governed by actual
+        caller tx, no generic compensation.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+        handler: initierVilkårsvurderingForBehandling
+        lines:
+          start: 148
+          end: 199
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+        handler: opprettVilkårsvurderingUtenomHovedflyt
+        lines:
+          start: 35
+          end: 85
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+        handler: genererNyVilkårsvurderingForBehandling
+        lines:
+          start: 200
+          end: 225
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingUtils.kt
+        handler: VilkårsvurderingForNyBehandlingUtils
+        lines:
+          start: 1
+          end: 270
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/domene/Vilkår.kt
+        handler: hentVilkårFor
+        lines:
+          start: 69
+          end: 90
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårResultatUtils.kt
+        handler: VilkårResultatUtils
+        lines:
+          start: 1
+          end: 47
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingMigreringUtils.kt
+        handler: VilkårsvurderingMigreringUtils
+        lines:
+          start: 1
+          end: 77
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt
+        handler: lagreNyOgDeaktiverGammel
+        lines:
+          start: 40
+          end: 51
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/vilkårsvurdering/Regler.kt
+        handler: Regler
+        lines:
+          start: 1
+          end: 301
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/sivilstand/GrSivilstand.kt
+        handler: GrSivilstand
+        lines:
+          start: 1
+          end: 96
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/bostedsadresse/GrBostedsadresse.kt
+        handler: GrBostedsadresse
+        lines:
+          start: 1
+          end: 144
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/arbeidsforhold/GrArbeidsforhold.kt
+        handler: GrArbeidsforhold
+        lines:
+          start: 1
+          end: 54
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/opphold/GrOpphold.kt
+        handler: GrOpphold
+        lines:
+          start: 1
+          end: 98
+      runtimeUnknowns:
+      - External objectMapper/contract enum versions
+      - Actual caller proxy/ORM transactions and cascade flush timing
+      externalReview:
+        status: NOT_REQUESTED
+        evidence: null
+    localEffects:
+    - id: manualDutyInit
+      target: VILKARSVURDERING graph/ENDRET_UTBETALING_ANDEL
+      action: initialize optionalassessment/copychanges
+      when: Noactiveassessment andinit succeeds
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+    evidenceRef: reviews/stage-1-shared-eligibility-initialization.yaml
+  - id: manualDutyAdd
+    kind: ACTION
+    action: WRITE
+    target: assessment.personResultater.single(erSøkersResultater) mayfail zero/multiple; append NEWAnnenVurdering(OPPLYSNINGSPLIKT
+      defaultIKKE_VURDERT), no dedup, no explicit savehere; managedcascade/actualtx determinesflush
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/AnnenVurderingService.kt
+      handler: leggTilBlankAnnenVurdering
+      lines:
+        start: 49
+        end: 56
+    localEffects:
+    - id: manualDutyNew
+      target: ANNEN_VURDERING
+      action: append managednewassessment
+      when: Applicantresults exactlyone
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: manualDispatchEntries
+  kind: ACTION
+  action: COMPUTE
+  target: Map entries afterarchiveiterations, preserves first insertionorder peruniquejournalID butvalue latestoverwrite
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+  result:
+    entries:
+      type: Set<Map.Entry<String,MottakerInfo>>
+- id: manualDispatch
+  kind: LOOP
+  over:
+    ref: $steps.manualDispatchEntries.result.entries
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: manualDispatchTask
+    kind: ASYNC_SCHEDULE
+    continuationRef: task.distribuer-dokument
+    with:
+      task:
+        transform: DistribuerDokumentTask.opprettDistribuerDokumentTask
+        args:
+        - ref: $loop.manualDispatch.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+          handler: sendManueltBrev
+          lines:
+            start: 74
+            end: 136
+    mechanism: ConstructJSON DTO(recipientInfo.brukerId,treatmentId nullable,journalID,template,manualtrue,address);
+      propertiescaseactiveFNR/mottakerID/journalID/behandlingId?.toString(null→literalnullstring)/actualcaseID;
+      Tasktrigger=TaskUtils weekdays/daytime now ->save
+    durability: PERSISTED_TASK
+    schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+      pending transaction commit
+    activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+    result:
+      task:
+        type: Task
+        identity: Dependency-generated persisted task identity; not HTTP output
+    asyncEffects:
+    - id: manualDispatchTaskSchedule
+      target: TASK
+      action: Persist task pending transaction commit
+      when: Constructor and save succeed
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+- id: manualWaitingTemplate
+  kind: DECISION
+  condition:
+    predicate: template.setterBehandlingPåVent()
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+      handler: Brev
+      lines:
+        start: 1
+        end: 415
+  then:
+  - id: manualWaitRequest
+    kind: ACTION
+    action: COMPUTE
+    target: 'Only fornonnulltreatment andtemplate.setterBehandlingPåVent(): waitingtemplates sourceBrevmal table;
+      deadline=today+ventefristDager(weeks?.let Int*7 thenLong, actualtreatment.category),reasonAVVENTER_DOKUMENTASJON.21days
+      collection/review, SVARTID EØS90/NASJONAL21 elseFeil, institutionSVARTID21, FORLENGETrequiredmanualdays(no
+      positivityguard), annualEØS60; remainingnotdefined throws.'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+      handler: Brev
+      lines:
+        start: 1
+        end: 415
+    result:
+      date:
+        type: LocalDate
+  - id: manualWaitGuards
+    kind: ACTION
+    action: READ
+    target: 'SettPåVentService: requiredtreatment; activewaitrecord!=null ->Funks; deadline<today ->Funks (todayallowed);
+      status!=UTREDES->Funks; !active->Feil. No extraHTTP perperson/role/editcheck in this service.'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt
+      handler: SettPåVentUtils
+      lines:
+        start: 1
+        end: 65
+  - id: manualWaitLog
+    kind: ACTION
+    action: WRITE
+    target: LoggService.opprettSettPåVentLogg beforewaitingrecord/statistics
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+    localEffects:
+    - id: manualWaitAudit
+      target: LOGG
+      action: insert waitinglog
+      when: Guards passed
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+  - id: manualWaitStatistics
+    kind: ACTION
+    action: WRITE
+    target: SettPåVentService.lagreEllerOppdater publishes TREATMENTstatistics BEFORE savewait and BEFOREstatusSATT_PÅ_VENT;
+      syncmapper/outbox+PDL/unit callbacks canfail here
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+      handler: lagreEllerOppdater
+      lines:
+        start: 36
+        end: 41
+    localEffects:
+    - id: manualWaitStats
+      target: SAKSSTATISTIKK_MELLOMLAGRING
+      action: save source event
+      when: Beforewaitingrecord
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+    evidenceRef: reviews/stage-1-shared-statistics.yaml
+  - id: manualWaitSave
+    kind: ACTION
+    action: WRITE
+    target: settPåVentRepository.save(new activewait); then treatment.status=SATT_PÅ_VENT/lagreOgFlush (no event
+      in thishelper)
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+    localEffects:
+    - id: manualWaitRecord
+      target: SETT_PA_VENT/BEHANDLING
+      action: insertwait/saveAndFlushstatus
+      when: Statistics succeeded
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+  - id: manualWaitTasks
+    kind: ACTION
+    action: READ
+    target: OppgaveService.forlengFristÅpneOppgaverPåBehandling query unfinished DbOppgave
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+      handler: forlengFristÅpneOppgaverPåBehandling
+      lines:
+        start: 253
+        end: 276
+    result:
+      tasks:
+        type: List<DbOppgave>
+  - id: manualWaitTaskItems
+    kind: LOOP
+    over:
+      ref: $steps.manualWaitTasks.result.tasks
+    item: item
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: manualWaitTaskGet
+      kind: ACTION
+      action: SYNC_CALL
+      target: gsakId.toLong ->GETremote task
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+      externalEffects:
+      - id: manualWaitTaskRead
+        target: familie-integrasjoner oppgave
+        action: GET
+        when: Current unfinished localtask
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+          handler: sendManueltBrev
+          lines:
+            start: 74
+            end: 136
+    - id: manualWaitTaskSkip
+      kind: DECISION
+      condition:
+        predicate: remote.id==null ||remote.fristFerdigstillelse==null ||remote.ferdigstiltTidspunkt!=null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+          handler: sendManueltBrev
+          lines:
+            start: 74
+            end: 136
+      then:
+      - id: manualWaitSkip
+        kind: ACTION
+        action: COMPUTE
+        target: Skip thisitem; source no localfinishedflag update in thismethod
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+          handler: sendManueltBrev
+          lines:
+            start: 74
+            end: 136
+      else:
+      - id: manualWaitTaskUpdate
+        kind: ACTION
+        action: SYNC_CALL
+        target: LocalDate.parse(existingdeadline).plus(Period.between(today,newwaitdeadline)); copyfullexistingtask
+          includingversion; IntegrasjonClient.oppdaterOppgave PUT /oppgave/{id}/oppdater; doesnotcheck remoteStatus
+          enum independently
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+          handler: forlengFristÅpneOppgaverPåBehandling
+          lines:
+            start: 253
+            end: 276
+        externalEffects:
+        - id: manualWaitTaskPatch
+          target: familie-integrasjoner oppgave/{id}/oppdater
+          action: PUTdeadline change
+          when: Not skipped
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+            handler: sendManueltBrev
+            lines:
+              start: 74
+              end: 136
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    onEmpty:
+      flow: []
+      meaning: No items evaluated; continue to next sibling
+    exit:
+      normal: After last item, continue
+      early: No source break unless explicit body control
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: Not evaluated
+      completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+manualCaseSend:
+- id: manualGeneration
+  kind: ACTION
+  action: SYNC_CALL
+  target: DokumentGenereringService.genererManueltBrev(source preparedrequest, previewflag=false) source tryException
+    boundary
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+    handler: genererManueltBrev
+    lines:
+      start: 53
+      end: 77
+  flow:
+  - id: manualSignature
+    kind: ACTION
+    action: COMPUTE
+    target: SaksbehandlerContext groups contains rolle.kode6 ->empty signature else SikkerhetContext.hentSaksbehandlerNavn
+      fallbackSystem
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SaksbehandlerContext.kt
+      handler: hentSaksbehandlerSignaturTilBrev
+      lines:
+        start: 12
+        end: 21
+    result:
+      signature:
+        type: String
+  - id: manualUnitName
+    kind: ACTION
+    action: COMPUTE
+    target: 'tilBrev builds SignaturDelmal first: request.enhet?.enhetNavn ?:error, even unsupportedtemplate failsunit
+      first'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+  - id: manualTemplate
+    kind: SWITCH
+    select:
+      ref: $endpoint.inputs.template
+    cases:
+    - when:
+        literal: VARSEL_OM_REVURDERING_SAMBOER
+      flow:
+      - id: manualMissingAgreement
+        kind: DECISION
+        condition:
+          predicate: datoAvtale==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualAgreementFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Samboer letter requiresagreementdate
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Samboer letter requiresagreementdate
+              step: manualAgreementFailure
+              exception: FunksjonellFeil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else:
+        - id: manualParseAgreement
+          kind: ACTION
+          action: COMPUTE
+          target: LocalDate.parse(datoAvtale) ->formatteddate; parseexceptionwrappedFeil500 by outergenerationcatch
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - when:
+        literal: SVARTIDSBREV
+      flow:
+      - id: manualMissingCategory
+        kind: DECISION
+        condition:
+          predicate: behandlingKategori==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualCategoryFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Need category to generate svartidsbrev
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Need category to generate svartidsbrev
+              step: manualCategoryFailure
+              exception: Feil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: Feil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - when:
+        predicate: template in FORLENGET_SVARTIDSBREV or _INSTITUSJON
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      flow:
+      - id: manualMissingWeeks
+        kind: DECISION
+        condition:
+          predicate: antallUkerSvarfrist==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualWeeksFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Weeksrequired; no sourcepositivity/max guard
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Weeksrequired; no sourcepositivity/max guard
+              step: manualWeeksFailure
+              exception: FunksjonellFeil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - when:
+        predicate: 'template requires childbirthdate list: VARSEL_ANNEN_FORELDER_MED_SELVSTENDIG_RETT_SØKT, VARSEL_OM_VEDTAK_ETTER_SØKNAD_I_SED,
+          INNHENTE_OPPLYSNINGER_ETTER_SØKNAD_I_SED, INNHENTE_OPPLYSNINGER_OG_INFORMASJON_OM_AT_ANNEN_FORELDER_MED_SELVSTENDIG_RETT_HAR_SØKT'
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      flow:
+      - id: manualMissingBirthdates
+        kind: DECISION
+        condition:
+          predicate: barnasFødselsdager==null
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualBirthdatesFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Birthdate listrequired; emptylist valid
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Birthdate listrequired; emptylist valid
+              step: manualBirthdatesFailure
+              exception: Feil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: Feil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - when:
+        predicate: template in VARSEL_OM_ÅRLIG_REVURDERING_EØS or _MED_INNHENTING_AV_OPPLYSNINGER
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+      flow:
+      - id: manualNorway
+        kind: DECISION
+        condition:
+          predicate: mottakerlandSed.contains(NO)
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualNorwayFailure
+          kind: END
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Norway notallowed asSEDrecipient country
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: Norway notallowed asSEDrecipient country
+              step: manualNorwayFailure
+              exception: FunksjonellFeil
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: FunksjonellFeil
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+      - id: manualEmptySed
+        kind: DECISION
+        condition:
+          predicate: mottakerlandSed.isEmpty()
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+        then:
+        - id: manualSedFailure
+          kind: END
+          result:
+            http:
+              status: 500
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: SED recipientcountries required
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              reason: SED recipientcountries required
+              step: manualSedFailure
+              exception: IllegalStateException
+              propagation: No local catch; matching ApiExceptionHandler advice
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+                handler: ManueltBrevRequest
+                lines:
+                  start: 1
+                  end: 456
+            effectDisposition: []
+          raise:
+            type: IllegalStateException
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        else: []
+        emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+      - id: manualCountryCodes
+        kind: ACTION
+        action: COMPUTE
+        target: Use source countrylist encounterorder
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+        result:
+          countries:
+            type: List<String>
+      - id: manualCountryNames
+        kind: LOOP
+        over:
+          ref: $steps.manualCountryCodes.result.countries
+        item: item
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: manualCountryCodebook
+          kind: ACTION
+          action: SYNC_CALL
+          target: Invoke callbackFIRST IntegrasjonClient.hentLandkoderISO2 @dailyCache GET/kodeverk/landkoderISO2;
+            THEN tilLandNavn checks code.length==2 elseFeil, requiredmapkey elseFeil. No uppercasing normalization;
+            lookup exactcase; priorGET may precede invalidcodefailure.
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+          externalEffects:
+          - id: manualCodebookRead
+            target: familie-integrasjoner /kodeverk/landkoderISO2
+            action: GETcodebook
+            when: Percountry cachemiss, beforecodevalidation
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+        onEmpty:
+          flow: []
+          meaning: No items evaluated; continue to next sibling
+        exit:
+          normal: After last item, continue
+          early: No source break unless explicit body control
+        onItemFailure:
+          handling: PROPAGATE
+          remaining: Not evaluated
+          completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+    - when:
+        predicate: Brevmal.erVedtaksbrev true (all17decision/automatictemplates explicitly rejected by tilBrev)
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+          handler: ManueltBrevRequest
+          lines:
+            start: 1
+            end: 456
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+          handler: Brev
+          lines:
+            start: 1
+            end: 415
+      flow:
+      - id: manualUnsupportedTemplate
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Cannot map manualrequest to decision/automaticletter template
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Cannot map manualrequest to decision/automaticletter template
+            step: manualUnsupportedTemplate
+            exception: Feil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+              handler: ManueltBrevRequest
+              lines:
+                start: 1
+                end: 456
+          effectDisposition: []
+        raise:
+          type: Feil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+            handler: ManueltBrevRequest
+            lines:
+              start: 1
+              end: 456
+    default:
+    - id: manualOtherTemplate
+      kind: ACTION
+      action: COMPUTE
+      target: All remaining declared manualtemplates use source pureflettefelt/signatur mapping; no extra sourceguard/network
+        (institution Svartidsbrev setsEØSfalse, doesnot requirecategory)
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+        handler: ManueltBrevRequest
+        lines:
+          start: 1
+          end: 456
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+  - id: manualBuildData
+    kind: ACTION
+    action: COMPUTE
+    target: 'Construct Brev for selectedtemplate: requestname/identifier or regardingFNR/name forinstitutionvariant,
+      selectedvalues/childdates, signature. erTilInstitusjon based9digits notcaseownership. Date/name formatting
+      only; no separate statewrites.'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/ManueltBrevRequest.kt
+      handler: ManueltBrevRequest
+      lines:
+        start: 1
+        end: 456
+    result:
+      letter:
+        type: Brev
+  - id: manualSerializeData
+    kind: ACTION
+    action: COMPUTE
+    target: BrevKlient.genererBrev buildsURI then eagerly brev.data.toBrevString() JSON inloginterpolation BEFORE
+      POST; serializationerror abortsremote.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+      handler: genererBrev
+      lines:
+        start: 22
+        end: 31
+  - id: manualPdfRemote
+    kind: ACTION
+    action: SYNC_CALL
+    target: POST FAMILIE_BREV_API_URL/api/SANITY_DATASET/dokument/{bokmaal|nynorsk}/{brev.mal.apiNavn}/pdf withbrev.data
+      via kallEksternTjeneste; NB→bokmaal NN→nynorsk. No methodretry/cache declared forPDF.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+      handler: genererBrev
+      lines:
+        start: 22
+        end: 31
+    result:
+      pdf:
+        type: ByteArray
+    externalEffects:
+    - id: manualPdfRequest
+      target: familie-brev /api/{dataset}/dokument/{language}/{apiName}/pdf
+      action: GeneratePDF request
+      when: Payloadconstruction+JSONlogserialization succeeds
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+        handler: genererManueltBrev
+        lines:
+          start: 53
+          end: 77
+  result:
+    pdf:
+      type: ByteArray
+  onFailure:
+  - when: Exception in signature/template/JSON/PDF call, except Feil or FunksjonellFeil
+    handling: SOURCE_CATCH
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+      handler: genererManueltBrev
+      lines:
+        start: 53
+        end: 77
+    result:
+      http:
+        status: 500
+        bodyPresent: true
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Manualgenerationfailed beforearchive
+      background:
+        status: NOT_SCHEDULED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        reason: Exception wrapped Feil500; original preserved as throwable
+        step: manualGeneration
+        exception: Exception excluding Feil/FunksjonellFeil
+        propagation: PROPAGATE wrappedFeil to actualcaller
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+          handler: genererManueltBrev
+          lines:
+            start: 53
+            end: 77
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+  failureRules: Feil/Funks rethrow unchanged; Error notcaught by source Exception boundary. No compensatingremote
+    action.
+- id: manualFirstPage
+  kind: ACTION
+  action: COMPUTE
+  target: brevmal.skalGenerereForside true ->Førsteside(languageNB/NN,navSkjemaIdNAV33.00-07,constanttitle) else
+    null; decisiontemplates already rejected bymanualgeneration beforehere
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+    handler: Brev
+    lines:
+      start: 1
+      end: 415
+- id: manualCaseLookup
+  kind: ACTION
+  action: READ
+  target: FagsakRepository.finnFagsak(id,!archived) ?:error AFTERPDF generation; actualcaseactor.singleActiveFNR
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+  result:
+    case:
+      type: Fagsak
+- id: manualRecipientSelection
+  kind: ACTION
+  action: READ
+  target: 'behandlingnull: exactlyone MottakerInfo(actualcaseapplicantFNR,FNR,erInstitusjonVergefalse), regardless
+    requestmottakerIdent orstoredmanualrecipients. Source bodyrecipient and actualcaseowner notvalidatedsame.'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+    handler: lagMottakereFraBrevMottakere
+    lines:
+      start: 72
+      end: 106
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+    handler: hentMottakerNavn
+    lines:
+      start: 107
+      end: 113
+  result:
+    recipients:
+      type: List<MottakerInfo>
+  externalEffects:
+  - id: manualRecipientPersonRead
+    target: PDL/graphql
+    action: Applicant name/address read
+    when: Treatmentstoredmanualrecipientsnonempty; defaultparameter evaluated evenestate branch
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+- id: manualRecipients
+  kind: LOOP
+  over:
+    ref: $steps.manualRecipientSelection.result.recipients
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: manualSenderRecipient
+    kind: ACTION
+    action: COMPUTE
+    target: Request.erTilInstitusjon ->AvsenderMottaker(ORGNR,requestrecipientID, requestname.ifBlank orgGETname)
+      EVENcaselevel recipientInfoFNR; else recipientInfo.type!=ORGNR&&name!=null ->senderrecipient(type,idonlyiftypenonnull,name);
+      else null. No requestorg==actualcaseorg guard.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+    externalEffects:
+    - id: manualInstitutionName
+      target: familie-integrasjoner /organisasjon/{org}
+      action: GETorganizationname
+      when: Request9digitinstitution &&requestnameblank
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+  - id: manualRecipientTypeFlag
+    kind: ACTION
+    action: COMPUTE
+    target: tilManuellMottakerEllerVerge =recipientInfo.navn!=null &&recipientInfo.navn!=BrevmottakerService.hentMottakerNavn(actualcaseapplicant);
+      second namePDL default is evaluated peritem only whennamenonnull. DØDSBO gets applicantname and oftenflagfalse;
+      do not infermanualaddress always_verge.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+    externalEffects:
+    - id: manualRecipientNameCompare
+      target: PDL/graphql
+      action: Applicant name/address read
+      when: Currentrecipientname nonnull andcachemiss
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+  - id: manualArchive
+    kind: ACTION
+    action: SYNC_CALL
+    target: 'UtgåendeJournalføringService.journalførManueltBrev->journalførDokument: onePDFA; emptyattachments;
+      behandlingId omitted(null) in manualwrapper; externalref=fagsakId_null[_verge]_MDCcallId. No pinnedidempotency
+      beyond sourceexternalref; nullcallid platformbehavior UNKNOWN.'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+      handler: journalførDokument
+      lines:
+        start: 52
+        end: 106
+    flow:
+    - id: archiveExternalRef
+      kind: ACTION
+      action: COMPUTE
+      target: 'MDCOperations.getCallId(): MDC.get(MDC_CALL_ID) platformnull into nonnullString runtimeboundary;
+        derive externalref withmanualnameflag'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/MDCOperations.kt
+        handler: getCallId
+        lines:
+          start: 8
+          end: 9
+      result:
+        externalRef:
+          type: String
+    - id: archiveRemote
+      kind: ACTION
+      action: SYNC_CALL
+      target: IntegrasjonClient.journalførDokument ->POST /arkiv/v4 ArkiverDokumentRequest(actualcaseapplicantFNR,
+        actualcaseId, unit, forsøkFerdigstill=true, PDFA,firstpage,senderrecipient,externalRef); getDataOrThrow
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+        handler: journalførDokument
+        lines:
+          start: 52
+          end: 106
+      result:
+        journalpost:
+          type: ArkiverDokumentResponse
+      externalEffects:
+      - id: manualJournalArchive
+        target: familie-integrasjoner /arkiv/v4
+        action: Create/finalize archive journalpost
+        when: Before localjournal link
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+          handler: journalførDokument
+          lines:
+            start: 52
+            end: 106
+    - id: archiveNotFinalized
+      kind: DECISION
+      condition:
+        predicate: '!remoteJournalpost.ferdigstilt'
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+          handler: journalførDokument
+          lines:
+            start: 52
+            end: 106
+      then:
+      - id: archiveNotFinalizedFailure
+        kind: END
+        result:
+          http:
+            status: 500
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Archive response not finalized; remote record may already exist
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Archive response not finalized; remote record may already exist
+            step: archiveNotFinalizedFailure
+            exception: IllegalStateException
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+              handler: journalførDokument
+              lines:
+                start: 52
+                end: 106
+          effectDisposition: []
+        raise:
+          type: IllegalStateException
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+            handler: journalførDokument
+            lines:
+              start: 52
+              end: 106
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: archiveNormalID
+      kind: ACTION
+      action: COMPUTE
+      target: Return remoteJournalpost.journalpostId
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+        handler: journalførDokument
+        lines:
+          start: 52
+          end: 106
+      result:
+        journalpostId:
+          type: String
+    result:
+      journalpostId:
+        type: String
+    onFailure:
+    - when: RessursException httpStatus409 anywhere in source try POST/finalized handling
+      handling: SOURCE_CATCH
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+        handler: journalførDokument
+        lines:
+          start: 52
+          end: 106
+      flow:
+      - id: archiveConflictLookup
+        kind: ACTION
+        action: SYNC_CALL
+        target: POST /journalpost/bruker? clientactualhentJournalposterForBruker request userFNR,antall50; select.single
+          {externalRef==currentexternalRef}.journalpostId; zero/multiple throws; no fallback finalized revalidation
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+          handler: journalførDokument
+          lines:
+            start: 52
+            end: 106
+        result:
+          journalpostId:
+            type: String
+        externalEffects:
+        - id: manualArchiveConflictRead
+          target: familie-integrasjoner journalpostforbruker
+          action: POST existingjournalquery limit50
+          when: Archive409
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+            handler: journalførDokument
+            lines:
+              start: 52
+              end: 106
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: SUCCESS
+          code: null
+          meaning: Use exactlyone existingjournalpostID whenlookup succeeds
+        background:
+          status: NOT_SCHEDULED
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: 409 conflict resolved by exactsingle externalref lookup; original event retained
+          step: manualArchive
+          exception: RessursException409
+          propagation: Sourcecatch fallback normalreturn
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt
+            handler: journalførDokument
+            lines:
+              start: 52
+              end: 106
+        effectDisposition: []
+      control:
+        kind: NEXT
+    failureRules: Other Ressurs status rethrow; non-Ressurs errors not caught; fallback failure propagates, source
+      fallback not retried. Remote archive retained/UNKNOWN on timeout/localrollback.
+  - id: manualDistributionMap
+    kind: ACTION
+    action: COMPUTE
+    target: journalposterTilDistribusjon[journalpostId]=currentrecipient; sameID overwritten by latest recipient;
+      noduplicateidentity check
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+- id: manualDispatchEntries
+  kind: ACTION
+  action: COMPUTE
+  target: Map entries afterarchiveiterations, preserves first insertionorder peruniquejournalID butvalue latestoverwrite
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+  result:
+    entries:
+      type: Set<Map.Entry<String,MottakerInfo>>
+- id: manualDispatch
+  kind: LOOP
+  over:
+    ref: $steps.manualDispatchEntries.result.entries
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: manualDispatchTask
+    kind: ASYNC_SCHEDULE
+    continuationRef: task.distribuer-dokument
+    with:
+      task:
+        transform: DistribuerDokumentTask.opprettDistribuerDokumentTask
+        args:
+        - ref: $loop.manualDispatch.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+          handler: sendManueltBrev
+          lines:
+            start: 74
+            end: 136
+    mechanism: ConstructJSON DTO(recipientInfo.brukerId,treatmentId nullable,journalID,template,manualtrue,address);
+      propertiescaseactiveFNR/mottakerID/journalID/behandlingId?.toString(null→literalnullstring)/actualcaseID;
+      Tasktrigger=TaskUtils weekdays/daytime now ->save
+    durability: PERSISTED_TASK
+    schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+      pending transaction commit
+    activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+    result:
+      task:
+        type: Task
+        identity: Dependency-generated persisted task identity; not HTTP output
+    asyncEffects:
+    - id: manualDispatchTaskSchedule
+      target: TASK
+      action: Persist task pending transaction commit
+      when: Constructor and save succeed
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+        handler: sendManueltBrev
+        lines:
+          start: 74
+          end: 136
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+      handler: sendManueltBrev
+      lines:
+        start: 74
+        end: 136
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt
+    handler: sendManueltBrev
+    lines:
+      start: 74
+      end: 136
+ownership: Casepreview pathID unused; casesend actualcaseFNRrecipient despitebodyrecipient; treatmentinstitution
+  actualcaseorg vsrequestorgsender withoutcomparison. No inference same name/ID⇒sameobject.
+transaction: Manualsend public @Transactional; preparation occursbeforeit. Archive/PDFremote effects beforelater
+  localwrites, dutyguard/waitguard/loopfailure. DB/task writes pendingcallercommit; earlierarchives retained/unknown
+  onrollback; responseenrichment later mayfail afterservicecommit.
+continuationRefs:
+- task.distribuer-dokument
+- task.distribuer-dokument-pa-journalpost-id
+checks:
+- PDF≠archive orsend
+- JSONlogserialization canfail beforePDFrequest
+- Unit firstthenidentitymapping
+- Template-specificrequiredfields no genericBeanValidation
+- Recipientname defaultargument eager evenestatebranch
+- Archive manualexternalref contains nulltreatment;409exactsinglelookup50
+- RepeatedjournalID mapoverwrites recipient
+- Duty no dedup; applicantresults.single
+- Tasks saved beforewaitguard
+- Unknownaddress400logandreturn allowsautomaticfinalize
+- 410fallback5min no originaltreatmentID;409no normaldeliverylog
+- Ageequal6months stillattempts; weeklyretrydeclaration notguaranteedexecution
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

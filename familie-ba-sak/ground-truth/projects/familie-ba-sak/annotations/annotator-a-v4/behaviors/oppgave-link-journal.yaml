@@ -1,0 +1,97 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.oppgave-link-journal
+  projectRef: familie-ba-sak
+  name: Link Journalpost while finishing Oppgave
+  goal: Persist Journalpost links and then request remote Oppgave completion, retaining the local boundary on later failure.
+  triggers:
+  - operationRef: op.http.oppgave-controller.ferdigstill-oppgave-og-knytt-journalpost-til-behandling
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt#ferdigstillOppgaveOgKnyttJournalpostTilBehandling
+  scenarios:
+  - id: link-journal-and-finish-oppgave
+    kind: MAIN
+    stateBindings:
+      journalLink:
+        aggregateRef: DbJournalpost
+        instanceRef: journalpostTreatmentLink
+        stateDimension: association
+    initialState: &id002
+      journalLink: NON_EXISTENT
+    steps:
+    - id: transition-1-journalLink
+      kind: TRANSITION
+      stateRef: journalLink
+      stateMutationRef: sm.journal.link-from-oppgave
+      from: NON_EXISTENT
+      to: LINKED
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+    - id: finish-linked-oppgave
+      kind: INTERACTION
+      interactionRef: oi.local-client-call.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-journalforing-innkommendejournalforingservice.241.ferdigstilloppgave
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#knyttJournalpostTilFagsakOgFerdigstillOppgave
+    finalState:
+      journalLink: LINKED
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt#ferdigstillOppgaveOgKnyttJournalpostTilBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#knyttJournalpostTilFagsakOgFerdigstillOppgave
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+  - id: retain-link-if-oppgave-close-fails
+    kind: ALTERNATIVE
+    stateBindings:
+      journalLink:
+        aggregateRef: DbJournalpost
+        instanceRef: journalpostTreatmentLink
+        stateDimension: association
+    initialState: &id004
+      journalLink: NON_EXISTENT
+    steps:
+    - id: transition-1-journalLink
+      kind: TRANSITION
+      stateRef: journalLink
+      stateMutationRef: sm.journal.link-from-oppgave
+      from: NON_EXISTENT
+      to: LINKED
+      evidence: *id001
+    - id: failed-remote-oppgave-close
+      kind: INTERACTION
+      interactionRef: oi.local-client-call.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-journalforing-innkommendejournalforingservice.241.ferdigstilloppgave
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#knyttJournalpostTilFagsakOgFerdigstillOppgave
+    finalState:
+      journalLink: LINKED
+    outcome:
+      kind: PARTIAL_FAILURE
+    evidence: &id005
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt#ferdigstillOppgaveOgKnyttJournalpostTilBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#knyttJournalpostTilFagsakOgFerdigstillOppgave
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+  branchCoverage:
+  - id: branch-1-link-journal-and-finish-oppgave
+    condition: Source path for link-journal-and-finish-oppgave
+    sourceCondition: scenario arm link-journal-and-finish-oppgave
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - link-journal-and-finish-oppgave
+    evidence: *id003
+  - id: branch-2-retain-link-if-oppgave-close-fails
+    condition: Source path for retain-link-if-oppgave-close-fails
+    sourceCondition: scenario arm retain-link-if-oppgave-close-fails
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - retain-link-if-oppgave-close-fails
+    evidence: *id005
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt#ferdigstillOppgaveOgKnyttJournalpostTilBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#knyttJournalpostTilFagsakOgFerdigstillOppgave
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt#lagreJournalpostOgKnyttFagsakTilJournalpost
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

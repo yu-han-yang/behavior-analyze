@@ -1,0 +1,178 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-finish
+  projectRef: familie-ba-sak
+  name: Finish Behandling
+  goal: Close an implemented treatment and derive the concrete running or closed Fagsak status.
+  triggers:
+  - operationRef: op.task-handler.ferdigstill-behandling-task.do-task
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+  scenarios:
+  - id: finish-with-running-benefit
+    kind: MAIN
+    stateBindings:
+      fagsak:
+        aggregateRef: Fagsak
+        instanceRef: currentFagsak
+        stateDimension: status
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id003
+      fagsak: OPPRETTET
+      behandling: IVERKSETTER_VEDTAK
+    steps:
+    - id: transition-1-fagsak
+      kind: TRANSITION
+      stateRef: fagsak
+      stateMutationRef: sm.fagsak.finish-treatment-running
+      from: OPPRETTET
+      to: LØPENDE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+    - id: transition-2-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.finish-implemented
+      from: IVERKSETTER_VEDTAK
+      to: AVSLUTTET
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterStatusPåBehandling
+    finalState:
+      fagsak: LØPENDE
+      behandling: AVSLUTTET
+    outcome:
+      kind: SUCCESS
+    evidence: &id004
+    - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus
+  - id: finish-with-expired-benefit
+    kind: ALTERNATIVE
+    stateBindings:
+      fagsak:
+        aggregateRef: Fagsak
+        instanceRef: currentFagsak
+        stateDimension: status
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id005
+      fagsak: LØPENDE
+      behandling: IVERKSETTER_VEDTAK
+    steps:
+    - id: transition-1-fagsak
+      kind: TRANSITION
+      stateRef: fagsak
+      stateMutationRef: sm.fagsak.finish-treatment-closed
+      from: LØPENDE
+      to: AVSLUTTET
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+    - id: transition-2-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.finish-implemented
+      from: IVERKSETTER_VEDTAK
+      to: AVSLUTTET
+      evidence: *id001
+    finalState:
+      fagsak: AVSLUTTET
+      behandling: AVSLUTTET
+    outcome:
+      kind: SUCCESS
+    evidence: &id006
+    - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus
+  - id: finish-rejected-treatment
+    kind: ALTERNATIVE
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id007
+      behandling: IVERKSETTER_VEDTAK
+    steps:
+    - id: transition-1-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.finish-implemented
+      from: IVERKSETTER_VEDTAK
+      to: AVSLUTTET
+      evidence: *id001
+    finalState:
+      behandling: AVSLUTTET
+    outcome:
+      kind: SUCCESS
+    evidence: &id008
+    - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus
+  - id: reject-finish-from-wrong-status
+    kind: FAILURE
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id009
+      behandling: UTREDES
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: A non-henlagt treatment must be IVERKSETTER_VEDTAK before it can finish.
+      evidence: &id002
+      - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus
+    finalState:
+      behandling: UTREDES
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  branchCoverage:
+  - id: branch-1-finish-with-running-benefit
+    condition: Source path for finish-with-running-benefit
+    sourceCondition: scenario arm finish-with-running-benefit
+    expectedInitialState: *id003
+    disposition: SCENARIO
+    scenarioRefs:
+    - finish-with-running-benefit
+    evidence: *id004
+  - id: branch-2-finish-with-expired-benefit
+    condition: Source path for finish-with-expired-benefit
+    sourceCondition: scenario arm finish-with-expired-benefit
+    expectedInitialState: *id005
+    disposition: SCENARIO
+    scenarioRefs:
+    - finish-with-expired-benefit
+    evidence: *id006
+  - id: branch-3-finish-rejected-treatment
+    condition: Source path for finish-rejected-treatment
+    sourceCondition: scenario arm finish-rejected-treatment
+    expectedInitialState: *id007
+    disposition: SCENARIO
+    scenarioRefs:
+    - finish-rejected-treatment
+    evidence: *id008
+  - id: branch-4-reject-finish-from-wrong-status
+    condition: Source path for reject-finish-from-wrong-status
+    sourceCondition: scenario arm reject-finish-from-wrong-status
+    expectedInitialState: *id009
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-finish-from-wrong-status
+    evidence: *id002
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

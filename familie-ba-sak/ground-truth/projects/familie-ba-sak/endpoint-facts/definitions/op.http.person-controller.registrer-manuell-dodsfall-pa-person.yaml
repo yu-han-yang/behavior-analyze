@@ -1,0 +1,874 @@
+dslVersion: 0.2.2
+kind: Endpoint
+id: op.http.person-controller.registrer-manuell-dodsfall-pa-person
+method: POST
+routes:
+- /api/person/registrer-manuell-dodsfall/{behandlingId}
+purpose: Register manual death on existing person and truncate later condition end dates
+source: &id009
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt
+  handler: PersonController.registrerManuellDødsfallPåPerson
+  lines: &id001
+    start: 89
+    end: 109
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring controller with azuread protection
+  unresolved:
+  - RUNTIME
+inputs:
+- id: behandlingId
+  location: PATH
+  name: behandlingId
+  type: Long
+  required: true
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation:
+  - rule: Required path binding; source guards below
+    evidence: &id002
+    - &id006
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt
+      handler: PersonController
+      lines: *id001
+  semantics: Path identity behandlingId
+  evidence: *id002
+- id: personIdent
+  location: BODY
+  name: personIdent
+  pointer: /personIdent
+  type: String
+  required: UNKNOWN
+  nullable: false
+  default: *id003
+  validation: &id005
+  - rule: Bind source request type; no extra prevalidation asserted; business guards in flow
+    evidence: &id004
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestManuellDødsfall.kt
+      handler: RestManuellDødsfall
+      lines:
+        start: 5
+        end: 9
+  semantics: Source parameter personIdent
+  evidence: *id004
+- id: deathDate
+  location: BODY
+  name: dødsfallDato
+  pointer: /dødsfallDato
+  type: LocalDate
+  required: UNKNOWN
+  nullable: false
+  default: *id003
+  validation: *id005
+  semantics: Source parameter dødsfallDato
+  evidence: *id004
+- id: begrunnelse
+  location: BODY
+  name: begrunnelse
+  pointer: /begrunnelse
+  type: String
+  required: UNKNOWN
+  nullable: false
+  default: *id003
+  validation: *id005
+  semantics: Source parameter begrunnelse
+  evidence: *id004
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread security context; exact transport version-dependent
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: ProtectedWithClaims azuread; source interceptor VEILEDER or SYSTEM
+    evidence:
+    - *id006
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: WebConfig
+      lines:
+        start: 17
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: RolletilgangInterceptor
+      lines:
+        start: 19
+        end: 31
+  semantics: Identity/role context; no token value
+  evidence: *id002
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal handler response
+  semantics: 200; matching advice may also use200 for failures
+  evidence: *id002
+- id: treatment
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: RestUtvidetBehandling
+  nullable: false
+  availableWhen: Normal response and serialization
+  semantics: Enriched treatment; real 34 top-level fields and nested payments in shared response evidence; treatment.id
+    mapped, no wait/internal version invented
+  evidence: *id002
+  binding:
+    wrapper: Ressurs
+    wrapperPointer: UNKNOWN
+    relativePointer: /id
+  schemaRef: reviews/stage-1-shared-response.yaml
+flow:
+- id: boundary
+  kind: ACTION
+  action: READ
+  target: Bind inputs and validate azuread; nonexcluded role interceptor minimum VEILEDER/SYSTEM; no additional
+    ownership/operation-role check unless subsequent flow says so
+  with: &id007 {}
+  evidence: *id002
+  sourceTraceRef: reviews/stage-1-shared-access.yaml
+  runtime: Authentication/binding/interceptor relative order UNKNOWN
+- id: access
+  kind: ACTION
+  action: READ
+  target: Treatment access; source person list/fallback owner, cache, perperson audit and permission; SYSTEM bypass
+  with: *id007
+  evidence: *id002
+  sourceTraceRef: reviews/stage-1-shared-access.yaml
+- id: deathTx
+  kind: TRANSACTION
+  manager: Default manager; actual pinned runtime UNKNOWN
+  propagation: REQUIRED
+  scope: Injected public service proxy invocation
+  begin: Before first body step if proxy active
+  commit: After normal last body step before caller's subsequent steps
+  rollback: Unchecked exceptions/Error default
+  body:
+  - id: basis
+    kind: ACTION
+    action: READ
+    target: Load active basis ?:Feil; resolve request personIdent with lagre=false; possible managed identity mutation
+    with: *id007
+    evidence: &id008
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+      handler: PersongrunnlagService
+      lines:
+        start: 338
+        end: 365
+    sourceTraceRef: reviews/stage-1-shared-personident.yaml
+    result:
+      basis: ActivePersonopplysningGrunnlag
+      actor: ResolvedAktør
+  - id: memberPerson
+    kind: ACTION
+    action: READ
+    target: basis.personer.singleOrNull { actor==resolvedactor }; duplicate matches also null
+    with: *id007
+    result:
+      person: Person?
+    evidence: *id008
+  - id: member
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.memberPerson.result.person
+      - literal: null
+      evidence: *id008
+    then:
+    - id: noPerson
+      kind: END
+      result:
+        http: &id022
+          status: 200
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: 'Feil: absent OR duplicate matchingperson; actual membership enforced'
+        background: &id023
+          status: NOT_APPLICABLE
+          continuationRefs: &id010 []
+        failures:
+        - kind: BUSINESS
+          step: noPerson
+          exception: Feil
+          reason: 'Feil: absent OR duplicate matchingperson; actual membership enforced'
+          propagation: ControllerAdvice; transaction exits exceptionally
+          evidence: &id024
+          - *id009
+        effectDisposition: &id025
+        - effectRef: &id011
+            definitionRef: op.http.person-controller.registrer-manuell-dodsfall-pa-person
+            effectId: deathRecord
+            iterations: *id010
+          sourceStep: deathWrite
+          evidence: *id008
+          sourceTransactionContext: &id012
+          - id: deathTx
+            propagation: REQUIRED
+            scope: Injected public service proxy invocation
+            commit: After normal last body step before caller's subsequent steps
+            rollback: Unchecked exceptions/Error default
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step deathWrite; original producing
+              condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id010
+            evidence: *id008
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id011
+          sourceStep: deathWrite
+          evidence: *id008
+          sourceTransactionContext: *id012
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step deathWrite; original producing
+              condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id010
+            evidence: *id008
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id014
+            definitionRef: op.http.person-controller.registrer-manuell-dodsfall-pa-person
+            effectId: eligibilityEnd
+            iterations:
+            - loopId: conditionRows
+              index: &id018
+                ref: $quantifiers.i0
+          sourceStep: shorten
+          evidence: &id013
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt
+            handler: VilkårsvurderingService
+            lines:
+              start: 80
+              end: 93
+          sourceTransactionContext: *id012
+          quantification: &id015
+            forEach:
+            - variable: i0
+              loopId: conditionRows
+              domain: REACHED_ITERATIONS
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step shorten; original producing
+              condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id010
+            evidence: *id013
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id014
+          sourceStep: shorten
+          evidence: *id013
+          sourceTransactionContext: *id012
+          quantification: *id015
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step shorten; original producing
+              condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id010
+            evidence: *id013
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id017
+            definitionRef: op.http.person-controller.registrer-manuell-dodsfall-pa-person
+            effectId: deathLogRow
+            iterations: *id010
+          sourceStep: deathLog
+          evidence: &id016
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: LoggService
+            lines:
+              start: 612
+              end: 630
+          sourceTransactionContext: *id012
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step deathLog; original producing
+              condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id010
+            evidence: *id016
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id017
+          sourceStep: deathLog
+          evidence: *id016
+          sourceTransactionContext: *id012
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step deathLog; original producing
+              condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id010
+            evidence: *id016
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id020
+            definitionRef: op.http.person-controller.registrer-manuell-dodsfall-pa-person
+            effectId: countryCodebookRead
+            iterations:
+            - loopId: responsePersons
+              index: *id018
+            - loopId: responseCitizenships
+              index:
+                ref: $quantifiers.i1
+          sourceStep: countryName
+          evidence: &id019
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: IntegrasjonClient
+            lines:
+              start: 73
+              end: 88
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          quantification: &id021
+            forEach:
+            - variable: i0
+              loopId: responsePersons
+              domain: REACHED_ITERATIONS
+            - variable: i1
+              loopId: responseCitizenships
+              domain: REACHED_ITERATIONS
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step countryName; original producing
+              condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id010
+            evidence: *id019
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id020
+          sourceStep: countryName
+          evidence: *id019
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          quantification: *id021
+          state: RETAINED
+          when:
+            predicate: Within this execution and selected iteration, producing step countryName; original producing
+              condition remains authoritative; actual described remote effect acknowledged according to this source
+              client; mere HTTP transport success does not establish a different business effect
+            args: *id010
+            evidence: *id019
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id020
+          sourceStep: countryName
+          evidence: *id019
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          quantification: *id021
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step countryName; original producing
+              condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+              including timeout/current failure
+            args: *id010
+            evidence: *id019
+          reason: Do not infer remote nonapplication or compensation
+    else: *id010
+    merge: Next sibling when selected branch completes normally
+  - id: alreadyDead
+    kind: DECISION
+    condition:
+      predicate: person.erDød()
+      args:
+      - &id026
+        ref: $steps.memberPerson.result.person
+      evidence: *id008
+    then:
+    - id: dead
+      kind: END
+      result:
+        http: *id022
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: FunksjonellFeil alreadydead
+        background: *id023
+        failures:
+        - kind: BUSINESS
+          step: dead
+          exception: FunksjonellFeil
+          reason: FunksjonellFeil alreadydead
+          propagation: ControllerAdvice; transaction exits exceptionally
+          evidence: *id024
+        effectDisposition: *id025
+    else:
+    - id: beforeBirth
+      kind: DECISION
+      condition:
+        predicate: birthDate > requestedDeathDate
+        args:
+        - *id026
+        - ref: $endpoint.inputs.deathDate
+        evidence: *id008
+      then:
+      - id: date
+        kind: END
+        result:
+          http: *id022
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: FunksjonellFeil date beforebirth; future date no explicit guard
+          background: *id023
+          failures:
+          - kind: BUSINESS
+            step: date
+            exception: FunksjonellFeil
+            reason: FunksjonellFeil date beforebirth; future date no explicit guard
+            propagation: ControllerAdvice; transaction exits exceptionally
+            evidence: *id024
+          effectDisposition: *id025
+      else: *id010
+      merge: Next sibling when selected branch completes normally
+    merge: Next sibling when selected branch completes normally
+  - id: deathWrite
+    kind: ACTION
+    action: WRITE
+    target: Assign new Dødsfall(person,date,manuellRegistrert=true); Person @OneToOne cascadeALL; no explicit basis
+      save
+    with: *id007
+    evidence: *id008
+    extraEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/Person.kt
+      handler: Person
+      lines:
+        start: 103
+        end: 105
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/Dødsfall.kt
+      handler: Dødsfall
+      lines:
+        start: 20
+        end: 48
+    localEffects:
+    - id: deathRecord
+      target: New po_doedsfall parent person and dirtymanagedgraph
+      action: WRITE
+      when:
+        predicate: Source step reached
+        args: *id010
+        evidence: *id008
+      evidence: *id008
+      transaction: deathTx
+      phase: PENDING_COMMIT
+  - id: assessment
+    kind: ACTION
+    action: READ
+    target: Load active assessment ?:Feil; find first PersonResultat actor ?:Feil; collect conditionrows
+    with: *id007
+    evidence: *id013
+    result:
+      conditions: personResultat.vilkårResultater
+  - id: conditionRows
+    kind: LOOP
+    over:
+      ref: $steps.assessment.result.conditions
+    item: condition
+    index: index
+    mode: SEQUENTIAL
+    evaluation: Source collection evaluated at this point; no implicit parallelism
+    body:
+    - id: hasLaterEnd
+      kind: DECISION
+      condition:
+        predicate: periodeTom !=null AND periodeTom > requestedDeathDate
+        args:
+        - ref: $loop.conditionRows.item
+        evidence: *id013
+      then:
+      - id: shorten
+        kind: ACTION
+        action: WRITE
+        target: Set periodeTom=deathDate; no explicitsave/reset/event
+        with: *id007
+        evidence: *id013
+        localEffects:
+        - id: eligibilityEnd
+          target: Managed condition end truncated; null/equal/earlier unchanged
+          action: WRITE
+          when:
+            predicate: Source step reached
+            args: *id010
+            evidence: *id013
+          evidence: *id013
+          transaction: deathTx
+          phase: PENDING_COMMIT
+      else: *id010
+      merge: Next sibling when selected branch completes normally
+    onEmpty:
+      flow: *id010
+      meaning: No item action
+    exit:
+      normal: Exhaust collection then next sibling
+      early: Only explicitly modeled break/return
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: Not executed after failing item
+      completed: Propagate first item exception; later items not executed; already completed effects follow actual
+        transaction/remote boundaries
+    evidence: *id013
+  - id: deathLog
+    kind: ACTION
+    action: WRITE
+    target: Save MANUELL_DØDSFALL_DATO_REGISTRERT log; role from context(SAKSBEHANDLER default), supplied reason,
+      birthdate title; metric then repository.save
+    with: *id007
+    evidence: *id016
+    localEffects:
+    - id: deathLogRow
+      target: New log linked treatment
+      action: WRITE
+      when:
+        predicate: Source step reached
+        args: *id010
+        evidence: *id016
+      evidence: *id016
+      transaction: deathTx
+      phase: PENDING_COMMIT
+  evidence: *id024
+- id: serviceReturn
+  kind: ACTION
+  action: READ
+  target: Injected @Transactional service returns/commits before caller enriched response. Inner selfcalls no independent
+    tx; default REQUIRED; runtime proxy/engine unknown. Rollback defaults for unchecked exceptions/Error; no blanket
+    remote rollback
+  with: *id007
+  evidence: *id008
+- id: responseTreatment
+  kind: ACTION
+  action: READ
+  target: 'Refetch treatment -> repository.finnBehandlingNullable ?: Feil'
+  with: *id007
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 39
+      end: 42
+  result:
+    treatment: Behandling
+  onFailure:
+  - when: Missing treatment
+    handling: PROPAGATE
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+      handler: ApiExceptionHandler
+      lines:
+        start: 93
+        end: 104
+    result:
+      http: *id022
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Treatment disappeared
+      background: *id023
+      failures:
+      - kind: BUSINESS
+        step: responseTreatment
+        exception: Feil
+        reason: No treatment
+        propagation: ControllerAdvice
+      effectDisposition: *id025
+    control:
+      kind: PROPAGATE_FAILURE
+- id: responseInitialReads
+  kind: ACTION
+  action: READ
+  target: In-order query active application, active person basis, stored work distribution, optional active decision,
+    active assessment, shares, active dual-control, recovery, competences, exchange rates, foreign amounts
+  with: *id007
+  evidence: &id027
+  - &id028
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  sourceCallChain:
+  - target: SøknadGrunnlagService.hentAktiv
+    result: søknadsgrunnlag?
+  - target: PersongrunnlagService.hentAktiv
+    result: personBasis? -> søkerOgBarn filter
+  - target: ArbeidsfordelingService.hentArbeidsfordelingPåBehandling
+    failure: null -> error
+  - target: VedtakRepository.findByBehandlingAndAktivOptional
+    result: decision?
+  - target: VilkårsvurderingService.hentAktivForBehandling
+    result: assessment?.personResultater
+  - target: AndelTilkjentYtelseRepository.finnAndelerTilkjentYtelseForBehandlinger(listOf(id))
+  - target: TotrinnskontrollRepository.findByBehandlingAndAktiv
+  - target: TilbakekrevingRepository.findByBehandlingId
+  - target: KompetanseRepository.finnFraBehandlingId
+  - target: ValutakursRepository.finnFraBehandlingId
+  - target: UtenlandskPeriodebeløpRepository.finnFraBehandlingId
+  result:
+    persons: 'personBasis?.søkerOgBarn ?: []'
+    personBasis: nullable
+    changes: filled next
+- id: responseLinkedChanges
+  kind: ACTION
+  action: READ
+  target: Injected @Transactional finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+  with: *id007
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+    lines:
+      start: 26
+      end: 51
+  sourceTraceRef: reviews/stage-1-shared-payment-response.yaml
+  execution: Query shares then change rows; per-change per-share overlap actor && fom && tom then .periode validates
+    mandatory fields/range before wrapper catches. On returned pairs, sequential period callback then reason callback;
+    each catches only FunksjonellFeil -> copy links=[], second runs even after first catch; other errors abort.
+  transaction: Default @Transactional cross-bean read; activation/commit-flush runtime UNKNOWN; no explicit source
+    writes
+- id: responseRemainingReads
+  kind: ACTION
+  action: READ
+  target: 'In order: currency-overpayment period DTOs, EEA-refund DTOs, letter recipient DTOs'
+  with: *id007
+  evidence: *id027
+- id: responseLeadingFields
+  kind: ACTION
+  action: COMPUTE
+  target: Constructor args behandlingId, steg, stegTilstand, status, resultat, automatic,type,kategori,underkategori,cause,time,changedBy,workingDistribution
+  with: *id007
+  evidence:
+  - *id028
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+    handler: Behandling
+    lines:
+      start: 94
+      end: 95
+  failure: steg getter uses behandlingStegTilstand.last() -> empty throws before subsequent constructor args
+- id: responseApplication
+  kind: DECISION
+  condition:
+    predicate: Active application != null
+    args: *id010
+    evidence: &id029
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/søknad/SøknadGrunnlag.kt
+      handler: SøknadGrunnlag
+      lines:
+        start: 43
+        end: 45
+  then:
+  - id: parseApplication
+    kind: ACTION
+    action: COMPUTE
+    target: objectMapper.readValue(stored application JSON,SøknadDTO)
+    with: *id007
+    evidence: *id029
+    failure: Invalid JSON/schema aborts response
+  else: *id010
+  merge: Next sibling when selected branch completes normally
+- id: responsePersons
+  kind: LOOP
+  over:
+    ref: $steps.responseInitialReads.result.persons
+  item: person
+  index: index
+  mode: SEQUENTIAL
+  evaluation: Active basis applicant/child list; missing basis -> []
+  body:
+  - id: personDto
+    kind: ACTION
+    action: COMPUTE
+    target: 'Person.tilRestPerson: single active identifier; register history mappings, address dates, optional
+      death date'
+    with: *id007
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestPerson.kt
+      handler: RestPerson
+      lines:
+        start: 24
+        end: 33
+    result:
+      citizenships: 'Mapped registerhistorikk.statsborgerskap ?: []'
+    sourceTraceRef: reviews/stage-1-shared-response.yaml
+  - id: responseCitizenships
+    kind: LOOP
+    over:
+      ref: $steps.personDto.result.citizenships
+    item: citizenship
+    index: index
+    mode: SEQUENTIAL
+    evaluation: Mapped register-history citizenship objects; null/empty -> []
+    body:
+    - id: countryName
+      kind: ACTION
+      action: SYNC_CALL
+      target: StatsborgerskapService.hentLand -> IntegrasjonClient.hentLand (dailyCache)
+      with: *id007
+      evidence: *id019
+      sourceCallChain: Cache hit skips method guard/call; miss non-length3 -> Feil; otherwise GET codebook -> getDataOrThrow;
+        common error wrapper; no source retry
+      result:
+        country: String
+      externalEffects:
+      - id: countryCodebookRead
+        target: FAMILIE_INTEGRASJONER_API_URL/kodeverk/landkoder/{code}
+        action: Read country name
+        when: Response person/citizenship iteration, cache miss and code length3
+        evidence: *id019
+    - id: mutateHistoryValue
+      kind: ACTION
+      action: COMPUTE
+      target: If returned lower-case name contains uoppgitt append original code; else capitalise; mutate DTO register-history
+        value only
+      with: *id007
+      evidence: &id030
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+        handler: PersongrunnlagService
+        lines:
+          start: 54
+          end: 62
+    onEmpty:
+      flow: *id010
+      meaning: No codebook lookup
+    exit:
+      normal: Continue next person/output field
+      early: No break
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: No later citizenship/person evaluated
+      completed: Memory projections not returned; previous remote/cache reads retained; earlier domain service commit
+        retained
+    evidence: *id030
+  onEmpty:
+    flow: *id010
+    meaning: persons=[]; no codebook calls
+  exit:
+    normal: Continue subsequent constructor args
+    early: No break
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Response aborts
+    completed: No response compensation for prior committed mutation; prior remote reads/cache survive
+  evidence: *id027
+- id: responseAssessmentsAndBirthFilters
+  kind: ACTION
+  action: COMPUTE
+  target: Map optional assessment results or[]; each condition erVurdert=result!=IKKE_VURDERT || version>0. Then
+    query birth filters and map
+  with: *id007
+  evidence: *id027
+  sourceTraceRef: reviews/stage-1-shared-response.yaml
+- id: responseHasBasis
+  kind: DECISION
+  condition:
+    predicate: personBasis != null
+    args: *id010
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+      handler: VedtaksperiodeService
+      lines:
+        start: 505
+        end: 515
+  then:
+  - id: responsePaymentPeriods
+    kind: ACTION
+    action: COMPUTE
+    target: Injected default @Transactional share-combinator read -> timeline grouping and interval merge -> nonempty
+      payment periods/details; map grouped person shares
+    with: *id007
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+      handler: Utbetalingsperiode
+      lines:
+        start: 74
+        end: 97
+    sourceTraceRef: reviews/stage-1-shared-payment-response.yaml
+    failure: Combinator .periode guard, invalid timeline/date, or missing applicant/child matching any detail actor
+      -> abort response. Groups not matching person can yield null personIdent in person-share DTO.
+  else: *id010
+  merge: Next sibling when selected branch completes normally
+- id: responseTrailingFields
+  kind: ACTION
+  action: COMPUTE
+  target: 'In constructor order: changed-payment DTOs, nullable recovery/decision, competence maps then descending
+    fom, dual-control, active wait query+DTO, migration query, exchange maps, foreign maps, optional guardian, active
+    correction query/map, corrected-decision query/map, cached period/recipient/refund lists'
+  with: *id007
+  evidence: *id027
+  outputCatalogRef: reviews/stage-1-shared-response.yaml
+  nullableBranches: Each optional source maps only if nonnull; otherwise null. Source-generated lists stay nonnull
+    even empty. RestSettPåVent has only deadline/cause; no wait id. No top-level version.
+  completionRules: Competence six relevant fields and inactive-country adjustment; exchange date/rate two; foreign
+    amount three. Count full->OK/partial->UFULLSTENDIG/zero->IKKE_UTFYLT.
+- id: success
+  kind: END
+  result:
+    http: *id022
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return enriched source treatment
+    background: *id023
+    failures: *id010
+    effectDisposition: *id025
+continuations: *id010
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-D05-person-mutations.yaml
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Visible source chains and per-batch control/output/effect checks completed; runtime/wire issues retained,
+      not complete semantic clearance
+unresolved:
+- id: WIRE
+  question: External wrapper/DTO declaration or pinned serializer behavior unavailable
+  evidenceBoundary: Source constructor and return type visible, external libraries/build metadata absent
+  blocking: true
+  scope: Downstream JSON binding and complete wire field/null omission
+  next: Pinned contract source or actual wire evidence
+  status: OPEN
+- id: RUNTIME
+  question: Framework binding/proxy/cache/exception/serialization version-specific behavior unavailable
+  evidenceBoundary: All necessary repository-visible code traced; no build metadata
+  blocking: false
+  scope: Source facts only; no exact runtime guarantee
+  next: Pinned runtime/dependency evidence
+  status: OPEN
+failureBoundary:
+  source: No source catch unless specifically recorded; exception advice handles. Runtime Exception generic500,
+    Feil/FunksjonellFeil default200 error envelope; matched subtypes preserve specific status.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 38
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 10
+      end: 25
+transactions:
+- id: deathTx
+  entry: Controller -> injected PersongrunnlagService public @Transactional
+  propagation: REQUIRED default
+  commit: Service normal return before enriched-response assembly
+  rollback: Unchecked exceptions/Error default; dirty graph/localwrites same active tx expected; repository flush
+    not independentcommit
+  remote: Reads and remote task effects not undone; timeout UNKNOWN
+  unknown: Pinned proxy/ORM/runtime
+identities:
+  target: Existing treatment and active basis; death person actual actor equality membership guard
+  creationPrerequisite: No endpoint sequence inferred
+  responseTreatment: Enriched /id relative to unresolvedRessurs data wrapper

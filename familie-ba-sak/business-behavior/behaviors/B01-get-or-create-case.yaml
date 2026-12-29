@@ -1,0 +1,78 @@
+behavior:
+  id: B01
+  name: 获取或创建专业案件
+  goal: 为人员和案件类型返回唯一的活动专业案件；不存在时创建初始案件。
+  trigger: op.fagsak.get-or-create
+  services: [svc.familie-ba-sak]
+  aggregates: [agg.fagsak]
+  initialState: {}
+
+  chain:
+    - observe:
+        operation: op.fagsak.get-or-create
+        purpose: 按 aktør、案件类型及可选机构号查找未归档案件。
+      evidence: [ev.fagsak.controller, ev.fagsak.service]
+    - require:
+        condition: 机构案件必须提供组织号，且请求满足案件唯一性约束。
+        aggregate: agg.fagsak
+        invariant: inv.fagsak.unique-owner-type
+      evidence: [ev.fagsak.service, ev.fagsak.schema]
+    - id: create-case
+      transition:
+        ref: tr.fagsak.create
+        aggregate: agg.fagsak
+        from: ABSENT
+        to: OPPRETTET
+        operation: op.fagsak.get-or-create
+        effect: 创建并持久化初始专业案件；需要时同时触发影子案件创建。
+      evidence: [ev.fagsak.service]
+    - return: outcome.case.created
+      evidence: [ev.fagsak.controller]
+
+  alternatives:
+    - id: existing-case
+      name: 已存在匹配案件
+      when: 查找到同一所有者、案件类型和机构维度的未归档案件。
+      chain:
+        - observe:
+            operation: op.fagsak.get-or-create
+            purpose: 找到已存在的匹配案件。
+          evidence: [ev.fagsak.service]
+        - require:
+            condition: 返回已有案件而不创建重复记录。
+            aggregate: agg.fagsak
+            invariant: inv.fagsak.unique-owner-type
+          evidence: [ev.fagsak.service, ev.fagsak.schema]
+        - return: outcome.case.reused
+          evidence: [ev.fagsak.controller, ev.fagsak.service]
+
+  outcomes:
+    - id: outcome.case.created
+      kind: SUCCESS
+      paths: [main]
+      result: 新案件已创建并返回。
+      observable: 响应包含新 fagsakId，后续查询可见 OPPRETTET。
+      finalState: {agg.fagsak: OPPRETTET}
+      evidence: [ev.fagsak.controller, ev.fagsak.service]
+    - id: outcome.case.reused
+      kind: SUCCESS
+      paths: [existing-case]
+      result: 返回已有案件，没有新增重复案件。
+      observable: 响应使用已有 fagsakId。
+      finalState: {}
+      evidence: [ev.fagsak.service]
+
+  preconditions:
+    - id: pre.case.identity-resolved
+      statement: 请求中的 personIdent 可解析到稳定 aktør 标识。
+      directFixtureAllowed: false
+      evidence: [ev.fagsak.service]
+  bindings:
+    - id: binding.case-owner-type
+      from: trigger.request.personIdent+fagsakType+institusjon.orgNummer
+      to: create-case.aggregate.identity
+      meaning: 查找与创建使用同一业务唯一性维度。
+      evidence: [ev.fagsak.controller, ev.fagsak.service]
+  invariants: [inv.fagsak.unique-owner-type]
+  evidence: [ev.fagsak.controller, ev.fagsak.service, ev.fagsak.entity]
+  confidence: HIGH

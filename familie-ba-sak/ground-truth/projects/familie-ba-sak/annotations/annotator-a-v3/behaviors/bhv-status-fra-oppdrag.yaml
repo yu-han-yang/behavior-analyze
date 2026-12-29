@@ -1,0 +1,419 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-status-fra-oppdrag",
+    "projectRef": "familie-ba-sak",
+    "name": "Håndter status fra Oppdrag",
+    "goal": "Poll the payment order and advance only after KVITTERT_OK.",
+    "triggers": [
+      {
+        "operationRef": "op.task-handler.status-fra-oppdrag-task.do-task",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-status-queued-retry",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "VENTE_PÅ_STATUS_FRA_ØKONOMI"
+        },
+        "steps": [
+          {
+            "id": "query-status",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-query-oppdrag-status",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#hentStatus"
+            ]
+          },
+          {
+            "id": "detect-queued",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "request-retry",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "VENTE_PÅ_STATUS_FRA_ØKONOMI"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "sc-status-manual-follow-up",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "VENTE_PÅ_STATUS_FRA_ØKONOMI"
+        },
+        "steps": [
+          {
+            "id": "query-status",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-query-oppdrag-status",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#hentStatus"
+            ]
+          },
+          {
+            "id": "mark-task-manual-follow-up",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "raise-non-ok-error",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "VENTE_PÅ_STATUS_FRA_ØKONOMI"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "scenarioTemplates": [
+      {
+        "id": "tpl-status-ok-JOURNALFØR_VEDTAKSBREV",
+        "parameters": {
+          "confirmation": {
+            "values": [
+              "KVITTERT_OK"
+            ]
+          }
+        },
+        "scenario": {
+          "id": "sc-status-JOURNALFØR_VEDTAKSBREV-{confirmation}",
+          "kind": "MAIN",
+          "stateBindings": {
+            "step": {
+              "aggregateRef": "Behandling",
+              "instanceRef": "treatment",
+              "stateDimension": "currentStep"
+            }
+          },
+          "initialState": {
+            "step": "VENTE_PÅ_STATUS_FRA_ØKONOMI"
+          },
+          "steps": [
+            {
+              "id": "query-status",
+              "kind": "INTERACTION",
+              "interactionRef": "oi-query-oppdrag-status",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#hentStatus"
+              ]
+            },
+            {
+              "id": "confirm-ok",
+              "kind": "DECISION",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "persist-next-task",
+              "kind": "CREATE_TASK",
+              "interactionRef": "oi-status-create-JournalførVedtaksbrevTask",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#opprettTaskJournalførVedtaksbrev"
+              ]
+            },
+            {
+              "id": "advance-step",
+              "kind": "TRANSITION",
+              "stateRef": "step",
+              "stateMutationRef": "sm-status-ok-to-JOURNALFØR_VEDTAKSBREV",
+              "from": "VENTE_PÅ_STATUS_FRA_ØKONOMI",
+              "to": "JOURNALFØR_VEDTAKSBREV",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "complete-status-task",
+              "kind": "RETURN",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask"
+              ]
+            }
+          ],
+          "finalState": {
+            "step": "JOURNALFØR_VEDTAKSBREV"
+          },
+          "outcome": {
+            "kind": "SUCCESS"
+          },
+          "evidence": [
+            "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+          ]
+        }
+      },
+      {
+        "id": "tpl-status-ok-IVERKSETT_MOT_FAMILIE_TILBAKE",
+        "parameters": {
+          "confirmation": {
+            "values": [
+              "KVITTERT_OK"
+            ]
+          }
+        },
+        "scenario": {
+          "id": "sc-status-IVERKSETT_MOT_FAMILIE_TILBAKE-{confirmation}",
+          "kind": "MAIN",
+          "stateBindings": {
+            "step": {
+              "aggregateRef": "Behandling",
+              "instanceRef": "treatment",
+              "stateDimension": "currentStep"
+            }
+          },
+          "initialState": {
+            "step": "VENTE_PÅ_STATUS_FRA_ØKONOMI"
+          },
+          "steps": [
+            {
+              "id": "query-status",
+              "kind": "INTERACTION",
+              "interactionRef": "oi-query-oppdrag-status",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#hentStatus"
+              ]
+            },
+            {
+              "id": "confirm-ok",
+              "kind": "DECISION",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "persist-next-task",
+              "kind": "CREATE_TASK",
+              "interactionRef": "oi-status-create-IverksettMotFamilieTilbakeTask",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#opprettTask"
+              ]
+            },
+            {
+              "id": "advance-step",
+              "kind": "TRANSITION",
+              "stateRef": "step",
+              "stateMutationRef": "sm-status-ok-to-IVERKSETT_MOT_FAMILIE_TILBAKE",
+              "from": "VENTE_PÅ_STATUS_FRA_ØKONOMI",
+              "to": "IVERKSETT_MOT_FAMILIE_TILBAKE",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "complete-status-task",
+              "kind": "RETURN",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask"
+              ]
+            }
+          ],
+          "finalState": {
+            "step": "IVERKSETT_MOT_FAMILIE_TILBAKE"
+          },
+          "outcome": {
+            "kind": "SUCCESS"
+          },
+          "evidence": [
+            "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+          ]
+        }
+      },
+      {
+        "id": "tpl-status-ok-FERDIGSTILLE_BEHANDLING",
+        "parameters": {
+          "confirmation": {
+            "values": [
+              "KVITTERT_OK"
+            ]
+          }
+        },
+        "scenario": {
+          "id": "sc-status-FERDIGSTILLE_BEHANDLING-{confirmation}",
+          "kind": "MAIN",
+          "stateBindings": {
+            "step": {
+              "aggregateRef": "Behandling",
+              "instanceRef": "treatment",
+              "stateDimension": "currentStep"
+            }
+          },
+          "initialState": {
+            "step": "VENTE_PÅ_STATUS_FRA_ØKONOMI"
+          },
+          "steps": [
+            {
+              "id": "query-status",
+              "kind": "INTERACTION",
+              "interactionRef": "oi-query-oppdrag-status",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#hentStatus"
+              ]
+            },
+            {
+              "id": "confirm-ok",
+              "kind": "DECISION",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "persist-next-task",
+              "kind": "CREATE_TASK",
+              "interactionRef": "oi-status-create-FerdigstillBehandlingTask",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#opprettTask"
+              ]
+            },
+            {
+              "id": "advance-step",
+              "kind": "TRANSITION",
+              "stateRef": "step",
+              "stateMutationRef": "sm-status-ok-to-FERDIGSTILLE_BEHANDLING",
+              "from": "VENTE_PÅ_STATUS_FRA_ØKONOMI",
+              "to": "FERDIGSTILLE_BEHANDLING",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "complete-status-task",
+              "kind": "RETURN",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask"
+              ]
+            }
+          ],
+          "finalState": {
+            "step": "FERDIGSTILLE_BEHANDLING"
+          },
+          "outcome": {
+            "kind": "SUCCESS"
+          },
+          "evidence": [
+            "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+          ]
+        }
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-ok-JOURNALFØR_VEDTAKSBREV",
+        "condition": "OppdragStatus is KVITTERT_OK and normal flow selects JOURNALFØR_VEDTAKSBREV.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "tpl-status-ok-JOURNALFØR_VEDTAKSBREV"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-ok-IVERKSETT_MOT_FAMILIE_TILBAKE",
+        "condition": "OppdragStatus is KVITTERT_OK and normal flow selects IVERKSETT_MOT_FAMILIE_TILBAKE.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "tpl-status-ok-IVERKSETT_MOT_FAMILIE_TILBAKE"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-ok-FERDIGSTILLE_BEHANDLING",
+        "condition": "OppdragStatus is KVITTERT_OK and normal flow selects FERDIGSTILLE_BEHANDLING.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "tpl-status-ok-FERDIGSTILLE_BEHANDLING"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-queued",
+        "condition": "OppdragStatus is LAGT_PÅ_KØ.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-status-queued-retry"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-non-ok",
+        "condition": "OppdragStatus is neither KVITTERT_OK nor LAGT_PÅ_KØ.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-status-manual-follow-up"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt#StatusFraOppdragTask.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

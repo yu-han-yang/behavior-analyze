@@ -1,0 +1,3659 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: task.iverksett-mot-familie-tilbake
+purpose: Conditionally create remote recovery, persist returnedID and schedule journal worker
+source: &id001
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt
+  handler: IverksettMotFamilieTilbakeTask
+  lines:
+    start: 1
+    end: 45
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Task commit/library dispatch runtime UNKNOWN; maxAntallFeil annotation does not prove retry algorithm
+  correlation: Persisted task identity + processing attempt + payload
+  taskStepType: iverksettMotFamilieTilbake
+  maxAntallFeilDeclared: 3
+executionBoundary:
+  root: One doTask invocation
+  http: Independent of triggering request; no HTTP response
+  transaction: No own wrapper annotation; injected public StegService @Transactional normally REQUIRED; engine outer
+    transaction/commit UNKNOWN
+  securityContext: Actual worker context UNKNOWN; absent principal helper falls back VL/SYSTEM
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Persisted worker input; caller metadata source-specific
+  evidence:
+  - *id001
+outputs: []
+flow:
+- id: recoveryPayload
+  kind: ACTION
+  action: READ
+  target: Decode JSON IverksettMotFamilieTilbakeDTO(behandlingsId); required treatment bythatid; pass task.metadata
+    without constructorreconstruction
+  with: {}
+  evidence:
+  - *id001
+  result:
+    request:
+      type: IverksettMotFamilieTilbakeDTO
+- id: treatmentCreated
+  kind: ACTION
+  action: READ
+  target: Required loaded treatment alias for shared genericrunner
+  with: {}
+  evidence:
+  - *id001
+  result:
+    treatment:
+      type: Behandling
+- id: recoveryWorkerTx
+  kind: TRANSACTION
+  manager: UNKNOWN default transaction manager
+  propagation: REQUIRED_IF_STANDARD_PROXY
+  scope: Injected public StegService @Transactional; nested public proxies join; self calls do not create independent
+    transactions
+  begin: Public injected proxy entry if standard Spring proxy active
+  commit: Normal outer return participates/commits, commit can fail
+  rollback: Uncaught RuntimeException/Error normally mark rollback; framework/runtime UNKNOWN; external effects
+    cannot be rolled back locally
+  body:
+  - id: recoveryWorkerrunnerAccess
+    kind: ACTION
+    action: READ
+    target: 'TilgangService.validerTilgangTilBehandling(actual treatment.id,UPDATE): systemVL true skips callbacks;
+      else Pair(id,NAVident) cache, miss active applicant/childactors thenfallbackrequiredcaseactor, peridentaudit
+      then principalpersoncache+POST, all returnedaccess values true(empty maptrue), denied403'
+    with:
+      treatment:
+        ref: $steps.treatmentCreated.result.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    evidenceRef: reviews/stage-1-shared-access.yaml
+    externalEffects:
+    - id: recoveryWorkerrunnerAccess_runnerAccessRequest
+      target: familie-integrasjoner tilgang/v2/personer
+      action: Permission query
+      when: Non-system cache misses
+      evidence: &id002
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  - id: recoveryWorkerrunnerRole
+    kind: ACTION
+    action: READ
+    target: If manualmigration &&targetBESLUTTE minimumSAKSBEHANDLER else target.tillattFor.minBy(rolelevel) orFeil;
+      source rolefallbackSYSTEM; enforce >=minimum
+    with:
+      target:
+        literal: IVERKSETT_MOT_FAMILIE_TILBAKE
+      minimum:
+        literal: SAKSBEHANDLER
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  - id: recoveryWorkerrunnerWaiting
+    kind: DECISION
+    condition:
+      predicate: status==SATT_PÅ_VENT
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+    then:
+    - id: recoveryWorkerrunnerWaitFailure
+      kind: END
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot execute treatment step while waiting
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Cannot execute treatment step while waiting
+          step: runnerWaitFailure
+          exception: FunksjonellFeil
+          propagation: Exception propagates to independent task engine unless actual source catch shown; no HTTP
+            advice in this worker
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+        effectDisposition:
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id002
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerAccess and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id002
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id002
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id003
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryWorkerrunnerAccess was acknowledged successfully; no
+              remote compensation exists on this path
+            args: []
+            evidence: *id003
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id003
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id004
+              - &id008
+                path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryOpenRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id004
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id004
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id005
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryOpenRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence: *id005
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id005
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id006
+              - &id072
+                path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryRequestReads and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id006
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id006
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id007
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryRequestReads was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id007
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id007
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id009
+              - *id008
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryCreateRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id009
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id009
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id010
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryCreateRemote was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id010
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id010
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id011
+              - &id012
+                path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryPersistId and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id011
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id011
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id013
+              - *id012
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryJournalTask and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id013
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id013
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id014
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id014
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id014
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id015
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id015
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id015
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id016
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id016
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id016
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id017
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id017
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id017
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id018
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id018
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id018
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id019
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id019
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id019
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id020
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id020
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id020
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id021
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id021
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id021
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id022
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id022
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id022
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id023
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id023
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id023
+      raise:
+        type: FunksjonellFeil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: recoveryWorkerrunnerMachineWaiting
+    kind: DECISION
+    condition:
+      predicate: status==SATT_PÅ_MASKINELL_VENT
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+    then:
+    - id: recoveryWorkerrunnerMachineWaitFailure
+      kind: END
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot execute machine waiting treatment
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Cannot execute machine waiting treatment
+          step: runnerMachineWaitFailure
+          exception: FunksjonellFeil
+          propagation: Exception propagates to independent task engine unless actual source catch shown; no HTTP
+            advice in this worker
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+        effectDisposition:
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id002
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerAccess and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id002
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id002
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id024
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryWorkerrunnerAccess was acknowledged successfully; no
+              remote compensation exists on this path
+            args: []
+            evidence: *id024
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id024
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id004
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryOpenRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id004
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id004
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id025
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryOpenRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence: *id025
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id025
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id006
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryRequestReads and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id006
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id006
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id026
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryRequestReads was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id026
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id026
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id009
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryCreateRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id009
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id009
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id027
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryCreateRemote was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id027
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id027
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id011
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryPersistId and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id011
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id011
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id013
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryJournalTask and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id013
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id013
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id014
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id014
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id014
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id015
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id015
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id015
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id028
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id028
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id028
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id029
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id029
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id029
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id030
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id030
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id030
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id031
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id031
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id031
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id032
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id032
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id032
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id033
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id033
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id033
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id034
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id034
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id034
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id035
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id035
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id035
+      raise:
+        type: FunksjonellFeil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: recoveryWorkerrunnerClosed
+    kind: DECISION
+    condition:
+      predicate: currentstep==BEHANDLING_AVSLUTTET
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+    then:
+    - id: recoveryWorkerrunnerClosedFailure
+      kind: END
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Step process cannot reopen closed treatment
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Step process cannot reopen closed treatment
+          step: runnerClosedFailure
+          exception: FunksjonellFeil
+          propagation: Exception propagates to independent task engine unless actual source catch shown; no HTTP
+            advice in this worker
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+        effectDisposition:
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id002
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerAccess and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id002
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id002
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id036
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryWorkerrunnerAccess was acknowledged successfully; no
+              remote compensation exists on this path
+            args: []
+            evidence: *id036
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id036
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id004
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryOpenRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id004
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id004
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id037
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryOpenRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence: *id037
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id037
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id006
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryRequestReads and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id006
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id006
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id038
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryRequestReads was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id038
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id038
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id009
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryCreateRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id009
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id009
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id039
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryCreateRemote was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id039
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id039
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id011
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryPersistId and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id011
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id011
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id013
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryJournalTask and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id013
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id013
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id014
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id014
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id014
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id015
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id015
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id015
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id040
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id040
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id040
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id041
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id041
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id041
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id042
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id042
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id042
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id043
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id043
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id043
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id044
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id044
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id044
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id045
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id045
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id045
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id046
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id046
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id046
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id047
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id047
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id047
+      raise:
+        type: FunksjonellFeil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: recoveryWorkerrunnerTooFar
+    kind: DECISION
+    condition:
+      predicate: requested IVERKSETT_MOT_FAMILIE_TILBAKE.rekkefølge > currentstep.rekkefølge
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+    then:
+    - id: recoveryWorkerrunnerTooFarFailure
+      kind: END
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Requested step comes after current source step
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Requested step comes after current source step
+          step: runnerTooFarFailure
+          exception: FunksjonellFeil
+          propagation: Exception propagates to independent task engine unless actual source catch shown; no HTTP
+            advice in this worker
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+        effectDisposition:
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id002
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerAccess and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id002
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id002
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id048
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryWorkerrunnerAccess was acknowledged successfully; no
+              remote compensation exists on this path
+            args: []
+            evidence: *id048
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id048
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id004
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryOpenRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id004
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id004
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id049
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryOpenRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence: *id049
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id049
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id006
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryRequestReads and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id006
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id006
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id050
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryRequestReads was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id050
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id050
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id009
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryCreateRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id009
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id009
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id051
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryCreateRemote was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id051
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id051
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id011
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryPersistId and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id011
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id011
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id013
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryJournalTask and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id013
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id013
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id014
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id014
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id014
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id015
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id015
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id015
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id052
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id052
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id052
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id053
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id053
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id053
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id054
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id054
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id054
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id055
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id055
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id055
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id056
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id056
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id056
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id057
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id057
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id057
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id058
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id058
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id058
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id059
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id059
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id059
+      raise:
+        type: FunksjonellFeil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: recoveryWorkerrunnerDecisionLocked
+    kind: DECISION
+    condition:
+      predicate: currentstep==BESLUTTE_VEDTAK &&target!=BESLUTTE_VEDTAK &&!(target==HENLEGG &&reasonTECHNICAL_MAINTENANCE)
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+    then:
+    - id: recoveryWorkerrunnerLockedFailure
+      kind: END
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Decision step locked for other changes
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Decision step locked for other changes
+          step: runnerLockedFailure
+          exception: FunksjonellFeil
+          propagation: Exception propagates to independent task engine unless actual source catch shown; no HTTP
+            advice in this worker
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+        effectDisposition:
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id002
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerAccess and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id002
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id002
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id060
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryWorkerrunnerAccess was acknowledged successfully; no
+              remote compensation exists on this path
+            args: []
+            evidence: *id060
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id060
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id004
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryOpenRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id004
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id004
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id061
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryOpenRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence: *id061
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id061
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id006
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryRequestReads and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id006
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id006
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id062
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryRequestReads was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id062
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id062
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id009
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryCreateRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id009
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id009
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id063
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryCreateRemote was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id063
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id063
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id011
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryPersistId and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id011
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id011
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id013
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryJournalTask and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id013
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id013
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id014
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id014
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id014
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id015
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id015
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id015
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id064
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id064
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id064
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id065
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id065
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id065
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id066
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id066
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id066
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id067
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id067
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id067
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id068
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id068
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id068
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id069
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id069
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id069
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id070
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id070
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id070
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id071
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id071
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id071
+      raise:
+        type: FunksjonellFeil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: recoveryDecision
+    kind: ACTION
+    action: READ
+    target: Required active decision ?:Feil; localrecovery nullable
+    with: {}
+    evidence:
+    - *id012
+    result:
+      decision:
+        type: Vedtak
+      recovery:
+        type: Tilbakekreving?
+  - id: recoveryHasChoice
+    kind: DECISION
+    condition:
+      predicate: localrecovery!=null && valg!=IGNORER_TILBAKEKREVING
+      args: []
+      evidence:
+      - *id012
+    then:
+    - id: recoveryOpenRemote
+      kind: ACTION
+      action: SYNC_CALL
+      target: GET FAMILIE_TILBAKE_API_URL/fagsystem/BA/fagsak/{actualcaseid}/finnesApenBehandling/v1; unwrap Ressurs
+        and return dto.finnesÅpenBehandling; no existinglocalremoteID guard
+      with: {}
+      evidence:
+      - *id008
+      result:
+        open:
+          type: Boolean
+      externalEffects:
+      - id: recoveryOpenRemote_recoveryOpenLookup
+        target: familie-tilbake open case
+        action: GET exact case
+        when: Step reached
+        evidence: *id004
+    - id: recoveryNotOpen
+      kind: DECISION
+      condition:
+        predicate: '!remote.open'
+        args: []
+        evidence:
+        - *id012
+      then:
+      - id: recoveryRequestReads
+        kind: ACTION
+        action: READ
+        target: Required active basis, required unit, required active decision, optional activecontrol. Required
+          decision.date.toLocalDate elseFeil, required local recovery elseFeil. Institutioncase requiresnonnull
+          institution; optional guardian ->PersonidentService.hentAktør then PDLname/address, name!!; activeFNR
+          guard. No additional applicant==caseactor ownership validation
+        with: {}
+        evidence:
+        - *id072
+        externalEffects:
+        - id: recoveryRequestReads_recoveryGuardianPdl
+          target: PDL
+          action: Guardian identity/name/address requests when identnonnull; Personident managed changes possible
+            as shared evidence
+          when: Guardian branch reached
+          evidence: *id006
+        evidenceRef: reviews/stage-1-shared-personident.yaml
+      - id: recoveryManualRecipients
+        kind: ACTION
+        action: READ
+        target: 'Map local manualrecipients toset: MottakerType.valueOf(localtype.name); FULLMEKTIG→ANNEN_FULLMEKTIG;
+          VERGE normalcase→VERGE_FOR_VOKSEN elseVERGE_FOR_BARN; other null. Exact local name and all manualaddress
+          fields'
+        with: {}
+        evidence:
+        - *id072
+      - id: recoveryWarn
+        kind: DECISION
+        condition:
+          predicate: valg==OPPRETT_TILBAKEKREVING_MED_VARSEL
+          args: []
+          evidence:
+          - *id012
+        then:
+        - id: recoveryWarning
+          kind: ACTION
+          action: READ
+          target: Required local varsel text elseFeil; get storedsimulation then source simulation rest mapper with
+            eager ER_MANUEL_POSTERING_TOGGLE_PÅ. Sort periods byFOM, filter scale-sensitive feilutbetaling!=BigDecimal.ZERO;
+            first() throws ifempty. Each sorted period ifcurrentTom.month+1<newFom.month emitprior/resetFom; always
+            currentTom=newTom (notmax). Addlast. Varsel uses real mapper.feilutbetaling and generatedperiods
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingUtil.kt
+            handler: opprettVarsel
+            lines:
+              start: 67
+              end: 105
+          evidenceRef: reviews/stage-1-shared-simulation.yaml
+        else:
+        - id: recoveryNoWarning
+          kind: ACTION
+          action: COMPUTE
+          target: varsel=null; no simulation mapper in opprettVarsel branch although its argument storedsimulation
+            and flag are evaluated before call
+          with: {}
+          evidence:
+          - *id072
+        emptyBranchMeaning: Empty branch continues to next sibling; merge after either normal branch
+      - id: recoveryRequest
+        kind: ACTION
+        action: COMPUTE
+        target: Request BA,category→regelverk,BARNETRYGD,externalcaseid string, active basis applicantFNR,externalId
+          actualtreatmentid string,TILBAKEKREVING,manueltOpprettetfalse,applicantlanguage,unitid/name,saksbehandlerId=control?.handlerID
+          ?:currentNAVident,warning,decisiondate,guardian,institution,manualrecipients. Faktainfo actualcause.display/result.display/choice,consequence
+          emptySet
+        with: {}
+        evidence:
+        - *id072
+        result:
+          request:
+            type: OpprettTilbakekrevingRequest
+      - id: recoveryCreateRemote
+        kind: ACTION
+        action: SYNC_CALL
+        target: POST FAMILIE_TILBAKE_API_URL/behandling/v1 using jwtBearer client and kallEksternTjenesteRessurs.
+          Actual returned semantic String ID, external wrapper declaration absent; no localtimeout impliesnotcreated
+          conclusion
+        with: {}
+        evidence:
+        - *id008
+        result:
+          id:
+            type: String
+        externalEffects:
+        - id: recoveryCreateRemote_recoveryRemoteCreate
+          target: familie-tilbake /behandling/v1
+          action: Create remote recovery; response/timeoutmayleave remoteeffect
+          when: Step reached
+          evidence: *id009
+      - id: recoveryPersistId
+        kind: ACTION
+        action: WRITE
+        target: Set local existing recovery.tilbakekrevingsbehandlingId to actual returned remoteID then repository.save
+        with: {}
+        evidence:
+        - *id012
+        localEffects:
+        - id: recoveryPersistId_recoverySaveId
+          target: TILBAKEKREVING
+          action: UPDATE remoteid actualresponse
+          when: Step reached
+          evidence: *id011
+          phase: PENDING_COMMIT
+          transaction: recoveryWorkerTx
+      else: []
+      emptyBranchMeaning: Empty branch continues to next sibling; merge after either normal branch
+    else: []
+    emptyBranchMeaning: Empty branch continues to next sibling; merge after either normal branch
+  - id: recoveryLetterGuard
+    kind: DECISION
+    condition:
+      predicate: '!erBehandlingMedVedtaksbrevutsending'
+      args: []
+      evidence:
+      - *id012
+    then:
+    - id: recoveryLetterGuardFailure
+      kind: END
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: No-letter treatment rejected AFTERpossible remotecreate/localwrite
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: No-letter treatment rejected AFTERpossible remotecreate/localwrite
+          step: recoveryLetterGuardFailure
+          exception: Feil
+          propagation: Exception propagates to independent task engine unless actual source catch shown; no HTTP
+            advice in this worker
+          evidence:
+          - *id012
+        effectDisposition:
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id002
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerAccess and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id002
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id002
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id073
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryWorkerrunnerAccess was acknowledged successfully; no
+              remote compensation exists on this path
+            args: []
+            evidence: *id073
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id073
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id004
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryOpenRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id004
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id004
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id074
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryOpenRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence: *id074
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id074
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id006
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryRequestReads and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id006
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id006
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id075
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryRequestReads was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id075
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id075
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id009
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryCreateRemote and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id009
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *id009
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id076
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: RETAINED
+          when:
+            predicate: This real effect request at recoveryCreateRemote was acknowledged successfully; no remote
+              compensation exists on this path
+            args: []
+            evidence: *id076
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *id076
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id011
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryPersistId and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id011
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id011
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id013
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryJournalTask and its source condition
+              held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id013
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id013
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id014
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id014
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id014
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: *id015
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source
+              condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *id015
+          reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback
+            assumed at this boundary.
+          evidence: *id015
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id077
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id077
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id077
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryOpenRemote_recoveryOpenLookup
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id078
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id078
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id078
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryRequestReads_recoveryGuardianPdl
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id079
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+                handler: lagOpprettTilbakekrevingRequest
+                lines:
+                  start: 132
+                  end: 204
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id079
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id079
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryCreateRemote_recoveryRemoteCreate
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id080
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+                handler: TilbakekrevingKlient
+                lines:
+                  start: 1
+                  end: 115
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id080
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id080
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryPersistId_recoverySaveId
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id081
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id081
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id081
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryJournalTask_recoveryJournalTaskWrite
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id082
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+                handler: IverksettMotFamilieTilbake
+                lines:
+                  start: 1
+                  end: 72
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id082
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id082
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressState
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id083
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id083
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id083
+        - effectRef:
+            definitionRef: task.iverksett-mot-familie-tilbake
+            effectId: recoveryWorkerrunnerProgress_progressStats
+            iterations: []
+            executionId:
+              transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+              args:
+              - ref: $continuation.inputs.task
+              evidence: &id084
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+                handler: håndterSteg
+                lines:
+                  start: 436
+                  end: 535
+          state: NOT_EXECUTED
+          when:
+            predicate: For this actual invocation and reached iteration domain, the producing step was not reached
+              or its effect-producing source branch was not executed
+            args: []
+            evidence: *id084
+          reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for
+            unstarted loop iterations
+          evidence: *id084
+      raise:
+        type: Feil
+        evidence:
+        - *id012
+    else: []
+    emptyBranchMeaning: Empty branch continues to next sibling; merge after either normal branch
+  - id: recoveryJournalTask
+    kind: ACTION
+    action: WRITE
+    target: Construct raw Task(type journalførTilJoark,payload activeVedtak.id string,properties passed metadata)
+      and save; preserve exact passed metadata
+    with: {}
+    evidence:
+    - *id012
+    asyncEffects:
+    - id: recoveryJournalTask_recoveryJournalTaskWrite
+      target: TASK/journalførTilJoark
+      action: SAVE
+      when: Step reached
+      evidence: *id013
+      phase: PENDING_COMMIT
+      transaction: recoveryWorkerTx
+  - id: recoveryNext
+    kind: ACTION
+    action: COMPUTE
+    target: Return JOURNALFØR_VEDTAKSBREV then generic reload/progress
+    with: {}
+    evidence:
+    - *id012
+    result:
+      next:
+        type: StegType
+  - id: recoveryWorkerrunnerReload
+    kind: ACTION
+    action: READ
+    target: Reload required treatment after target pre/execute/post; validate returned nextstep valid for reloadedstatus
+      elseFeil
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    result:
+      treatment:
+        type: Behandling
+  - id: recoveryWorkerrunnerProgress
+    kind: ACTION
+    action: WRITE
+    target: 'BehandlingService.leggTilStegPåBehandlingOgSettTidligereStegSomUtført: requiredreload, entity removes
+      laterstates exceptHENLEGG, previous laststate performed unlesssamestep thennotperformed, addtargetifabsent,
+      laststate required; repository.save THENsyncstats; no generic undo of remote'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    localEffects:
+    - id: recoveryWorkerrunnerProgress_progressState
+      target: BEHANDLING/BEHANDLING_STEG_TILSTAND
+      action: save step states
+      when: Nextstep valid
+      evidence: *id014
+      phase: PENDING_COMMIT
+      transaction: recoveryWorkerTx
+    - id: recoveryWorkerrunnerProgress_progressStats
+      target: SAKSSTATISTIKK_MELLOMLAGRING
+      action: save event
+      when: Progress save completed and mapper succeeds
+      evidence: *id015
+      phase: PENDING_COMMIT
+      transaction: recoveryWorkerTx
+    evidenceRef: reviews/stage-1-shared-reset-progression.yaml
+    result:
+      treatment:
+        type: Behandling
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: StegService
+    lines:
+      start: 1
+      end: 597
+- id: recoveryDone
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Remote creation if needed and journal task saved; no delivery completion
+    background:
+      status: SCHEDULED
+      continuationRefs:
+      - task.journalfor-vedtaksbrev
+      meaning: JournalførVedtaksbrevTask saved for the active decision; later journaling and distribution have not completed here.
+    failures: []
+    effectDisposition:
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: *id002
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recoveryWorkerrunnerAccess and its source condition
+          held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id002
+      reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+        observations remain recorded; no local rollback of remote effects.
+      evidence: *id002
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id085
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+      state: RETAINED
+      when:
+        predicate: This real effect request at recoveryWorkerrunnerAccess was acknowledged successfully; no remote
+          compensation exists on this path
+        args: []
+        evidence: *id085
+      reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+        independent
+      evidence: *id085
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryOpenRemote_recoveryOpenLookup
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: *id004
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recoveryOpenRemote and its source condition held;
+          commit/rollback or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id004
+      reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+        observations remain recorded; no local rollback of remote effects.
+      evidence: *id004
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryOpenRemote_recoveryOpenLookup
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id086
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+            handler: TilbakekrevingKlient
+            lines:
+              start: 1
+              end: 115
+      state: RETAINED
+      when:
+        predicate: This real effect request at recoveryOpenRemote was acknowledged successfully; no remote compensation
+          exists on this path
+        args: []
+        evidence: *id086
+      reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+        independent
+      evidence: *id086
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryRequestReads_recoveryGuardianPdl
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: *id006
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recoveryRequestReads and its source condition held;
+          commit/rollback or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id006
+      reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+        observations remain recorded; no local rollback of remote effects.
+      evidence: *id006
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryRequestReads_recoveryGuardianPdl
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id087
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: lagOpprettTilbakekrevingRequest
+            lines:
+              start: 132
+              end: 204
+      state: RETAINED
+      when:
+        predicate: This real effect request at recoveryRequestReads was acknowledged successfully; no remote compensation
+          exists on this path
+        args: []
+        evidence: *id087
+      reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+        independent
+      evidence: *id087
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryCreateRemote_recoveryRemoteCreate
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: *id009
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recoveryCreateRemote and its source condition held;
+          commit/rollback or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id009
+      reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+        observations remain recorded; no local rollback of remote effects.
+      evidence: *id009
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryCreateRemote_recoveryRemoteCreate
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id088
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+            handler: TilbakekrevingKlient
+            lines:
+              start: 1
+              end: 115
+      state: RETAINED
+      when:
+        predicate: This real effect request at recoveryCreateRemote was acknowledged successfully; no remote compensation
+          exists on this path
+        args: []
+        evidence: *id088
+      reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+        independent
+      evidence: *id088
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryPersistId_recoverySaveId
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: *id011
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recoveryPersistId and its source condition held;
+          commit/rollback or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id011
+      reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback assumed
+        at this boundary.
+      evidence: *id011
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryJournalTask_recoveryJournalTaskWrite
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: *id013
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recoveryJournalTask and its source condition held;
+          commit/rollback or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id013
+      reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback assumed
+        at this boundary.
+      evidence: *id013
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryWorkerrunnerProgress_progressState
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: *id014
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source condition
+          held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id014
+      reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback assumed
+        at this boundary.
+      evidence: *id014
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryWorkerrunnerProgress_progressStats
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: *id015
+      state: UNKNOWN
+      when:
+        predicate: This actual effect occurrence was reached at recoveryWorkerrunnerProgress and its source condition
+          held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+        args: []
+        evidence: *id015
+      reason: Local/task write belongs to recoveryWorkerTx; source ordering retained. No commit or rollback assumed
+        at this boundary.
+      evidence: *id015
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryWorkerrunnerAccess_runnerAccessRequest
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id089
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+      state: NOT_EXECUTED
+      when:
+        predicate: For this actual invocation and reached iteration domain, the producing step was not reached or
+          its effect-producing source branch was not executed
+        args: []
+        evidence: *id089
+      reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted
+        loop iterations
+      evidence: *id089
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryOpenRemote_recoveryOpenLookup
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id090
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+            handler: TilbakekrevingKlient
+            lines:
+              start: 1
+              end: 115
+      state: NOT_EXECUTED
+      when:
+        predicate: For this actual invocation and reached iteration domain, the producing step was not reached or
+          its effect-producing source branch was not executed
+        args: []
+        evidence: *id090
+      reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted
+        loop iterations
+      evidence: *id090
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryRequestReads_recoveryGuardianPdl
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id091
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: lagOpprettTilbakekrevingRequest
+            lines:
+              start: 132
+              end: 204
+      state: NOT_EXECUTED
+      when:
+        predicate: For this actual invocation and reached iteration domain, the producing step was not reached or
+          its effect-producing source branch was not executed
+        args: []
+        evidence: *id091
+      reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted
+        loop iterations
+      evidence: *id091
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryCreateRemote_recoveryRemoteCreate
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id092
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+            handler: TilbakekrevingKlient
+            lines:
+              start: 1
+              end: 115
+      state: NOT_EXECUTED
+      when:
+        predicate: For this actual invocation and reached iteration domain, the producing step was not reached or
+          its effect-producing source branch was not executed
+        args: []
+        evidence: *id092
+      reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted
+        loop iterations
+      evidence: *id092
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryPersistId_recoverySaveId
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id093
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+            handler: IverksettMotFamilieTilbake
+            lines:
+              start: 1
+              end: 72
+      state: NOT_EXECUTED
+      when:
+        predicate: For this actual invocation and reached iteration domain, the producing step was not reached or
+          its effect-producing source branch was not executed
+        args: []
+        evidence: *id093
+      reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted
+        loop iterations
+      evidence: *id093
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryJournalTask_recoveryJournalTaskWrite
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id094
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt
+            handler: IverksettMotFamilieTilbake
+            lines:
+              start: 1
+              end: 72
+      state: NOT_EXECUTED
+      when:
+        predicate: For this actual invocation and reached iteration domain, the producing step was not reached or
+          its effect-producing source branch was not executed
+        args: []
+        evidence: *id094
+      reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted
+        loop iterations
+      evidence: *id094
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryWorkerrunnerProgress_progressState
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id095
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+      state: NOT_EXECUTED
+      when:
+        predicate: For this actual invocation and reached iteration domain, the producing step was not reached or
+          its effect-producing source branch was not executed
+        args: []
+        evidence: *id095
+      reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted
+        loop iterations
+      evidence: *id095
+    - effectRef:
+        definitionRef: task.iverksett-mot-familie-tilbake
+        effectId: recoveryWorkerrunnerProgress_progressStats
+        iterations: []
+        executionId:
+          transform: Current_task_identity_and_actual_engine_attempt_orUNKNOWN
+          args:
+          - ref: $continuation.inputs.task
+          evidence: &id096
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+            handler: håndterSteg
+            lines:
+              start: 436
+              end: 535
+      state: NOT_EXECUTED
+      when:
+        predicate: For this actual invocation and reached iteration domain, the producing step was not reached or
+          its effect-producing source branch was not executed
+        args: []
+        evidence: *id096
+      reason: Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted
+        loop iterations
+      evidence: *id096
+continuations:
+- id: task.journalfor-vedtaksbrev
+  definitionRef: endpoint-facts/continuations/task.journalfor-vedtaksbrev.yaml
+  with:
+    task:
+      transform: SavedJournalTaskActualDecisionID_PreservedMetadata
+      args:
+      - ref: $continuation.inputs.task
+      evidence:
+      - *id012
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-A-final.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-A-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  status: OPEN
+  blocking: false
+  question: Task engine delivery/retry/commit and framework proxy/runtime unavailable
+  scope: External library runtime only; source chain traced
+  next: Resolve pinned deployed runtime
+  evidenceBoundary: Baseline excludes dependency implementation
+- id: TASK_EXECUTION_ID
+  status: OPEN
+  blocking: false
+  question: Task runtime processing attempt execution ID not exposed by source declaration
+  scope: Correlation for same-task retries; each invocation remains distinct
+  next: Bind actual processing engine execution identifier
+  evidenceBoundary: External Task processing implementation absent
+constructorBinding: Task constructor serializes treatmentid, metadata.apply mutates caller Properties in-place with
+  behandlingId (singular), uses same object.

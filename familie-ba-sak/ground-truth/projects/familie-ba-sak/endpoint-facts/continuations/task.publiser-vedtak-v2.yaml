@@ -1,0 +1,592 @@
+dslVersion: 0.2.0
+kind: Continuation
+id: task.publiser-vedtak-v2
+source: &id001
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/PubliserVedtakV2Task.kt
+  handler: PubliserVedtakV2Task
+  lines: &id002
+    start: 16
+    end: 40
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+inputs:
+- id: payload
+  type: String
+  semantics: Task treatmentIDstring
+  location: BODY
+  name: payload
+  pointer: ''
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: &id003 []
+  evidence:
+  - *id001
+flow:
+- id: payload
+  kind: ACTION
+  action: COMPUTE
+  target: Task.payload.toLong; no validation fallback; malformedpayload failsbeforemapper
+  with:
+    payload:
+      ref: $continuation.inputs.payload
+  evidence: &id004
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/PubliserVedtakV2Task.kt
+    handler: PubliserVedtakV2Task
+    lines: *id002
+  result:
+    behandlingId: Long
+  onFailure:
+  - when: Task.payload.toLong fails for a malformed or out-of-range payload
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Task.payload.toLong fails for a malformed or out-of-range payload
+      background:
+        status: UNKNOWN
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: payload
+        reason: Task.payload.toLong fails for a malformed or out-of-range payload
+        exception: NumberFormatException
+        propagation: Uncaught from this doTask execution; task engine final status/retry remains TASK_RUNTIME UNKNOWN
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/PubliserVedtakV2Task.kt
+          handler: PubliserVedtakV2Task.doTask and task factory
+          lines:
+            start: 22
+            end: 40
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+- id: workerDTO
+  kind: ACTION
+  action: SYNC_CALL
+  target: Invoke StønadsstatistikkService.hentVedtakV2 with the treatment ID decoded from this persisted Task payload;
+    return the current mapped DTO. Shared mapper branches and conditional reads/PDL calls are source-traced once
+    at sourceTraceRef.
+  with:
+    behandlingId:
+      ref: $steps.payload.result.behandlingId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/PubliserVedtakV2Task.kt
+    handler: PubliserVedtakV2Task.doTask mapper invocation
+    lines:
+      start: 23
+      end: 23
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+    handler: StønadsstatistikkService.hentVedtakV2
+    lines:
+      start: 55
+      end: 86
+  sourceTraceRef: reviews/stage-1-shared-benefit-statistics.yaml
+  result:
+    vedtak:
+      type: VedtakDVHV2
+      nullable: false
+  onFailure:
+  - when: The shared mapper propagates a source-domain Feil/FunksjonellFeil before producing VedtakDVHV2
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: The shared mapper propagates a source-domain Feil/FunksjonellFeil before producing VedtakDVHV2
+      background:
+        status: UNKNOWN
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: workerDTO
+        reason: The shared mapper propagates a source-domain Feil/FunksjonellFeil before producing VedtakDVHV2
+        exception: Source Feil/FunksjonellFeil subtype
+        propagation: Uncaught from this doTask execution; task engine final status/retry remains TASK_RUNTIME UNKNOWN
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+          handler: StønadsstatistikkService.hentVedtakV2
+          lines:
+            start: 55
+            end: 86
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+  - when: A reached shared-mapper source operation fails with a non-domain technical exception before producing
+      VedtakDVHV2
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: A reached shared-mapper source operation fails with a non-domain technical exception before producing
+          VedtakDVHV2
+      background:
+        status: UNKNOWN
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: workerDTO
+        reason: A reached shared-mapper source operation fails with a non-domain technical exception before producing
+          VedtakDVHV2
+        exception: Source exception from a reached query, explicit fallback/conversion, or external mapper call
+        propagation: Uncaught from this doTask execution; task engine final status/retry remains TASK_RUNTIME UNKNOWN
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkService.kt
+          handler: StønadsstatistikkService.hentVedtakV2
+          lines:
+            start: 55
+            end: 86
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+- id: workerLog
+  kind: ACTION
+  action: COMPUTE
+  target: LOG.info uses the returned DTO's behandlingsId in the source template before invoking KafkaProducer; no
+    DTO field is transformed here.
+  with:
+    vedtak:
+      ref: $steps.workerDTO.result.vedtak
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/PubliserVedtakV2Task.kt
+    handler: PubliserVedtakV2Task.doTask logger
+    lines:
+      start: 24
+      end: 24
+- id: producer
+  kind: DECISION
+  condition:
+    predicate: DefaultKafkaProducer enabled=true AND profile !preprod-gcp & !prod-gcp
+    args: *id003
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+      handler: KafkaProducer
+      lines:
+        start: 48
+        end: 57
+  then:
+  - id: kafka
+    kind: ACTION
+    action: SYNC_CALL
+    target: kafkaObjectMapper serialize message; KafkaAivenTemplate.send(topic=teamfamilie.aapen-barnetrygd-vedtak-v2,key=newfunksjonellId,value=json).get();
+      metric then returnoffset
+    with:
+      vedtak:
+        ref: $steps.workerDTO.result.vedtak
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+      handler: KafkaProducer
+      lines:
+        start: 70
+        end: 77
+    result:
+      offset: Long
+    externalEffects:
+    - id: published
+      target: Kafka topic message keyedfreshUUID
+      action: SEND
+      when:
+        predicate: Defaultproducer branch
+        args: *id003
+        evidence: *id004
+      evidence: *id004
+      confirmation: 'Ackwait returned; timeout/serialization/send unknown effects precisely: presendserialize failure
+        NOT_EXECUTED, aftersend failureUNKNOWN; no DBrollback canundoack'
+    onFailure:
+    - when: kafkaObjectMapper.writeValueAsString fails before KafkaTemplate.send is reached
+      handling: PROPAGATE
+      handlerEvidence: []
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: kafkaObjectMapper.writeValueAsString fails before KafkaTemplate.send is reached
+        background:
+          status: UNKNOWN
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: kafka
+          reason: kafkaObjectMapper.writeValueAsString fails before KafkaTemplate.send is reached
+          exception: Serializer exception
+          propagation: Uncaught from this doTask execution; task engine final status/retry remains TASK_RUNTIME
+            UNKNOWN
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+            handler: DefaultKafkaProducer.sendMessageForTopicVedtakV2
+            lines:
+              start: 70
+              end: 73
+        effectDisposition:
+        - effectRef: &id005
+            definitionRef: task.publiser-vedtak-v2
+            effectId: published
+            iterations: []
+            executionId: UNKNOWN
+          sourceStep: kafka
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+            handler: DefaultKafkaProducer.sendMessageForTopicVedtakV2
+            lines:
+              start: 70
+              end: 73
+          sourceTransactionContext: sendMessageForTopicVedtakV2 has no source @Transactional; Kafka acknowledgement
+            is an external effect and cannot be undone by later local metadata handling.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Serialization failed before send was issued
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+              handler: DefaultKafkaProducer.sendMessageForTopicVedtakV2
+              lines:
+                start: 70
+                end: 73
+          reason: No Kafka request was issued
+      control:
+        kind: PROPAGATE_FAILURE
+    - when: KafkaTemplate.send(...).get() fails or does not return a confirmed acknowledgement
+      handling: PROPAGATE
+      handlerEvidence: []
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: KafkaTemplate.send(...).get() fails or does not return a confirmed acknowledgement
+        background:
+          status: UNKNOWN
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: kafka
+          reason: KafkaTemplate.send(...).get() fails or does not return a confirmed acknowledgement
+          exception: Kafka send/get failure or timeout
+          propagation: Uncaught from this doTask execution; task engine final status/retry remains TASK_RUNTIME
+            UNKNOWN
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+            handler: DefaultKafkaProducer.sendMessageForTopicVedtakV2
+            lines:
+              start: 72
+              end: 74
+        effectDisposition:
+        - effectRef: *id005
+          sourceStep: kafka
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+            handler: DefaultKafkaProducer.sendMessageForTopicVedtakV2
+            lines:
+              start: 72
+              end: 74
+          sourceTransactionContext: sendMessageForTopicVedtakV2 has no source @Transactional; Kafka acknowledgement
+            is an external effect and cannot be undone by later local metadata handling.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Send was issued but no confirmed record metadata was returned
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+              handler: DefaultKafkaProducer.sendMessageForTopicVedtakV2
+              lines:
+                start: 72
+                end: 74
+          reason: Do not infer remote nonapplication or compensation
+      control:
+        kind: PROPAGATE_FAILURE
+  else:
+  - id: mock
+    kind: ACTION
+    action: WRITE
+    target: MockKafkaProducer.sendteMeldinger[vedtakV2-behandlingsId]=message; return0; no Kafka
+    with:
+      vedtak:
+        ref: $steps.workerDTO.result.vedtak
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+      handler: KafkaProducer
+      lines:
+        start: 186
+        end: 195
+    result:
+      offset: Long literal0
+    localEffects:
+    - id: mockMessage
+      target: MockKafkaProducer.sendteMeldinger[vedtakV2-DTO.behandlingsId] = VedtakDVHV2 in process-local mutableMap
+      action: SET
+      when:
+        predicate: MockKafkaProducer branch selected and its map assignment reached
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+          handler: MockKafkaProducer.sendMessageForTopicVedtakV2
+          lines:
+            start: 187
+            end: 195
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+        handler: MockKafkaProducer.sendMessageForTopicVedtakV2
+        lines:
+          start: 187
+          end: 195
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+        handler: MockKafkaProducer.sendteMeldinger declaration
+        lines:
+          start: 241
+          end: 241
+      transaction: Process-local mutableMap only; not a Kafka or database persistence guarantee.
+  merge: Next sibling when selected branch completes normally
+- id: producerOffset
+  kind: ACTION
+  action: COMPUTE
+  target: Merge only the offset actually returned by the selected KafkaProducer implementation; default Kafka returns
+    acknowledged record offset, mock returns literal 0.
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/PubliserVedtakV2Task.kt
+    handler: PubliserVedtakV2Task.doTask Kafka producer result before offset metadata assignment
+    lines:
+      start: 25
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: DefaultKafkaProducer.sendMessageForTopicVedtakV2
+    lines:
+      start: 70
+      end: 77
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: MockKafkaProducer.sendMessageForTopicVedtakV2
+    lines:
+      start: 187
+      end: 195
+  result:
+    offset:
+      type: Long
+      nullable: false
+      bindings:
+      - when:
+          exists:
+            ref: $steps.kafka.result.offset
+        from:
+          ref: $steps.kafka.result.offset
+      - when:
+          exists:
+            ref: $steps.mock.result.offset
+        from:
+          ref: $steps.mock.result.offset
+- id: metadata
+  kind: ACTION
+  action: WRITE
+  target: Assign task.metadata[offset]=returnedoffset.toString; localtaskmetadata persistence delegated runner;
+    no SQLwriteexplicit here
+  with:
+    offset:
+      ref: $steps.producerOffset.result.offset
+  evidence: *id004
+  localEffects:
+  - id: offsetMetadata
+    target: CurrentTaskmetadata
+    action: SET offset
+    when:
+      predicate: Producer normalreturn
+      args: *id003
+      evidence: *id004
+    evidence: *id004
+    transaction: TaskrunnerUNKNOWN
+    phase: PENDING_COMMIT
+- id: completed
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Current DTO mapping completed; selected Kafka or mock producer returned an offset and task metadata
+        assignment ran. Kafka publication occurs only on DefaultKafkaProducer branch.
+    background:
+      status: COMPLETED
+      continuationRefs: *id003
+    failures: *id003
+    effectDisposition:
+    - effectRef: &id006
+        definitionRef: task.publiser-vedtak-v2
+        effectId: published
+        iterations: *id003
+        executionId: UNKNOWN
+      sourceStep: kafka
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step kafka; original producing condition
+          remains authoritative; effect-producing operation was not reached/issued
+        args: *id003
+        evidence: *id004
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id006
+      sourceStep: kafka
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: RETAINED
+      when:
+        predicate: Within this execution and selected iteration, producing step kafka; original producing condition
+          remains authoritative; actual described remote effect acknowledged according to this source client; mere
+          HTTP transport success does not establish a different business effect
+        args: *id003
+        evidence: *id004
+      reason: Local transaction exit does not reverse confirmed remote operation
+    - effectRef: *id006
+      sourceStep: kafka
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step kafka; original producing condition
+          remains authoritative; request may have been issued but its described effect is unconfirmed, including
+          timeout/current failure
+        args: *id003
+        evidence: *id004
+      reason: Do not infer remote nonapplication or compensation
+    - effectRef: &id008
+        definitionRef: task.publiser-vedtak-v2
+        effectId: mockMessage
+        iterations: []
+        executionId: UNKNOWN
+      sourceStep: mock
+      evidence: &id007
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+        handler: MockKafkaProducer.sendMessageForTopicVedtakV2
+        lines:
+          start: 187
+          end: 195
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+        handler: MockKafkaProducer.sendteMeldinger declaration
+        lines:
+          start: 241
+          end: 241
+      sourceTransactionContext: Process-local mutableMap; not durable and not Kafka publication.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: NOT_EXECUTED
+      when:
+        predicate: DefaultKafkaProducer branch selected or execution failed before mock map assignment
+        args: []
+        evidence: *id007
+      reason: Mock branch not reached; no map entry is asserted.
+    - effectRef: *id008
+      sourceStep: mock
+      evidence: *id007
+      sourceTransactionContext: Process-local mutableMap; not durable and not Kafka publication.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: RETAINED
+      when:
+        predicate: MockKafkaProducer branch returned normally after assigning sendteMeldinger entry
+        args: []
+        evidence: *id007
+      reason: In-memory map entry is assigned; no Kafka message is sent by this branch.
+    - effectRef: &id009
+        definitionRef: task.publiser-vedtak-v2
+        effectId: offsetMetadata
+        iterations: *id003
+        executionId: UNKNOWN
+      sourceStep: metadata
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step metadata; original producing condition
+          remains authoritative; effect-producing operation was not reached/issued
+        args: *id003
+        evidence: *id004
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id009
+      sourceStep: metadata
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step metadata; original producing condition
+          remains authoritative; local/Task effect was reached but its actual owning commit/rollback, flush or engine
+          persistence is not confirmed; source-specific transaction exit rules above remain in force
+        args: *id003
+        evidence: *id004
+      reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+        UNKNOWN is bounded to actual persistence context, not unread call chain.
+unresolved:
+- id: TASK_RUNTIME
+  question: Taskrunner tx/retryaccounting/activation
+  evidenceBoundary: TaskStepBeskrivelse maxAntallFeil=1 not exactretrycount
+  blocking: false
+  scope: No claim exactworker delivery/idempotence; UUID changes onretry
+  next: Pinnedprosessering/runtime
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  semanticEvidence: reviews/stage-1-D10-benefit-statistics.yaml
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Visible source chains and per-batch control/output/effect checks completed; runtime/wire issues retained,
+      not complete semantic clearance
+continuations: *id003
+outputs: *id003
+executionBoundary:
+  root: One worker doTask execution; persisted Task identity plus actual attempt
+  http: Independent of scheduling HTTP
+  transaction: No doTask transaction annotation; default KafkaProducer injected public @Transactional declared,
+    mock alternative source different; engine outer transaction and actual advice UNKNOWN
+  correlation: Task identity+attempt must remain separate; runner executionId/context UNKNOWN
+purpose: Re-read committed treatment and map source VedtakV2 DTO, publish through selected Kafka producer, then
+  record offset in Task metadata
+trigger:
+  trigger: Persisted task typepubliserVedtakV2Task
+  commitVisibility: Runnerimpl UNKNOWN
+  maxAntallFeil: 1
+  evidence: *id004

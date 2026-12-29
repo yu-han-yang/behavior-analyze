@@ -1,0 +1,226 @@
+evidenceId: SHARED_EOS_SCHEMA_CALLBACKS
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+notAnIndependentEndpointDefinition: true
+update:
+  ordered:
+  - Read all current treatment schemas
+  - Find inverse only when unique matching schema shortens period/removes children; priority both ->children ->period
+    ->null
+  - Recursive first matching period+children overlap AND differing content; none->return unchanged
+  - Replace first by updated intersection and leftover children/before/after periods, merge, recurse; child+period
+    valid overlap required
+  - Assign path treatment id to all resulting schemas
+  - Diff by functional data-class equality; deleteAll old-new ->saveAll new-old ->if nonempty change dispatch subscribers
+    sequentially
+  equality: Data class primary constructor fields used; id/parent declared outside primary constructor do not define
+    row identity for difference matching
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/PeriodeOgBarnSkjemaService.kt
+    handler: fun endreSkjemaer
+    lines:
+      start: 21
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/beregning/JusteringAvOppdatering.kt
+    handler: return when
+    lines:
+      start: 48
+      end: 58
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/beregning/OppdaterSkjemaer.kt
+    handler: fun <T
+    lines:
+      start: 13
+      end: 34
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/beregning/TrekkFraSkjemaer.kt
+    handler: fun <T
+    lines:
+      start: 11
+      end: 41
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/beregning/SlåSammenSkjemaer.kt
+    handler: fun <T
+    lines:
+      start: 13
+      end: 44
+delete:
+  ordered:
+  - getById(schemaId)
+  - feilHvis(row.behandlingId != path treatmentId) ->Feil500
+  - Current schemas ->selected.utenInnhold replacement plus remaining ->merge ->assign parent ->diff persistence/notify
+  identity: NOT a direct deleteById-only behavior; content blank replacement differs by entity
+  blank:
+    Kompetanse: Source withoutContent clears competence properties; periods/children retained
+    UtenlandskPeriodebeløp: Clear beløp,valutakode,intervall,calculatedmonthly; utbetalingsland retained
+    Valutakurs: Clear kurs/date, retain currency
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/PeriodeOgBarnSkjemaService.kt
+    handler: fun slettSkjema
+    lines:
+      start: 34
+      end: 48
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløp.kt
+    handler: override fun utenInnhold
+    lines:
+      start: 74
+      end: 81
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/Valutakurs.kt
+    handler: override fun utenInnhold
+    lines:
+      start: 66
+      end: 70
+subscribers:
+  Kompetanse:
+  - TilpassUtenlandskePeriodebeløpTilKompetanserService
+  - TilbakestillBehandlingFraKompetanseEndringService
+  UtenlandskPeriodebeløp:
+  - TilpassValutakurserTilUtenlandskePeriodebeløpService
+  - TilpassDifferanseberegningEtterUtenlandskPeriodebeløpService
+  - TilbakestillBehandlingFraUtenlandskPeriodebeløpEndringService
+  Valutakurs:
+  - TilpassDifferanseberegningEtterValutakursService
+  - TilbakestillBehandlingFraValutakursEndringService
+  order: Injected collection, no fixed source order established; actual iteration sequential. Stop first thrown,
+    no remaining callbacks. Child callback methods annotated @Transactional can join/open own transaction; outer
+    Kompetanse boundary differs from plain Uten/Valuta service calls.
+  notification: No differences ->skip all; empty registry ->none; changes may recursively alter foreign amounts
+    then rates before their callbacks
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/PeriodeOgBarnSkjemaService.kt
+    handler: val endringer
+    lines:
+      start: 69
+      end: 73
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/differanseberegning/TilpassDifferanseberegningService.kt
+    handler: class TilpassDifferanseberegningEtterUtenlandsk
+    lines:
+      start: 47
+      end: 79
+adaptation:
+  foreign: 'Keep only secondary-country competence child timelines; outerjoin: no competence->null; missing amount
+    OR country changed->blank foreign amount with new other-parent country; else keep prior amount. Convert/merge
+    assign parent ->same diff/notify.'
+  rates: 'Outerjoin rate+foreign amount: no amount->null; missing rate OR currency changed->blankrate with amountcurrency;
+    else keep rate. Convert/merge assign parent ->same diff/notify.'
+difference:
+  optionalAggregate: Missing aggregate ->callback returns only, not Endpoint root; other subscribers still continue
+  child: Foreign monthly value/rate absent OR currencies mismatch ->null foreign NOK; share null->null; null foreign->reset
+    national, else exact Int truncation of foreign amount; difference=(national ?:current)-foreign; payable=max(diff,0);
+    preserve signed difference and applicant original shares
+  applicant: Strip prior differences but preserve functional splits; keep only periods where every child with share
+    has secondary competence (missingcompetence->false); calculate positive deficits; allocate extended benefit
+    among relevant children DECIMAL32; min allocation/deficit per child, sum HALF_UP, apply difference. Subtract
+    allocated extended shares from deficits, filter positive; repeat for age<=3 children and smallchild benefit;
+    combine unchanged childshares+newapplicantshares.
+  empty: Empty child timelines ->no combined nonempty periods ->no divide-by-zero count (combiner skips empty);
+    applicant original timeline may remain/reset according joins.
+  arithmetic: Annual /12 scale10 HALF_UP, quarterly /3, monthly unchanged, weekly *4.35 MathContext10 HALF_UP; stripTrailingZeros.
+    Overflow intValueExact and timeline/date errors propagate.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/differanseberegning/Differanseberegning.kt
+    handler: fun beregnDifferanse
+    lines:
+      start: 41
+      end: 67
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/differanseberegning/Differanseberegning.kt
+    handler: fun Collection<AndelTilkjentYtelse>.differanseberegnSøkersYtelser
+    lines:
+      start: 72
+      end: 165
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/differanseberegning/Differanseberegning.kt
+    handler: fun Map<Aktør
+    lines:
+      start: 158
+      end: 186
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/differanseberegning/DifferanseberegningsUtils.kt
+    handler: fun AndelTilkjentYtelse?.oppdater
+    lines:
+      start: 33
+      end: 73
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/differanseberegning/domene/Valutaberegning.kt
+    handler: operator fun
+    lines:
+      start: 17
+      end: 43
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/differanseberegning/DifferanseberegningsUtils.kt
+    handler: fun Intervall
+    lines:
+      start: 16
+      end: 23
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/BigDecimalUtils.kt
+    handler: fun BigDecimal.del
+    lines:
+      start: 11
+      end: 13
+sharePersistence:
+  equal: Practical set equality after id0 copies ->return aggregate; caller still executes subsequent applicant
+    callbacks
+  different: Retain managed originals present in updated set; add new absent; count mismatch ->IllegalState before
+    replacement; clear/add collection then duplicate timeline safety check catches Throwable and wraps IllegalState;
+    only then saveAndFlush. Mutation may precede failing safety check.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseRepositoryUtil.kt
+    handler: fun TilkjentYtelseRepository.oppdater
+    lines:
+      start: 13
+      end: 49
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseRepositoryUtil.kt
+    handler: private fun Iterable<AndelTilkjentYtelse>.sjekkForDuplikater
+    lines:
+      start: 45
+      end: 57
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/differanseberegning/AndelTilkjentYtelsePraktiskLikhet.kt
+    handler: internal fun
+    lines:
+      start: 6
+      end: 24
+reset: Each reset subscriber calls injected @Transactional result-reset; earlyalreadyResult+notdone ->no further
+  effects; otherwise period/recovery delete +stepchanges/save+stats listener/outbox; source details reviews/stage-1-shared-reset-progression.yaml.
+external: Actor lookup may call PDL/mutate managed identity; Valutakurs nonmanualchanged path may read ECB; reset
+  stats may read PDL/workassignment and later schedule independent statistics delivery. No invented compensation.
+testBuilders:
+  common: Birth-date map entry finds first matching person; CharTidslinje first()/last() rejects emptystring. First
+    < uses next char and infinitepast; last > uses previouschar and infinitefuture; single < indexing error; equal-content
+    adjacent merged; unknown chars map null and omitted. Builder maps all entries and merges BEFORE per-schema update
+    loop; no outer HTTP transaction.
+  Kompetanse: -=blank,P=primary,S=secondary; P/S fill default country DK child NO applicant SE; coverage false;
+    otherchars skip
+  Valutakurs: -=nullrate,$=currency only,digits=single digit rate with null date, currency EUR from controller;
+    no ECB call in test endpoint
+  UtenlandskPeriodebeløp: -=blank preserving fr country,$=EUR+fr withoutamount,digits=amount+monthly interval+calculated
+    same, otherchars skip
+  order: Each built schema invokes public service; preceding committed entries remain on laterfailure; normal no
+    entries still enriched response
+  evidence:
+  - path: src/test/enhetstester/kotlin/no/nav/familie/ba/sak/kjerne/eøs/util/SkjemaBuilder.kt
+    handler: protected fun medSkjema
+    lines:
+      start: 21
+      end: 45
+  - path: src/test/enhetstester/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/util/CharTidslinje.kt
+    handler: class CharTidslinje
+    lines:
+      start: 17
+      end: 47
+  - path: src/test/enhetstester/kotlin/no/nav/familie/ba/sak/kjerne/eøs/util/KompetanseBuilder.kt
+    handler: fun medKompetanse
+    lines:
+      start: 16
+      end: 49
+  - path: src/test/enhetstester/kotlin/no/nav/familie/ba/sak/kjerne/eøs/util/ValutakursBuilder.kt
+    handler: fun medKurs
+    lines:
+      start: 14
+      end: 28
+  - path: src/test/enhetstester/kotlin/no/nav/familie/ba/sak/kjerne/eøs/util/UtenlandskPeriodebeløpBuilder.kt
+    handler: fun medBeløp
+    lines:
+      start: 16
+      end: 40
+pendingSourceTrace: []
+runtimeUnknowns:
+- Bean/proxy activation/order, repository transaction defaults and persistence lifecycle depend missing build metadata
+- External PDL/ECB/security/wire implementations; source adapters traced
+checks: Source guard/default/shortcircuit, recursive no-change termination, schema/remove/split/merge cases, subscriber
+  empty/first/mid/last/failure, missingaggregate callback-only return, arithmetic/null/currency mismatch, share
+  safety failure aftermutation, builder empty/sentinel/unknownchar/partialcommit reviewed
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

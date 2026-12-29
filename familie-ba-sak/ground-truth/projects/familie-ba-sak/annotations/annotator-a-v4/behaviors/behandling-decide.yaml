@@ -1,0 +1,442 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-decide
+  projectRef: familie-ba-sak
+  name: Decide Behandling
+  goal: Record two-person approval or rejection, advance the treatment, and enqueue the exact next task.
+  triggers:
+  - operationRef: op.http.behandling-steg-controller.iverksett-vedtak
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#iverksettVedtak
+  scenarios:
+  - id: reject-and-return-for-correction
+    kind: ALTERNATIVE
+    stateBindings:
+      control:
+        aggregateRef: Totrinnskontroll
+        instanceRef: activeControlForBehandling
+        stateDimension: decisionState
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: handleRejectedDecisionTask
+        stateDimension: taskState
+    initialState: &id004
+      control: PENDING
+      behandling: FATTER_VEDTAK
+      task: NON_EXISTENT
+    steps:
+    - id: transition-1-control
+      kind: TRANSITION
+      stateRef: control
+      stateMutationRef: sm.totrinnskontroll.reject
+      from: PENDING
+      to: REJECTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+    - id: transition-2-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.decision-rejected
+      from: FATTER_VEDTAK
+      to: UTREDES
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterStatusPåBehandling
+    - id: transition-3-task
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm.task.handle-rejected-decision
+      from: NON_EXISTENT
+      to: PENDING
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    - id: persist-rejected-task
+      kind: CREATE_TASK
+      interactionRef: oi.persistent-task.src-main-kotlin-no-nav-familie-ba-sak-kjerne-steg-besluttevedtak.145.save
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    finalState:
+      control: REJECTED
+      behandling: UTREDES
+      task: PENDING
+    outcome:
+      kind: ACCEPTED
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#iverksettVedtak
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  - id: reject-already-awaiting-receipt
+    kind: FAILURE
+    stateBindings:
+      behandling: &id002
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id005
+      behandling: IVERKSETTER_VEDTAK
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: Status IVERKSETTER_VEDTAK means the decision was already sent and awaits receipt.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#iverksettVedtak
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+    finalState:
+      behandling: IVERKSETTER_VEDTAK
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-already-completed
+    kind: FAILURE
+    stateBindings:
+      behandling: *id002
+    initialState: &id006
+      behandling: AVSLUTTET
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: Status AVSLUTTET is rejected as an independently named decision failure.
+      evidence: *id001
+    finalState:
+      behandling: AVSLUTTET
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-correction-letter-toggle
+    kind: FAILURE
+    stateBindings:
+      behandling: *id002
+    initialState: &id007
+      behandling: FATTER_VEDTAK
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: KORREKSJON_VEDTAKSBREV requires the correction-letter feature toggle.
+      evidence: *id001
+    finalState:
+      behandling: FATTER_VEDTAK
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-technical-treatment-toggle
+    kind: FAILURE
+    stateBindings:
+      behandling: *id002
+    initialState: &id008
+      behandling: FATTER_VEDTAK
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: TEKNISK_ENDRING requires the technical-treatment feature toggle.
+      evidence: *id001
+    finalState:
+      behandling: FATTER_VEDTAK
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-same-handler-and-approver
+    kind: FAILURE
+    stateBindings:
+      control: &id003
+        aggregateRef: Totrinnskontroll
+        instanceRef: activeControlForBehandling
+        stateDimension: decisionState
+    initialState: &id009
+      control: PENDING
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: Totrinnskontroll refuses a beslutterId equal to the saksbehandlerId.
+      evidence: *id001
+    finalState:
+      control: PENDING
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-missing-active-control
+    kind: FAILURE
+    stateBindings:
+      control: *id003
+    initialState: &id010
+      control: NON_EXISTENT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: No active Totrinnskontroll exists for the treatment.
+      evidence: *id001
+    finalState:
+      control: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-approved-without-active-vedtak
+    kind: FAILURE
+    stateBindings:
+      control: *id003
+    initialState: &id011
+      control: PENDING
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: The approved branch requires an active Vedtak before task routing.
+      evidence: *id001
+    finalState:
+      control: PENDING
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-ineligible-journal-route
+    kind: FAILURE
+    stateBindings:
+      behandling: *id002
+    initialState: &id012
+      behandling: FATTER_VEDTAK
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: JOURNALFØR_VEDTAKSBREV is rejected when erBehandlingMedVedtaksbrevutsending is false.
+      evidence: *id001
+    finalState:
+      behandling: FATTER_VEDTAK
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-unsupported-next-step
+    kind: FAILURE
+    stateBindings:
+      behandling: *id002
+    initialState: &id013
+      behandling: FATTER_VEDTAK
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: A next step outside the three explicit approved routes throws an error.
+      evidence: *id001
+    finalState:
+      behandling: FATTER_VEDTAK
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  - id: reject-rejection-without-vilkar
+    kind: FAILURE
+    stateBindings:
+      control: *id003
+    initialState: &id014
+      control: PENDING
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: The rejected branch requires an active Vilkårsvurdering before copying and deactivating it.
+      evidence: *id001
+    finalState:
+      control: PENDING
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  branchCoverage:
+  - id: branch-approved-next-step
+    condition: Approved decision routes to one concrete next task
+    sourceCondition: beslutning.erGodkjent()
+    expectedInitialState:
+      control: PENDING
+      behandling: FATTER_VEDTAK
+      approvalTask: NON_EXISTENT
+      targetTask: NON_EXISTENT
+    disposition: SCENARIO
+    scenarioRefs:
+    - approve-by-next-step
+    evidence: *id001
+  - id: branch-2-reject-and-return-for-correction
+    condition: Decision is rejected
+    sourceCondition: beslutning.erUnderkjent()
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-and-return-for-correction
+    evidence: *id001
+  - id: branch-3-reject-already-awaiting-receipt
+    condition: reject already awaiting receipt
+    sourceCondition: guard arm reject-already-awaiting-receipt
+    expectedInitialState: *id005
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-already-awaiting-receipt
+    evidence: *id001
+  - id: branch-4-reject-already-completed
+    condition: reject already completed
+    sourceCondition: guard arm reject-already-completed
+    expectedInitialState: *id006
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-already-completed
+    evidence: *id001
+  - id: branch-5-reject-correction-letter-toggle
+    condition: reject correction letter toggle
+    sourceCondition: guard arm reject-correction-letter-toggle
+    expectedInitialState: *id007
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-correction-letter-toggle
+    evidence: *id001
+  - id: branch-6-reject-technical-treatment-toggle
+    condition: reject technical treatment toggle
+    sourceCondition: guard arm reject-technical-treatment-toggle
+    expectedInitialState: *id008
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-technical-treatment-toggle
+    evidence: *id001
+  - id: branch-7-reject-same-handler-and-approver
+    condition: reject same handler and approver
+    sourceCondition: guard arm reject-same-handler-and-approver
+    expectedInitialState: *id009
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-same-handler-and-approver
+    evidence: *id001
+  - id: branch-8-reject-missing-active-control
+    condition: reject missing active control
+    sourceCondition: guard arm reject-missing-active-control
+    expectedInitialState: *id010
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-missing-active-control
+    evidence: *id001
+  - id: branch-9-reject-approved-without-active-vedtak
+    condition: reject approved without active vedtak
+    sourceCondition: guard arm reject-approved-without-active-vedtak
+    expectedInitialState: *id011
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-approved-without-active-vedtak
+    evidence: *id001
+  - id: branch-10-reject-ineligible-journal-route
+    condition: reject ineligible journal route
+    sourceCondition: guard arm reject-ineligible-journal-route
+    expectedInitialState: *id012
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-ineligible-journal-route
+    evidence: *id001
+  - id: branch-11-reject-unsupported-next-step
+    condition: reject unsupported next step
+    sourceCondition: guard arm reject-unsupported-next-step
+    expectedInitialState: *id013
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-unsupported-next-step
+    evidence: *id001
+  - id: branch-12-reject-rejection-without-vilkar
+    condition: reject rejection without vilkar
+    sourceCondition: guard arm reject-rejection-without-vilkar
+    expectedInitialState: *id014
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-rejection-without-vilkar
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#iverksettVedtak
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+  scenarioTemplates:
+  - id: approve-by-next-step
+    cases:
+    - caseId: finish-treatment
+      targetInstance: finishTreatmentTask
+      targetMutation: sm.task.finish-treatment-after-decision
+      targetInteraction: oi.persistent-task.src-main-kotlin-no-nav-familie-ba-sak-kjerne-steg-besluttevedtak.170.save
+      targetEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#opprettFerdigstillBehandlingTask
+    - caseId: implement-oppdrag
+      targetInstance: implementAgainstOppdragTask
+      targetMutation: sm.task.implement-against-oppdrag
+      targetInteraction: oi.persistent-task.src-main-kotlin-no-nav-familie-ba-sak-kjerne-steg-besluttevedtak.194.save
+      targetEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#opprettTaskIverksettMotOppdrag
+    - caseId: journal-letter
+      targetInstance: journalDecisionLetterTask
+      targetMutation: sm.task.journal-decision-letter
+      targetInteraction: oi.persistent-task.src-main-kotlin-no-nav-familie-ba-sak-kjerne-steg-besluttevedtak.203.save
+      targetEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#opprettJournalførVedtaksbrevTask
+    scenario:
+      id: approve-{caseId}
+      kind: MAIN
+      stateBindings:
+        control:
+          aggregateRef: Totrinnskontroll
+          instanceRef: activeControlForBehandling
+          stateDimension: decisionState
+        behandling:
+          aggregateRef: Behandling
+          instanceRef: currentBehandling
+          stateDimension: status
+        approvalTask:
+          aggregateRef: PersistentTask
+          instanceRef: finishApprovalTask
+          stateDimension: taskState
+        targetTask:
+          aggregateRef: PersistentTask
+          instanceRef: '{targetInstance}'
+          stateDimension: taskState
+      initialState:
+        control: PENDING
+        behandling: FATTER_VEDTAK
+        approvalTask: NON_EXISTENT
+        targetTask: NON_EXISTENT
+      steps:
+      - id: record-approval
+        kind: TRANSITION
+        stateRef: control
+        stateMutationRef: sm.totrinnskontroll.approve
+        from: PENDING
+        to: APPROVED
+        evidence:
+        - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+      - id: advance-treatment
+        kind: TRANSITION
+        stateRef: behandling
+        stateMutationRef: sm.behandling.decision-approved
+        from: FATTER_VEDTAK
+        to: IVERKSETTER_VEDTAK
+        evidence:
+        - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterStatusPåBehandling
+      - id: enqueue-approval-completion
+        kind: TRANSITION
+        stateRef: approvalTask
+        stateMutationRef: sm.task.finish-approval-task
+        from: NON_EXISTENT
+        to: PENDING
+        evidence:
+        - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#opprettTaskFerdigstillGodkjenneVedtak
+      - id: persist-approval-completion
+        kind: CREATE_TASK
+        interactionRef: oi.persistent-task.src-main-kotlin-no-nav-familie-ba-sak-kjerne-steg-besluttevedtak.188.save
+        evidence:
+        - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#opprettTaskFerdigstillGodkjenneVedtak
+      - id: enqueue-target
+        kind: TRANSITION
+        stateRef: targetTask
+        stateMutationRef: '{targetMutation}'
+        from: NON_EXISTENT
+        to: PENDING
+        evidence:
+        - '{targetEvidence}'
+      - id: persist-target
+        kind: CREATE_TASK
+        interactionRef: '{targetInteraction}'
+        evidence:
+        - '{targetEvidence}'
+      finalState:
+        control: APPROVED
+        behandling: IVERKSETTER_VEDTAK
+        approvalTask: PENDING
+        targetTask: PENDING
+      outcome:
+        kind: ACCEPTED
+      evidence: *id001

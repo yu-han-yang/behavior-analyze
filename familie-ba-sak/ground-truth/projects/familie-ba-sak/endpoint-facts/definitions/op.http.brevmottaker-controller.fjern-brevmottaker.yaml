@@ -1,0 +1,4005 @@
+dslVersion: 0.2.3
+kind: Endpoint
+id: op.http.brevmottaker-controller.fjern-brevmottaker
+method: DELETE
+routes:
+- /api/brevmottaker/{behandlingId}/{mottakerId}
+purpose: Check path treatment permission/editability, delete recipient by independent mottakerId with removal log,
+  then enrich the path treatment; source does not verify recipient belongs to path treatment.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+  handler: BrevmottakerController.fjernBrevmottaker
+  lines:
+    start: 48
+    end: 63
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: behandlingId
+  location: PATH
+  name: behandlingId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Treatment used for permission/editability and response enrichment
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: fjernBrevmottaker
+    lines:
+      start: 48
+      end: 63
+- id: mottakerId
+  location: PATH
+  name: mottakerId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Independent recipient identifier; no ownership comparison to behandlingId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: fjernBrevmottaker
+    lines:
+      start: 48
+      end: 63
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+      handler: fjernBrevmottaker
+      lines:
+        start: 48
+        end: 63
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: fjernBrevmottaker
+    lines:
+      start: 48
+      end: 63
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: fjernBrevmottaker
+    lines:
+      start: 48
+      end: 63
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: ResponseEntity<Ressurs<RestUtvidetBehandling>>>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Check path treatment permission/editability, delete recipient by independent mottakerId with removal
+    log, then enrich the path treatment; source does not verify recipient belongs to path treatment.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: fjernBrevmottaker
+    lines:
+      start: 48
+      end: 63
+flow:
+- id: entry
+  kind: ACTION
+  action: READ
+  target: azuread validation and body/path binding; role interceptor accepts SYSTEM or >=VEILEDER, rejects UKJENT
+    with sendError403 before handler
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+    handler: fjernBrevmottaker
+    lines:
+      start: 48
+      end: 63
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: preHandle
+    lines:
+      start: 17
+      end: 31
+  details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+    UNKNOWN
+- id: systemAccess
+  kind: DECISION
+  condition:
+    predicate: SikkerhetContext.erSystemKontekst (NAVident=VL)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: harSaksbehandlerTilgang
+      lines:
+        start: 141
+        end: 149
+  then:
+  - id: systemGranted
+    kind: ACTION
+    action: READ
+    target: Return access=true; skip cache/callback/audit
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: validerTilgangTilBehandling
+      lines:
+        start: 64
+        end: 87
+  else:
+  - id: accessCache
+    kind: ACTION
+    action: READ
+    target: Lookup cache validerTilgangTilBehandling by Pair(behandlingId,NAVident); missing cache/null loader result
+      throws
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: harSaksbehandlerTilgang
+      lines:
+        start: 141
+        end: 149
+  - id: accessCacheMiss
+    kind: DECISION
+    condition:
+      predicate: No cached Boolean for treatment/principal
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: harSaksbehandlerTilgang
+        lines:
+          start: 141
+          end: 149
+    then:
+    - id: accessPeople
+      kind: ACTION
+      action: READ
+      target: Load behandling applicant/children; map actor.aktivFødselsnummer (single active ID, fails if zero/multiple)
+      with:
+        id:
+          ref: $endpoint.inputs.behandlingId
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: validerTilgangTilBehandling
+        lines:
+          start: 64
+          end: 87
+      details: PersongrunnlagService query active applicant/child actors -> null when empty -> fallback required
+        behandling.fagsak actor
+      result:
+        people:
+          type: Set<String>
+          semantics: Actual active basis applicant/child FNRs, fallback required treatment.caseactor.activeFNR when
+            no actors returned
+    - id: treatmentNoPeople
+      kind: DECISION
+      condition:
+        predicate: Applicant/children query empty -> null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: treatmentFallback
+        kind: ACTION
+        action: READ
+        target: Required treatment -> fagsak actor single active FNR
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      else:
+      - id: treatmentPeople
+        kind: ACTION
+        action: READ
+        target: Use actors from active person basis
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: auditPeople
+      kind: LOOP
+      over:
+        ref: $steps.accessPeople.result.people
+      item: item
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: audit
+        kind: ACTION
+        action: READ
+        target: 'AuditLogger.log: require HTTP request; if machine token skip CEF, else CEF requires callId (missing
+          -> exception)'
+        with:
+          event:
+            literal: DELETE
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+          handler: fun log
+          lines:
+            start: 34
+            end: 43
+      onEmpty:
+        flow: []
+        meaning: No items evaluated; continue to next sibling
+      exit:
+        normal: After last item, continue
+        early: No source break unless explicit body control
+      onItemFailure:
+        handling: PROPAGATE
+        remaining: Not evaluated
+        completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: validerTilgangTilBehandling
+        lines:
+          start: 64
+          end: 87
+    - id: distinctPeople
+      kind: ACTION
+      action: READ
+      target: 'CacheConfig.hentCacheForSaksbehandler: distinct person IDs, cache per (NAVident,id), collect missing
+        entries'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+        handler: hentCacheForSaksbehandler
+        lines:
+          start: 77
+          end: 96
+    - id: missingPeople
+      kind: DECISION
+      condition:
+        predicate: Uncached person IDs not empty
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+          handler: hentCacheForSaksbehandler
+          lines:
+            start: 77
+            end: 96
+      then:
+      - id: accessRemote
+        kind: ACTION
+        action: SYNC_CALL
+        target: FamilieIntegrasjonerTilgangskontrollClient POST tilgang/v2/personer Nav-Tema BAR; client SYSTEM
+          skips remote and maps all true
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+        externalEffects:
+        - id: accessRemote_accessRequest
+          target: familie-integrasjoner tilgang/v2/personer
+          action: Access query
+          when: Uncached IDs and non-system context
+          evidence: &recipientQuery_flow_001
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: allAccess
+      kind: ACTION
+      action: READ
+      target: Cached+loaded result values .all(harTilgang); empty response map is true; source has no cardinality
+        comparison
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: harTilgangTilPersoner
+        lines:
+          start: 59
+          end: 63
+    - id: accessDenied
+      kind: DECISION
+      condition:
+        predicate: '!harTilgang'
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: accessFailure
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Access to requested behandling denied
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Access to requested behandling denied
+            step: accessFailure
+            exception: RolleTilgangskontrollFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at accessRemote and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *recipientQuery_flow_001
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *recipientQuery_flow_001
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &recipientQuery_flow_002
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *recipientQuery_flow_002
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: recipientLog_writeRecipientLog
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: &recipientQuery_flow_003
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: lagre
+                lines:
+                  start: 626
+                  end: 631
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *recipientQuery_flow_003
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: deleteRecipient_deleteRecipientRecord
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: &recipientQuery_flow_004
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                handler: fjernBrevmottaker
+                lines:
+                  start: 44
+                  end: 55
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *recipientQuery_flow_004
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at countryName and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: &recipientQuery_flow_005
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *recipientQuery_flow_005
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: RETAINED
+            when:
+              predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &recipientQuery_flow_006
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *recipientQuery_flow_006
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+        raise:
+          type: RolleTilgangskontrollFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    else:
+    - id: cachedDenied
+      kind: DECISION
+      condition:
+        predicate: cached access=false
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: cachedAccessFailure
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Cached treatment access denied
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Cached treatment access denied
+            step: cachedAccessFailure
+            exception: RolleTilgangskontrollFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at accessRemote and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *recipientQuery_flow_001
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *recipientQuery_flow_001
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &recipientQuery_flow_007
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *recipientQuery_flow_007
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: recipientLog_writeRecipientLog
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *recipientQuery_flow_003
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *recipientQuery_flow_003
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: deleteRecipient_deleteRecipientRecord
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *recipientQuery_flow_004
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *recipientQuery_flow_004
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at countryName and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *recipientQuery_flow_005
+            reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+              read/request observations remain recorded; no local rollback of remote effects.
+            evidence: *recipientQuery_flow_005
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: RETAINED
+            when:
+              predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &recipientQuery_flow_008
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *recipientQuery_flow_008
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+        raise:
+          type: RolleTilgangskontrollFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: roleContext
+  kind: ACTION
+  action: READ
+  target: 'SikkerhetContext.hentHøyesteRolletilgangForInnloggetBruker: NAVident missing/context failure -> VL; VL
+    -> SYSTEM; else groups BESLUTTER, SAKSBEHANDLER, VEILEDER, UKJENT in order'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: hentHøyesteRolletilgangForInnloggetBruker
+    lines:
+      start: 71
+      end: 82
+- id: roleDenied
+  kind: DECISION
+  condition:
+    predicate: highestRole.nivå < SAKSBEHANDLER.nivå
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: verifiserHarTilgangTilHandling
+      lines:
+        start: 33
+        end: 43
+  then:
+  - id: roleFailure
+    kind: END
+    result:
+      http:
+        status: 403
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Minimum SAKSBEHANDLER not met
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Minimum SAKSBEHANDLER not met
+        step: roleFailure
+        exception: RolleTilgangskontrollFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: verifiserHarTilgangTilHandling
+          lines:
+            start: 33
+            end: 43
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at accessRemote and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_001
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *recipientQuery_flow_001
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &recipientQuery_flow_009
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *recipientQuery_flow_009
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: recipientLog_writeRecipientLog
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_003
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *recipientQuery_flow_003
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: deleteRecipient_deleteRecipientRecord
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+            commit/rollback or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_004
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *recipientQuery_flow_004
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at countryName and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_005
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *recipientQuery_flow_005
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: RETAINED
+        when:
+          predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &recipientQuery_flow_010
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: IntegrasjonClient
+            lines:
+              start: 73
+              end: 88
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *recipientQuery_flow_010
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+    raise:
+      type: RolleTilgangskontrollFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: verifiserHarTilgangTilHandling
+        lines:
+          start: 33
+          end: 43
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: readStatus
+  kind: ACTION
+  action: READ
+  target: TilgangService.validerKanRedigereBehandling -> repository.finnStatus(behandlingId)
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+    handler: validerKanRedigereBehandling
+    lines:
+      start: 131
+      end: 140
+- id: locked
+  kind: DECISION
+  condition:
+    predicate: status != UTREDES (erLåstForVidereRedigering)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+      handler: erLåstForVidereRedigering
+      lines:
+        start: 461
+        end: 465
+  then:
+  - id: lockedFailure
+    kind: END
+    result:
+      http:
+        status: 500
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Treatment locked for further editing; feilHvis uses HTTP500
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Treatment locked for further editing; feilHvis uses HTTP500
+        step: lockedFailure
+        exception: Feil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt
+          handler: validerBehandlingKanRedigeres
+          lines:
+            start: 12
+            end: 17
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at accessRemote and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_001
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *recipientQuery_flow_001
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &recipientQuery_flow_011
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *recipientQuery_flow_011
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: recipientLog_writeRecipientLog
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_003
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *recipientQuery_flow_003
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: deleteRecipient_deleteRecipientRecord
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+            commit/rollback or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_004
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *recipientQuery_flow_004
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at countryName and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_005
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *recipientQuery_flow_005
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: RETAINED
+        when:
+          predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &recipientQuery_flow_012
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: IntegrasjonClient
+            lines:
+              start: 73
+              end: 88
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *recipientQuery_flow_012
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+    raise:
+      type: Feil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt
+        handler: validerBehandlingKanRedigeres
+        lines:
+          start: 12
+          end: 17
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: recipientTx
+  kind: TRANSACTION
+  manager: UNKNOWN default manager
+  propagation: DEFAULT_REQUIRED_IF_STANDARD_PROXY_APPLIES
+  scope: Controller -> injected BrevmottakerService transaction; no transaction around following response enrichment
+  begin: External service proxy if active
+  commit: Before service returns to controller; participating transaction behavior depends on runtime context
+  rollback: On propagated service/runtime failure per actual advice; flush/commit and database write-role listener
+    may fail; no assertion log/write already committed before transaction exit
+  body:
+  - id: loadRecipient
+    kind: ACTION
+    action: READ
+    target: findByIdOrNull(mottakerId) -> nullable recipient
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+      handler: fjernBrevmottaker
+      lines:
+        start: 44
+        end: 55
+  - id: recipientMissing
+    kind: DECISION
+    condition:
+      predicate: recipient == null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+        handler: fjernBrevmottaker
+        lines:
+          start: 44
+          end: 55
+    then:
+    - id: recipientMissingFailure
+      kind: END
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Recipient not found
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Recipient not found
+          step: recipientMissingFailure
+          exception: Feil
+          propagation: No local catch; matching ApiExceptionHandler advice
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+            handler: fjernBrevmottaker
+            lines:
+              start: 44
+              end: 55
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: accessRemote_accessRequest
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at accessRemote and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *recipientQuery_flow_001
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *recipientQuery_flow_001
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: accessRemote_accessRequest
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence: &recipientQuery_flow_013
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *recipientQuery_flow_013
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: recipientLog_writeRecipientLog
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *recipientQuery_flow_003
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence: *recipientQuery_flow_003
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: deleteRecipient_deleteRecipientRecord
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *recipientQuery_flow_004
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence: *recipientQuery_flow_004
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: countryName_countryCodebookRead
+            iterations:
+            - loopId: responsePersons
+              index:
+                ref: $quantifiers.i0
+            - loopId: responseCitizenships
+              index:
+                ref: $quantifiers.i1
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at countryName and its source condition held; commit/rollback
+              or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence: *recipientQuery_flow_005
+          reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful
+            read/request observations remain recorded; no local rollback of remote effects.
+          evidence: *recipientQuery_flow_005
+          quantification:
+            forEach:
+            - variable: i0
+              loopId: responsePersons
+              domain: REACHED_ITERATIONS
+            - variable: i1
+              loopId: responseCitizenships
+              domain: REACHED_ITERATIONS
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: countryName_countryCodebookRead
+            iterations:
+            - loopId: responsePersons
+              index:
+                ref: $quantifiers.i0
+            - loopId: responseCitizenships
+              index:
+                ref: $quantifiers.i1
+          state: RETAINED
+          when:
+            predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence: &recipientQuery_flow_014
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+              handler: IntegrasjonClient
+              lines:
+                start: 73
+                end: 88
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence: *recipientQuery_flow_014
+          quantification:
+            forEach:
+            - variable: i0
+              loopId: responsePersons
+              domain: REACHED_ITERATIONS
+            - variable: i1
+              loopId: responseCitizenships
+              domain: REACHED_ITERATIONS
+      raise:
+        type: Feil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+          handler: fjernBrevmottaker
+          lines:
+            start: 44
+            end: 55
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: recipientLog
+    kind: ACTION
+    action: WRITE
+    target: LoggService.opprettBrevmottakerLogg builds the removal log using actual recipient.behandlingId and principal
+      role; LoggService.lagre increments BREVMOTTAKER_LAGT_TIL_ELLER_FJERNET process-local Micrometer counter before
+      logRepository.save
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+      handler: opprettBrevmottakerLogg
+      lines:
+        start: 518
+        end: 547
+    localEffects:
+    - id: recipientLog_writeRecipientLog
+      target: LOGG
+      action: Record recipient removed
+      when: Recipient/validation passed
+      transaction: recipientTx
+      phase: PENDING_COMMIT
+      evidence: *recipientQuery_flow_003
+    details: Counter increment is process-local telemetry and is not part of the database transaction. Failure while
+      resolving role/building the log or incrementing the counter prevents repository.save and deletion; if repository.save
+      fails after increment, telemetry remains incremented while the log row and transaction commit are unconfirmed.
+      A later deletion failure follows the log save inside the same service transaction; exact runtime commit/rollback
+      is bounded by the declared transaction and missing dependency/runtime evidence.
+  - id: deleteRecipient
+    kind: ACTION
+    action: WRITE
+    target: BrevmottakerRepository.deleteById(mottakerId); no comparison to path behandlingId; DB write-role callback
+      may reject actual deletion
+    with:
+      id:
+        ref: $endpoint.inputs.mottakerId
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+      handler: fjernBrevmottaker
+      lines:
+        start: 44
+        end: 55
+    localEffects:
+    - id: deleteRecipient_deleteRecipientRecord
+      target: BREVMOTTAKER
+      action: Delete loaded recipient by mottakerId
+      when: Recipient exists
+      transaction: recipientTx
+      phase: PENDING_COMMIT
+      evidence: *recipientQuery_flow_004
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+    handler: fjernBrevmottaker
+    lines:
+      start: 44
+      end: 55
+- id: responseTreatment
+  kind: ACTION
+  action: READ
+  target: 'Refetch treatment -> repository.finnBehandlingNullable ?: Feil'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 39
+      end: 42
+  result:
+    treatment: Behandling
+  onFailure:
+  - when: Missing treatment
+    handling: PROPAGATE
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+      handler: ApiExceptionHandler
+      lines:
+        start: 93
+        end: 104
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Treatment disappeared
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: responseTreatment
+        exception: Feil
+        reason: No treatment
+        propagation: ControllerAdvice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+          handler: BehandlingHentOgPersisterService
+          lines:
+            start: 39
+            end: 42
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at accessRemote and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_001
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *recipientQuery_flow_001
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &recipientQuery_flow_015
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *recipientQuery_flow_015
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: recipientLog_writeRecipientLog
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_003
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *recipientQuery_flow_003
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: deleteRecipient_deleteRecipientRecord
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+            commit/rollback or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_004
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence: *recipientQuery_flow_004
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at countryName and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence: *recipientQuery_flow_005
+        reason: Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request
+          observations remain recorded; no local rollback of remote effects.
+        evidence: *recipientQuery_flow_005
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: countryName_countryCodebookRead
+          iterations:
+          - loopId: responsePersons
+            index:
+              ref: $quantifiers.i0
+          - loopId: responseCitizenships
+            index:
+              ref: $quantifiers.i1
+        state: RETAINED
+        when:
+          predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence: &recipientQuery_flow_016
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: IntegrasjonClient
+            lines:
+              start: 73
+              end: 88
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence: *recipientQuery_flow_016
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: responsePersons
+            domain: REACHED_ITERATIONS
+          - variable: i1
+            loopId: responseCitizenships
+            domain: REACHED_ITERATIONS
+    control:
+      kind: PROPAGATE_FAILURE
+- id: responseInitialReads
+  kind: ACTION
+  action: READ
+  target: In-order query active application, active person basis, stored work distribution, optional active decision,
+    active assessment, shares, active dual-control, recovery, competences, exchange rates, foreign amounts
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  sourceCallChain:
+  - target: SøknadGrunnlagService.hentAktiv
+    result: søknadsgrunnlag?
+  - target: PersongrunnlagService.hentAktiv
+    result: personBasis? -> søkerOgBarn filter
+  - target: ArbeidsfordelingService.hentArbeidsfordelingPåBehandling
+    failure: null -> error
+  - target: VedtakRepository.findByBehandlingAndAktivOptional
+    result: decision?
+  - target: VilkårsvurderingService.hentAktivForBehandling
+    result: assessment?.personResultater
+  - target: AndelTilkjentYtelseRepository.finnAndelerTilkjentYtelseForBehandlinger(listOf(id))
+  - target: TotrinnskontrollRepository.findByBehandlingAndAktiv
+  - target: TilbakekrevingRepository.findByBehandlingId
+  - target: KompetanseRepository.finnFraBehandlingId
+  - target: ValutakursRepository.finnFraBehandlingId
+  - target: UtenlandskPeriodebeløpRepository.finnFraBehandlingId
+  result:
+    persons: 'personBasis?.søkerOgBarn ?: []'
+    personBasis: nullable
+- id: responseLinkedChanges
+  kind: ACTION
+  action: READ
+  target: Current caller finnEndreteUtbetalingerMedAndelerTilkjentYtelse(path behandlingId), after responseInitialReads
+    and before responseRemainingReads. Reused pure helper trace is rebound locally; actual proxy exit is separate
+    from normal result/commit proof.
+  with:
+    behandlingId:
+      ref: $endpoint.inputs.behandlingId
+  result:
+    value:
+      type: List<EndretUtbetalingAndelMedAndelerTilkjentYtelse>
+      nullable: false
+      normalFrom:
+        ref: $steps.linkedValidateChanges.result.values
+    linkedFailures:
+      type: FailureCollection
+      nullable: false
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: current selected source
+    lines:
+      start: 22
+      end: 52
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: current selected source
+    lines:
+      start: 54
+      end: 107
+  flow:
+  - id: linkedRawShares
+    kind: ACTION
+    action: READ
+    target: 'Combinator constructor argument 1: actual finnAndelerTilkjentYtelseForBehandling read.'
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.behandlingId
+    result:
+      value:
+        type: Collection<AndelTilkjentYtelse>
+        nullable: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 22
+        end: 52
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 54
+        end: 107
+    onFailure:
+    - when:
+        predicate: Actual persistence/query failure other than FunksjonellFeil at this declared @Query boundary.
+          No hidden business guard or arbitrary getter failure is inferred.
+        args: []
+        evidence: &recipientQuery_flow_017
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current caller selected helper
+          lines:
+            start: 26
+            end: 51
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+            removal calls are preserved, commit unknown.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: linkedRawShares
+          reason: Actual persistence/query failure outside the explicitly distinguished FunksjonellFeil case; no
+            application business guard exists in these @Query declarations. Exact infrastructure subtype is unobserved.
+          exception: Actual persistence/query Throwable other than FunksjonellFeil; precise subtype UNKNOWN
+          propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+          evidence: *recipientQuery_flow_017
+        failureCollections:
+        - ref: $steps.responseLinkedChanges.result.linkedFailures
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: accessRemote_accessRequest
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: recipientLog_writeRecipientLog
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+              handler: lagre
+              lines:
+                start: 626
+                end: 631
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: lagre
+            lines:
+              start: 626
+              end: 631
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: deleteRecipient_deleteRecipientRecord
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+              handler: fjernBrevmottaker
+              lines:
+                start: 44
+                end: 55
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+            handler: fjernBrevmottaker
+            lines:
+              start: 44
+              end: 55
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: linkedRawChanges
+    kind: ACTION
+    action: READ
+    target: 'Combinator constructor argument 2: actual findByBehandlingId read; after shares read.'
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.behandlingId
+    result:
+      value:
+        type: Collection<EndretUtbetalingAndel>
+        nullable: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 22
+        end: 52
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 54
+        end: 107
+    onFailure:
+    - when:
+        predicate: Actual persistence/query failure other than FunksjonellFeil at this declared @Query boundary.
+          No hidden business guard or arbitrary getter failure is inferred.
+        args: []
+        evidence: *recipientQuery_flow_017
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+            removal calls are preserved, commit unknown.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: linkedRawChanges
+          reason: Actual persistence/query failure outside the explicitly distinguished FunksjonellFeil case; no
+            application business guard exists in these @Query declarations. Exact infrastructure subtype is unobserved.
+          exception: Actual persistence/query Throwable other than FunksjonellFeil; precise subtype UNKNOWN
+          propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+          evidence: *recipientQuery_flow_017
+        failureCollections:
+        - ref: $steps.responseLinkedChanges.result.linkedFailures
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: accessRemote_accessRequest
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: recipientLog_writeRecipientLog
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+              handler: lagre
+              lines:
+                start: 626
+                end: 631
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: lagre
+            lines:
+              start: 626
+              end: 631
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: deleteRecipient_deleteRecipientRecord
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+              handler: fjernBrevmottaker
+              lines:
+                start: 44
+                end: 55
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+            handler: fjernBrevmottaker
+            lines:
+              start: 44
+              end: 55
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: linkedJoinChanges
+    kind: ACTION
+    action: COMPUTE
+    target: 'Pure lagEndreteUtbetalingMedAndeler in source change encounter order: match actor, require nonnull
+      change fom/tom before reading validated .periode, then overlap. No validation catch covers this earlier join.'
+    with:
+      shares:
+        ref: $steps.linkedRawShares.result.value
+      changes:
+        ref: $steps.linkedRawChanges.result.value
+    result:
+      value:
+        type: List<EndretUtbetalingAndelMedAndelerTilkjentYtelse>
+        nullable: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 22
+        end: 52
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 54
+        end: 107
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+      handler: current selected source
+      lines:
+        start: 82
+        end: 105
+    onFailure:
+    - when:
+        predicate: Actual change.periode validerUtfyltEndring raises FunksjonellFeil before the validation wrappers.
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current selected source
+          lines:
+            start: 22
+            end: 52
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current selected source
+          lines:
+            start: 54
+            end: 107
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+          handler: current selected source
+          lines:
+            start: 82
+            end: 105
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+        handler: current selected source
+        lines:
+          start: 82
+          end: 105
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+            removal calls are preserved, commit unknown.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          step: linkedJoinChanges
+          exception: FunksjonellFeil
+          reason: Actual change.periode validerUtfyltEndring raises FunksjonellFeil before the validation wrappers.
+          propagation: Same source occurrence through this helper and actual FunksjonellFeil catch or propagation;
+            no second parent event.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: current selected source
+            lines:
+              start: 22
+              end: 52
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: current selected source
+            lines:
+              start: 54
+              end: 107
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+            handler: current selected source
+            lines:
+              start: 82
+              end: 105
+        failureCollections:
+        - ref: $steps.responseLinkedChanges.result.linkedFailures
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: accessRemote_accessRequest
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: recipientLog_writeRecipientLog
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+              handler: lagre
+              lines:
+                start: 626
+                end: 631
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: lagre
+            lines:
+              start: 626
+              end: 631
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: deleteRecipient_deleteRecipientRecord
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+              handler: fjernBrevmottaker
+              lines:
+                start: 44
+                end: 55
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+            handler: fjernBrevmottaker
+            lines:
+              start: 44
+              end: 55
+      control:
+        kind: PROPAGATE_FAILURE
+    - when:
+        predicate: Actual period computation failure other than FunksjonellFeil during the guarded overlap join.
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current selected source
+          lines:
+            start: 22
+            end: 52
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current selected source
+          lines:
+            start: 54
+            end: 107
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+          handler: current selected source
+          lines:
+            start: 82
+            end: 105
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+        handler: current selected source
+        lines:
+          start: 82
+          end: 105
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+            removal calls are preserved, commit unknown.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: linkedJoinChanges
+          exception: Actual failure at the evidenced computation or dependency call boundary
+          reason: Actual period computation failure other than FunksjonellFeil during the guarded overlap join.
+          propagation: Same source occurrence through this helper and actual FunksjonellFeil catch or propagation;
+            no second parent event.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: current selected source
+            lines:
+              start: 22
+              end: 52
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: current selected source
+            lines:
+              start: 54
+              end: 107
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+            handler: current selected source
+            lines:
+              start: 82
+              end: 105
+        failureCollections:
+        - ref: $steps.responseLinkedChanges.result.linkedFailures
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: accessRemote_accessRequest
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: recipientLog_writeRecipientLog
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+              handler: lagre
+              lines:
+                start: 626
+                end: 631
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: lagre
+            lines:
+              start: 626
+              end: 631
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: deleteRecipient_deleteRecipientRecord
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+              handler: fjernBrevmottaker
+              lines:
+                start: 44
+                end: 55
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+            handler: fjernBrevmottaker
+            lines:
+              start: 44
+              end: 55
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: linkedValidateChanges
+    kind: LOOP
+    over:
+      ref: $steps.linkedJoinChanges.result.value
+    item: item
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: linkedRangeChecked
+      kind: ACTION
+      action: COMPUTE
+      target: Actual utenAndelerVedValideringsfeil protected validation call.
+      with:
+        pair:
+          ref: $loop.linkedValidateChanges.item
+      result:
+        value:
+          type: EndretUtbetalingAndelMedAndelerTilkjentYtelse
+          nullable: false
+          normalFrom:
+            ref: $loop.linkedValidateChanges.item
+          caughtFrom:
+            ref: $steps.linkedRangeCheckedFallback.result.value
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+        lines:
+          start: 161
+          end: 168
+      flow:
+      - id: linkedRangeCheckedValidate
+        kind: ACTION
+        action: COMPUTE
+        target: 'Pure source validerPeriodeInnenforTilkjentytelse: validerUtfyltEndring, find matching-actor min/max
+          shares, then missing/outside interval FunksjonellFeil.'
+        with:
+          pair:
+            ref: $loop.linkedValidateChanges.item
+        result:
+          value:
+            type: Unit
+            nullable: false
+        evidence: &recipientQuery_flow_018
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+          handler: period/cause validation
+          lines:
+            start: 59
+            end: 123
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+          handler: branch validation guards
+          lines:
+            start: 126
+            end: 186
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+          handler: DELT_BOSTED source single selection
+          lines:
+            start: 307
+            end: 347
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+          handler: required fields and guarded periode
+          lines:
+            start: 82
+            end: 119
+        onFailure:
+        - when:
+            predicate: Actual source validation raises FunksjonellFeil.
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: current selected source
+              lines:
+                start: 59
+                end: 128
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+              handler: current selected source
+              lines:
+                start: 82
+                end: 105
+          handling: PROPAGATE
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: current selected source
+            lines:
+              start: 59
+              end: 128
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+            handler: current selected source
+            lines:
+              start: 82
+              end: 105
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+                removal calls are preserved, commit unknown.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              step: linkedRangeCheckedValidate
+              exception: FunksjonellFeil
+              reason: Actual source validation raises FunksjonellFeil.
+              propagation: Same source occurrence through this helper and actual FunksjonellFeil catch or propagation;
+                no second parent event.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+                handler: current selected source
+                lines:
+                  start: 59
+                  end: 128
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                handler: current selected source
+                lines:
+                  start: 82
+                  end: 105
+            failureCollections:
+            - ref: $steps.responseLinkedChanges.result.linkedFailures
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                  handler: validerTilgangTilBehandling
+                  lines:
+                    start: 64
+                    end: 87
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: recipientLog_writeRecipientLog
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                  handler: lagre
+                  lines:
+                    start: 626
+                    end: 631
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: lagre
+                lines:
+                  start: 626
+                  end: 631
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: deleteRecipient_deleteRecipientRecord
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at deleteRecipient and its source condition
+                  held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                  handler: fjernBrevmottaker
+                  lines:
+                    start: 44
+                    end: 55
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                handler: fjernBrevmottaker
+                lines:
+                  start: 44
+                  end: 55
+          control:
+            kind: PROPAGATE_FAILURE
+      onFailure:
+      - when:
+          predicate: Actual escaping FunksjonellFeil from this validation callback only
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+            lines:
+              start: 161
+              end: 168
+        handling: SOURCE_CATCH
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+          lines:
+            start: 161
+            end: 168
+        flow:
+        - id: linkedRangeCheckedFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Real catch return this.copy(andeler = emptyList()); retain all other fields; no database write.
+          with:
+            pair:
+              ref: $loop.linkedValidateChanges.item
+          result:
+            value:
+              type: EndretUtbetalingAndelMedAndelerTilkjentYtelse
+              nullable: false
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+            lines:
+              start: 161
+              end: 168
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+              removal calls are preserved, commit unknown.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          failureCollections:
+          - ref: $steps.responseLinkedChanges.result.linkedFailures
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: recipientLog_writeRecipientLog
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: lagre
+                lines:
+                  start: 626
+                  end: 631
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+              handler: lagre
+              lines:
+                start: 626
+                end: 631
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: deleteRecipient_deleteRecipientRecord
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                handler: fjernBrevmottaker
+                lines:
+                  start: 44
+                  end: 55
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+              handler: fjernBrevmottaker
+              lines:
+                start: 44
+                end: 55
+        control:
+          kind: NEXT
+        semantics: Preserve child occurrence; other Throwable escapes and aborts; source fallback is a value, not
+          an extra failure.
+    - id: linkedReasonChecked
+      kind: ACTION
+      action: COMPUTE
+      target: Actual utenAndelerVedValideringsfeil protected validation call.
+      with:
+        pair:
+          ref: $steps.linkedRangeChecked.result.value
+      result:
+        value:
+          type: EndretUtbetalingAndelMedAndelerTilkjentYtelse
+          nullable: false
+          normalFrom:
+            ref: $steps.linkedRangeChecked.result.value
+          caughtFrom:
+            ref: $steps.linkedReasonCheckedFallback.result.value
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+        lines:
+          start: 161
+          end: 168
+      flow:
+      - id: linkedReasonCheckedAssessment
+        kind: ACTION
+        action: READ
+        target: Actual findByBehandlingAndAktiv argument is evaluated inside second validation try; even when first
+          validation returned a copy with empty linked shares.
+        with:
+          behandlingId:
+            ref: $endpoint.inputs.behandlingId
+        result:
+          value:
+            type: Vilkårsvurdering
+            nullable: true
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current selected source
+          lines:
+            start: 22
+            end: 52
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current selected source
+          lines:
+            start: 54
+            end: 107
+        onFailure:
+        - when:
+            predicate: Actual query invocation raises FunksjonellFeil, if that is the actual boundary result; the
+              enclosing source catch matches only this type.
+            args: []
+            evidence: *recipientQuery_flow_017
+          handling: PROPAGATE
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: current selected source
+            lines:
+              start: 22
+              end: 52
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: current selected source
+            lines:
+              start: 54
+              end: 107
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+                removal calls are preserved, commit unknown.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              step: linkedReasonCheckedAssessment
+              reason: Actual FunksjonellFeil from second callback argument evaluation.
+              exception: FunksjonellFeil
+              propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+              evidence: *recipientQuery_flow_017
+            failureCollections:
+            - ref: $steps.responseLinkedChanges.result.linkedFailures
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                  handler: validerTilgangTilBehandling
+                  lines:
+                    start: 64
+                    end: 87
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: recipientLog_writeRecipientLog
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                  handler: lagre
+                  lines:
+                    start: 626
+                    end: 631
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: lagre
+                lines:
+                  start: 626
+                  end: 631
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: deleteRecipient_deleteRecipientRecord
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at deleteRecipient and its source condition
+                  held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                  handler: fjernBrevmottaker
+                  lines:
+                    start: 44
+                    end: 55
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                handler: fjernBrevmottaker
+                lines:
+                  start: 44
+                  end: 55
+          control:
+            kind: PROPAGATE_FAILURE
+        - when:
+            predicate: Actual persistence/query failure other than FunksjonellFeil at this declared @Query boundary.
+              No hidden business guard or arbitrary getter failure is inferred.
+            args: []
+            evidence: *recipientQuery_flow_017
+          handling: PROPAGATE
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: current selected source
+            lines:
+              start: 22
+              end: 52
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: current selected source
+            lines:
+              start: 54
+              end: 107
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+                removal calls are preserved, commit unknown.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: linkedReasonCheckedAssessment
+              reason: Actual persistence/query failure outside the explicitly distinguished FunksjonellFeil case;
+                no application business guard exists in these @Query declarations. Exact infrastructure subtype
+                is unobserved.
+              exception: Actual persistence/query Throwable other than FunksjonellFeil; precise subtype UNKNOWN
+              propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+              evidence: *recipientQuery_flow_017
+            failureCollections:
+            - ref: $steps.responseLinkedChanges.result.linkedFailures
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                  handler: validerTilgangTilBehandling
+                  lines:
+                    start: 64
+                    end: 87
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: recipientLog_writeRecipientLog
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                  handler: lagre
+                  lines:
+                    start: 626
+                    end: 631
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: lagre
+                lines:
+                  start: 626
+                  end: 631
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: deleteRecipient_deleteRecipientRecord
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at deleteRecipient and its source condition
+                  held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                  handler: fjernBrevmottaker
+                  lines:
+                    start: 44
+                    end: 55
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                handler: fjernBrevmottaker
+                lines:
+                  start: 44
+                  end: 55
+          control:
+            kind: PROPAGATE_FAILURE
+      - id: linkedReasonCheckedValidate
+        kind: ACTION
+        action: COMPUTE
+        target: 'Pure source validerÅrsak: null cause returns normally; otherwise DELT_BOSTED / ETTERBETALING_3ÅR
+          / ALLEREDE_UTBETALT / ENDRE_MOTTAKER select their actual validation. Does not validate linked-share presence.'
+        with:
+          endretUtbetalingAndel:
+            transform: SourcePairEndretUtbetalingAndel
+            args:
+            - ref: $steps.linkedRangeChecked.result.value
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+              handler: current selected source
+              lines:
+                start: 22
+                end: 52
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+              handler: current selected source
+              lines:
+                start: 54
+                end: 107
+          vilkårsvurdering:
+            ref: $steps.linkedReasonCheckedAssessment.result.value
+        result:
+          value:
+            type: Unit
+            nullable: false
+        evidence: *recipientQuery_flow_018
+        onFailure:
+        - when:
+            predicate: Actual source validation raises FunksjonellFeil.
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+              handler: current selected source
+              lines:
+                start: 59
+                end: 128
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+              handler: current selected source
+              lines:
+                start: 82
+                end: 105
+          handling: PROPAGATE
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: current selected source
+            lines:
+              start: 59
+              end: 128
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+            handler: current selected source
+            lines:
+              start: 82
+              end: 105
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+                removal calls are preserved, commit unknown.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: BUSINESS
+              step: linkedReasonCheckedValidate
+              exception: FunksjonellFeil
+              reason: Actual source validation raises FunksjonellFeil.
+              propagation: Same source occurrence through this helper and actual FunksjonellFeil catch or propagation;
+                no second parent event.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+                handler: current selected source
+                lines:
+                  start: 59
+                  end: 128
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                handler: current selected source
+                lines:
+                  start: 82
+                  end: 105
+            failureCollections:
+            - ref: $steps.responseLinkedChanges.result.linkedFailures
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                  handler: validerTilgangTilBehandling
+                  lines:
+                    start: 64
+                    end: 87
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: recipientLog_writeRecipientLog
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                  handler: lagre
+                  lines:
+                    start: 626
+                    end: 631
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: lagre
+                lines:
+                  start: 626
+                  end: 631
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: deleteRecipient_deleteRecipientRecord
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at deleteRecipient and its source condition
+                  held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                  handler: fjernBrevmottaker
+                  lines:
+                    start: 44
+                    end: 55
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                handler: fjernBrevmottaker
+                lines:
+                  start: 44
+                  end: 55
+          control:
+            kind: PROPAGATE_FAILURE
+        - when:
+            predicate: DELT_BOSTED non-applicant with nonnull assessment/person reaches personResultater.single
+              and has zero/multiple actor matches; actual NoSuchElementException/IllegalArgumentException, not FunksjonellFeil.
+            args: []
+            evidence: *recipientQuery_flow_018
+          handling: PROPAGATE
+          handlerEvidence: *recipientQuery_flow_018
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Nonmatching source guard escapes both FunksjonellFeil-only wrappers; no later linked result
+                or DTO.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: linkedReasonCheckedValidate
+              reason: Actual single matching actor guard in finnDeltBostedPerioder.
+              exception: NoSuchElementException / IllegalArgumentException
+              propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+              evidence: *recipientQuery_flow_018
+            failureCollections:
+            - ref: $steps.responseLinkedChanges.result.linkedFailures
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: accessRemote_accessRequest
+                iterations: []
+              state: RETAINED
+              when:
+                predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                  exists on this path
+                args: []
+                evidence: &recipientQuery_flow_019
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                  handler: validerTilgangTilBehandling
+                  lines:
+                    start: 64
+                    end: 87
+              reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+                are independent
+              evidence: *recipientQuery_flow_019
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: recipientLog_writeRecipientLog
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                  commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: &recipientQuery_flow_020
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                  handler: lagre
+                  lines:
+                    start: 626
+                    end: 631
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence: *recipientQuery_flow_020
+            - effectRef:
+                definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+                effectId: deleteRecipient_deleteRecipientRecord
+                iterations: []
+              state: UNKNOWN
+              when:
+                predicate: This actual effect occurrence was reached at deleteRecipient and its source condition
+                  held; commit/rollback or remote acknowledgement not yet observed at this result boundary
+                args: []
+                evidence: &recipientQuery_flow_021
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                  handler: fjernBrevmottaker
+                  lines:
+                    start: 44
+                    end: 55
+              reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+                at this boundary.
+              evidence: *recipientQuery_flow_021
+          control:
+            kind: PROPAGATE_FAILURE
+      onFailure:
+      - when:
+          predicate: Actual escaping FunksjonellFeil from this validation callback only
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+            lines:
+              start: 161
+              end: 168
+        handling: SOURCE_CATCH
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+          lines:
+            start: 161
+            end: 168
+        flow:
+        - id: linkedReasonCheckedFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Real catch return this.copy(andeler = emptyList()); retain all other fields; no database write.
+          with:
+            pair:
+              ref: $steps.linkedRangeChecked.result.value
+          result:
+            value:
+              type: EndretUtbetalingAndelMedAndelerTilkjentYtelse
+              nullable: false
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+            lines:
+              start: 161
+              end: 168
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+              removal calls are preserved, commit unknown.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          failureCollections:
+          - ref: $steps.responseLinkedChanges.result.linkedFailures
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: recipientLog_writeRecipientLog
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: lagre
+                lines:
+                  start: 626
+                  end: 631
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+              handler: lagre
+              lines:
+                start: 626
+                end: 631
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: deleteRecipient_deleteRecipientRecord
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+                handler: fjernBrevmottaker
+                lines:
+                  start: 44
+                  end: 55
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+              handler: fjernBrevmottaker
+              lines:
+                start: 44
+                end: 55
+        control:
+          kind: NEXT
+        semantics: Preserve child occurrence; other Throwable escapes and aborts; source fallback is a value, not
+          an extra failure.
+    onEmpty: No body/call/failure/effect instances; ordinary collected result is [].
+    exit: Normal exhaustion only; actual failure escaping a body aborts this map and all later items.
+    onItemFailure:
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+        lines:
+          start: 161
+          end: 168
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached
+            removal calls are preserved, commit unknown.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        failureCollections:
+        - ref: $steps.responseLinkedChanges.result.linkedFailures
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: accessRemote_accessRequest
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+              exists on this path
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+            are independent
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: recipientLog_writeRecipientLog
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+              handler: lagre
+              lines:
+                start: 626
+                end: 631
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: lagre
+            lines:
+              start: 626
+              end: 631
+        - effectRef:
+            definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+            effectId: deleteRecipient_deleteRecipientRecord
+            iterations: []
+          state: UNKNOWN
+          when:
+            predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+              commit/rollback or remote acknowledgement not yet observed at this result boundary
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+              handler: fjernBrevmottaker
+              lines:
+                start: 44
+                end: 55
+          reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+            at this boundary.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+            handler: fjernBrevmottaker
+            lines:
+              start: 44
+              end: 55
+      control:
+        kind: PROPAGATE_FAILURE
+    collect:
+      values:
+        value:
+          ref: $steps.linkedReasonChecked.result.value
+        when: Body completed normally
+        order: SOURCE_ENCOUNTER_ORDER
+        failedItems: No partial normal return; collection unavailable when this loop fails
+    result:
+      values:
+        type: List<source-mapped-value>
+        nullable: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 22
+        end: 52
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 54
+        end: 107
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: utenAndelerVedValideringsfeil catches only FunksjonellFeil
+      lines:
+        start: 161
+        end: 168
+  onFailure:
+  - when:
+      predicate: TransactionBegin or TransactionExit own failure at the actually activated source service proxy
+        boundary only; excludes body child propagation.
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+    handling: PROPAGATE
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 22
+        end: 52
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 54
+        end: 107
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached removal
+          calls are preserved, commit unknown.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: responseLinkedChanges
+        exception: Actual failure at the evidenced computation or dependency call boundary
+        reason: TransactionBegin or TransactionExit own failure at the actually activated source service proxy boundary
+          only; excludes body child propagation.
+        propagation: Same source occurrence through this helper and actual FunksjonellFeil catch or propagation;
+          no second parent event.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current selected source
+          lines:
+            start: 22
+            end: 52
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: current selected source
+          lines:
+            start: 54
+            end: 107
+      failureCollections:
+      - ref: $steps.responseLinkedChanges.result.linkedFailures
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: recipientLog_writeRecipientLog
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: lagre
+            lines:
+              start: 626
+              end: 631
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+          handler: lagre
+          lines:
+            start: 626
+            end: 631
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: deleteRecipient_deleteRecipientRecord
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+            commit/rollback or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+            handler: fjernBrevmottaker
+            lines:
+              start: 44
+              end: 55
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+          handler: fjernBrevmottaker
+          lines:
+            start: 44
+            end: 55
+    control:
+      kind: PROPAGATE_FAILURE
+  - when:
+      predicate: An actual body child failure escapes this service invocation
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 22
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: current selected source
+        lines:
+          start: 54
+          end: 107
+    handling: PROPAGATE
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 22
+        end: 52
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+      handler: current selected source
+      lines:
+        start: 54
+        end: 107
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Current response helper prefix; no final response DTO on escaping failure. Previously reached removal
+          calls are preserved, commit unknown.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      failureCollections:
+      - ref: $steps.responseLinkedChanges.result.linkedFailures
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+            exists on this path
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: Confirmed remote effect/observation retained across later local failures; subsequent requests are
+          independent
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: recipientLog_writeRecipientLog
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at recipientLog and its source condition held; commit/rollback
+            or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: lagre
+            lines:
+              start: 626
+              end: 631
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+          handler: lagre
+          lines:
+            start: 626
+            end: 631
+      - effectRef:
+          definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+          effectId: deleteRecipient_deleteRecipientRecord
+          iterations: []
+        state: UNKNOWN
+        when:
+          predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+            commit/rollback or remote acknowledgement not yet observed at this result boundary
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+            handler: fjernBrevmottaker
+            lines:
+              start: 44
+              end: 55
+        reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+          at this boundary.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt
+          handler: fjernBrevmottaker
+          lines:
+            start: 44
+            end: 55
+    control:
+      kind: PROPAGATE_FAILURE
+  collect:
+    linkedFailures:
+      type: FailureCollection
+      sources:
+      - linkedJoinChanges
+      - linkedRangeCheckedValidate
+      - linkedRawChanges
+      - linkedRawShares
+      - linkedReasonCheckedAssessment
+      - linkedReasonCheckedValidate
+      - responseLinkedChanges
+      availability: REACHED_PREFIX
+- id: responseRemainingReads
+  kind: ACTION
+  action: READ
+  target: 'In order: currency-overpayment period DTOs, EEA-refund DTOs, letter recipient DTOs'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+- id: responseLeadingFields
+  kind: ACTION
+  action: COMPUTE
+  target: Constructor args behandlingId, steg, stegTilstand, status, resultat, automatic,type,kategori,underkategori,cause,time,changedBy,workingDistribution
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+    handler: Behandling
+    lines:
+      start: 94
+      end: 95
+  failure: steg getter uses behandlingStegTilstand.last() -> empty throws before subsequent constructor args
+- id: responseApplication
+  kind: DECISION
+  condition:
+    predicate: Active application != null
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/søknad/SøknadGrunnlag.kt
+      handler: SøknadGrunnlag
+      lines:
+        start: 43
+        end: 45
+  then:
+  - id: parseApplication
+    kind: ACTION
+    action: COMPUTE
+    target: objectMapper.readValue(stored application JSON,SøknadDTO)
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/søknad/SøknadGrunnlag.kt
+      handler: SøknadGrunnlag
+      lines:
+        start: 43
+        end: 45
+    failure: Invalid JSON/schema aborts response
+  else: []
+  merge: Next sibling when selected branch completes normally
+- id: responsePersons
+  kind: LOOP
+  over:
+    ref: $steps.responseInitialReads.result.persons
+  item: person
+  index: index
+  mode: SEQUENTIAL
+  evaluation: Active basis applicant/child list; missing basis -> []
+  body:
+  - id: personDto
+    kind: ACTION
+    action: COMPUTE
+    target: 'Person.tilRestPerson: single active identifier; register history mappings, address dates, optional
+      death date'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestPerson.kt
+      handler: RestPerson
+      lines:
+        start: 24
+        end: 33
+    result:
+      citizenships: 'Mapped registerhistorikk.statsborgerskap ?: []'
+    sourceTraceRef: reviews/stage-1-shared-response.yaml
+  - id: responseCitizenships
+    kind: LOOP
+    over:
+      ref: $steps.personDto.result.citizenships
+    item: citizenship
+    index: index
+    mode: SEQUENTIAL
+    evaluation: Mapped register-history citizenship objects; null/empty -> []
+    body:
+    - id: countryName
+      kind: ACTION
+      action: SYNC_CALL
+      target: StatsborgerskapService.hentLand -> IntegrasjonClient.hentLand (dailyCache)
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+        handler: IntegrasjonClient
+        lines:
+          start: 73
+          end: 88
+      sourceCallChain: Cache hit skips method guard/call; miss non-length3 -> Feil; otherwise GET codebook -> getDataOrThrow;
+        common error wrapper; no source retry
+      result:
+        country: String
+      externalEffects:
+      - id: countryName_countryCodebookRead
+        target: FAMILIE_INTEGRASJONER_API_URL/kodeverk/landkoder/{code}
+        action: Read country name
+        when: Response person/citizenship iteration, cache miss and code length3
+        evidence: *recipientQuery_flow_005
+    - id: mutateHistoryValue
+      kind: ACTION
+      action: COMPUTE
+      target: If returned lower-case name contains uoppgitt append original code; else capitalise; mutate DTO register-history
+        value only
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+        handler: PersongrunnlagService
+        lines:
+          start: 54
+          end: 62
+    onEmpty:
+      flow: []
+      meaning: No codebook lookup
+    exit:
+      normal: Continue next person/output field
+      early: No break
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: No later citizenship/person evaluated
+      completed: Memory projections not returned; previous remote/cache reads retained; earlier domain service commit
+        retained
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+      handler: PersongrunnlagService
+      lines:
+        start: 54
+        end: 62
+  onEmpty:
+    flow: []
+    meaning: persons=[]; no codebook calls
+  exit:
+    normal: Continue subsequent constructor args
+    early: No break
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Response aborts
+    completed: No response compensation for prior committed mutation; prior remote reads/cache survive
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+- id: responseAssessmentsAndBirthFilters
+  kind: ACTION
+  action: COMPUTE
+  target: Map optional assessment results or[]; each condition erVurdert=result!=IKKE_VURDERT || version>0. Then
+    query birth filters and map
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  sourceTraceRef: reviews/stage-1-shared-response.yaml
+- id: responseHasBasis
+  kind: DECISION
+  condition:
+    predicate: personBasis != null
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+      handler: VedtaksperiodeService
+      lines:
+        start: 505
+        end: 515
+  then:
+  - id: responsePaymentPeriods
+    kind: ACTION
+    action: COMPUTE
+    target: Injected default @Transactional share-combinator read -> timeline grouping and interval merge -> nonempty
+      payment periods/details; map grouped person shares
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+      handler: Utbetalingsperiode
+      lines:
+        start: 74
+        end: 97
+    sourceTraceRef: reviews/stage-1-shared-payment-response.yaml
+    failure: Combinator .periode guard, invalid timeline/date, or missing applicant/child matching any detail actor
+      -> abort response. Groups not matching person can yield null personIdent in person-share DTO.
+  else: []
+  merge: Next sibling when selected branch completes normally
+- id: responseTrailingFields
+  kind: ACTION
+  action: COMPUTE
+  target: 'In constructor order: changed-payment DTOs, nullable recovery/decision, competence maps then descending
+    fom, dual-control, active wait query+DTO, migration query, exchange maps, foreign maps, optional guardian, active
+    correction query/map, corrected-decision query/map, cached period/recipient/refund lists'
+  with:
+    linkedChanges:
+      ref: $steps.responseLinkedChanges.result.value
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+    handler: UtvidetBehandlingService
+    lines:
+      start: 68
+      end: 148
+  outputCatalogRef: reviews/stage-1-shared-response.yaml
+  nullableBranches: Each optional source maps only if nonnull; otherwise null. Source-generated lists stay nonnull
+    even empty. RestSettPåVent has only deadline/cause; no wait id. No top-level version.
+  completionRules: Competence six relevant fields and inactive-country adjustment; exchange date/rate two; foreign
+    amount three. Count full->OK/partial->UFULLSTENDIG/zero->IKKE_UTFYLT.
+  flow:
+  - id: linkedDtoMap
+    kind: LOOP
+    over:
+      ref: $steps.responseLinkedChanges.result.value
+    item: pair
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: linkedDto
+      kind: ACTION
+      action: COMPUTE
+      target: 'Actual tilRestEndretUtbetalingAndel: id, nullable active personIdent, prosent, fom/tom, cause, agreement/application
+        dates, reason, and erTilknyttetAndeler=andeler.isNotEmpty. No ordinary getter/default faults.'
+      with:
+        pair:
+          ref: $loop.linkedDtoMap.item
+      result:
+        value:
+          type: RestEndretUtbetalingAndel
+          nullable: false
+      evidence: &recipientQuery_flow_022
+      - &recipientQuery_flow_025
+        path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+        handler: tilRestEndretUtbetalingAndel constructor fields
+        lines:
+          start: 128
+          end: 141
+      - &recipientQuery_flow_026
+        path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+        handler: single active identifier
+        lines:
+          start: 62
+          end: 62
+      onFailure:
+      - when:
+          predicate: Actual nullable person/actor is present and active identifier single selection has zero or
+            multiple matches; ordinary getter reads without this source guard do not add events.
+          args: []
+          evidence: *recipientQuery_flow_022
+        handling: PROPAGATE
+        handlerEvidence: *recipientQuery_flow_022
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Linked DTO active-ID source guard failed; trailing constructor and HTTP response not completed.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: linkedDto
+            reason: Source activeFodselsnummer single guard.
+            exception: NoSuchElementException / IllegalArgumentException
+            propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+            evidence: *recipientQuery_flow_022
+          failureCollections:
+          - ref: $steps.responseLinkedChanges.result.linkedFailures
+          - ref: $steps.responseTrailingFields.result.mapperFailures
+          effectDisposition: &recipientQuery_flow_030
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: This real effect request at accessRemote was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &recipientQuery_flow_023
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *recipientQuery_flow_023
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: recipientLog_writeRecipientLog
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at recipientLog and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *recipientQuery_flow_003
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *recipientQuery_flow_003
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: deleteRecipient_deleteRecipientRecord
+              iterations: []
+            state: UNKNOWN
+            when:
+              predicate: This actual effect occurrence was reached at deleteRecipient and its source condition held;
+                commit/rollback or remote acknowledgement not yet observed at this result boundary
+              args: []
+              evidence: *recipientQuery_flow_004
+            reason: Local/task write belongs to recipientTx; source ordering retained. No commit or rollback assumed
+              at this boundary.
+            evidence: *recipientQuery_flow_004
+          - effectRef:
+              definitionRef: op.http.brevmottaker-controller.fjern-brevmottaker
+              effectId: countryName_countryCodebookRead
+              iterations:
+              - loopId: responsePersons
+                index:
+                  ref: $quantifiers.i0
+              - loopId: responseCitizenships
+                index:
+                  ref: $quantifiers.i1
+            state: RETAINED
+            when:
+              predicate: This real effect request at countryName was acknowledged successfully; no remote compensation
+                exists on this path
+              args: []
+              evidence: &recipientQuery_flow_024
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 73
+                  end: 88
+            reason: Confirmed remote effect/observation retained across later local failures; subsequent requests
+              are independent
+            evidence: *recipientQuery_flow_024
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: responsePersons
+                domain: REACHED_ITERATIONS
+              - variable: i1
+                loopId: responseCitizenships
+                domain: REACHED_ITERATIONS
+        control:
+          kind: PROPAGATE_FAILURE
+    onEmpty:
+      flow: []
+      meaning: Normal empty helper list maps to empty DTO list.
+    exit: Normal exhaustion only; retain source encounter order
+    onItemFailure:
+      handling: PROPAGATE
+      control:
+        kind: PROPAGATE_FAILURE
+      remaining: No later DTO mapping or trailing constructor arguments
+      flow: []
+    collect:
+      values:
+        value:
+          ref: $steps.linkedDto.result.value
+        when: Body completed normally
+        order: SOURCE_ENCOUNTER_ORDER
+        failedItems: No partial normal list on a thrown item
+    result:
+      values:
+        type: List<RestEndretUtbetalingAndel>
+        nullable: false
+    evidence: *recipientQuery_flow_022
+  - id: linkedDtoIntoResponse
+    kind: ACTION
+    action: COMPUTE
+    target: 'Continue the existing remaining constructor arguments in their original order after changed-payment
+      DTO mapping, then construct RestUtvidetBehandling. This bounded repair does not re-expand unrelated fields.
+      In constructor order: changed-payment DTOs, nullable recovery/decision, competence maps then descending fom,
+      dual-control, active wait query+DTO, migration query, exchange maps, foreign maps, optional guardian, active
+      correction query/map, corrected-decision query/map, cached period/recipient/refund lists'
+    with:
+      endretUtbetalingAndeler:
+        ref: $steps.linkedDtoMap.result.values
+    result:
+      dto:
+        type: RestUtvidetBehandling
+        nullable: false
+        semantics: Normal actual constructor result; the bound list is its endretUtbetalingAndeler argument. Other
+          existing response-field logic is preserved.
+    evidence: &recipientQuery_flow_031
+    - &recipientQuery_flow_027
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt
+      handler: path treatment response after delete service
+      lines:
+        start: 48
+        end: 60
+    - &recipientQuery_flow_028
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+      handler: source helper position and argument
+      lines:
+        start: 68
+        end: 102
+    - &recipientQuery_flow_029
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+      handler: linked-change DTO consumer
+      lines:
+        start: 125
+        end: 129
+  collect:
+    mapperFailures:
+      type: FailureCollection
+      sources:
+      - linkedDto
+      availability: REACHED_PREFIX
+  result:
+    mapperFailures:
+      type: FailureCollection
+      nullable: false
+    endretUtbetalingAndeler:
+      type: List<RestEndretUtbetalingAndel>
+      nullable: false
+      normalFrom:
+        ref: $steps.linkedDtoMap.result.values
+    dto:
+      type: RestUtvidetBehandling
+      nullable: false
+      normalFrom:
+        ref: $steps.linkedDtoIntoResponse.result.dto
+  onFailure:
+  - when:
+      predicate: Actual child mapper failure escapes this existing trailing field computation; no parent re-emission
+        and no read of an uncompleted DTO.
+      args: []
+      evidence:
+      - *recipientQuery_flow_025
+      - *recipientQuery_flow_026
+      - *recipientQuery_flow_027
+      - *recipientQuery_flow_028
+      - *recipientQuery_flow_029
+    handling: PROPAGATE
+    handlerEvidence:
+    - *recipientQuery_flow_025
+    - *recipientQuery_flow_026
+    - *recipientQuery_flow_027
+    - *recipientQuery_flow_028
+    - *recipientQuery_flow_029
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Response failed after removal/helper; actual earlier reads/writes and caught validation failures
+          remain recorded.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      failureCollections:
+      - ref: $steps.responseLinkedChanges.result.linkedFailures
+      - ref: $steps.responseTrailingFields.result.mapperFailures
+      effectDisposition: *recipientQuery_flow_030
+    control:
+      kind: PROPAGATE_FAILURE
+- id: response
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Removal and path-treatment response enrichment returned normally; actual caught linked-validation
+        failures remain diagnostics, not all-links-valid or commit proof.
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition: *recipientQuery_flow_030
+    failureCollections:
+    - ref: $steps.responseLinkedChanges.result.linkedFailures
+    - ref: $steps.responseTrailingFields.result.mapperFailures
+  return:
+    transform: SourceResponseEntityOkRessursSuccess
+    args:
+    - ref: $steps.responseTrailingFields.result.dto
+    evidence: *recipientQuery_flow_031
+    semantics: Exact source expression ResponseEntity.ok(Ressurs.success(dto)); same normal DTO, no assumed wrapper
+      fields/wire serialization. Not a second operation or a claim about hidden library failures.
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  nextAction: Stop after bounded RS-FACT-RESPONSE-BINDING repair; existing source-flow uses retained with explicit
+    dependency/wire/commit limits.
+  semanticEvidence: reviews/stage-2-batch-0.yaml#/records/1
+  sourceSemanticCheck:
+    status: INTERNAL_REVIEWED_WITH_LIMITS
+    date: '2026-11-03'
+    evidence: reviews/stage-2-batch-0.yaml#/records/1
+    scope: Only current linked-response helper input/normal list, two real validation catches, source guard failure/consumer
+      bindings and prior removal prefix reconciled. Prior nine-scope findings preserved; not a new whole Endpoint
+      review.
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: External Ressurs/DTO declaration, JSON wrapper fields and exact wire serialization, framework binding/proxy/cache
+    ordering depend on missing pinned dependencies.
+  evidenceBoundary: Repository sources and call sites traced; build metadata/dependency sources unavailable
+  blocking: true
+  scope: Downstream JSON field binding and runtime library guarantees
+  allowed: Source-declared request/response types and explicit repository control flow
+  forbidden: Assume /data or dependency fields; infer transaction activation from annotation alone
+  next: Supply pinned dependencies or actual wire/proxy configuration evidence
+  status: OPEN
+failureBoundary:
+  mapping: JwtTokenUnauthorizedException401; RolleTilgangskontrollFeil403; Feil/FunksjonellFeil use their httpStatus
+    (default200); RessursException passes remote status/body; Forbidden403; uncaught generic Exception500
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 1
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 1
+      end: 99
+objectIdentity:
+  target: Path behandlingId for permission/response, mottakerId for actual delete
+  ownership: NOT_VALIDATED between recipient.behandlingId and path behandlingId; log uses actual recipient parent
+  producedRecords:
+  - removal log
+  removedRecords:
+  - recipient by mottakerId
+sharedEnrichmentEvidence: reviews/stage-1-shared-response.yaml

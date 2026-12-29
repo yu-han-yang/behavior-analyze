@@ -1,0 +1,305 @@
+sourceSemanticGraphFormat:
+  version: "1.0"
+  purpose: Shared, source-identifiable semantic facts upstream of paths and Business Behavior.
+  document:
+    artifactKind: SOURCE_SEMANTIC_GRAPH_V1_PILOT
+    requiredFields:
+      - schemaVersion
+      - artifactKind
+      - projectRef
+      - lifecycleStatus
+      - sourceScopeRef
+      - reviewQueueRef
+      - operationGraphs
+      - aggregates
+      - reads
+      - writes
+      - interactions
+      - transactionRegions
+      - loops
+      - frameworkFacts
+      - sourceCensus
+    lifecycleStatusEnum:
+      - AUTHOR_SOURCE_TRACED
+      - PENDING_INDEPENDENT_REVIEW
+      - INDEPENDENTLY_VERIFIED
+      - REJECTED
+    lifecycleRules:
+      - Author mode accepts AUTHOR_SOURCE_TRACED and PENDING_INDEPENDENT_REVIEW.
+      - Release mode requires INDEPENDENTLY_VERIFIED, an empty review queue, and independentReview evidence.
+      - This pilot must remain PENDING_INDEPENDENT_REVIEW.
+
+  sourceIdentity:
+    requiredFields: [sourcePath, enclosingSymbol, sourceRange, semanticRole]
+    idAlgorithm: sha256(sourcePath + "#" + enclosingSymbol + ":" + sourceRange + ":" + semanticRole), first 16 hex
+    forbiddenIdInputs: [scenarioId, behaviorId, enumerationOrder]
+
+  operationGraph:
+    requiredFields: [operationRef, kind, sourceSymbol, entryNodeRef, nodeRefs, edgeRefs]
+    kindEnum: [HTTP, TASK_DO]
+    rules:
+      - Exactly one graph exists for each pilot operationRef.
+      - Every listed node and edge belongs only to this graph.
+
+  node:
+    requiredFields:
+      - id
+      - operationRef
+      - kind
+      - sourceIdentity
+      - sourceLocation
+      - sourceSymbol
+      - inputs
+      - outputs
+      - proofOrigin
+    kindEnum:
+      - ENTRY
+      - VALIDATE
+      - READ
+      - LOCAL_CALL
+      - SERVICE_CALL
+      - COMPUTE
+      - WRITE
+      - INTERACTION
+      - EVENT_PUBLISH
+      - EVENT_LISTENER
+      - TASK_CREATE
+      - TASK_DO
+      - TASK_COMPLETION
+      - CATCH
+      - RETURN
+      - THROW
+    proofOriginEnum: [STATICALLY_EXTRACTED, MANUALLY_CONFIRMED_FROM_SOURCE, FRAMEWORK_CONTRACT, UNRESOLVED]
+    callFields: [calleeEntryRef, returnContinuationRef, resolutionStatus]
+    resolutionStatusEnum: [RESOLVED, UNRESOLVED]
+
+  edge:
+    requiredFields: [id, operationRef, from, to, kind, conditionRef, sourceLocation]
+    kindEnum:
+      - SEQUENTIAL
+      - TRUE_BRANCH
+      - FALSE_BRANCH
+      - EXCEPTION
+      - LOOP_ENTER
+      - LOOP_NEXT
+      - LOOP_EXIT
+      - CALL
+      - RETURN
+      - ASYNC_CONTINUATION
+    conditionalKinds: [TRUE_BRANCH, FALSE_BRANCH, EXCEPTION, LOOP_ENTER, LOOP_NEXT, LOOP_EXIT]
+    rule: Every conditional edge has conditionRef; scenario adjacency must reference an existing edge.
+
+  condition:
+    requiredFields:
+      - id
+      - operationRef
+      - expression
+      - sourceLocation
+      - valueDependencies
+      - outgoingEdgeRefs
+      - proofStatus
+    proofStatusEnum: [SOURCE_PROVEN, FRAMEWORK_PROVEN, UNRESOLVED]
+
+  aggregate:
+    requiredFields:
+      - aggregateRef
+      - type
+      - identityExpression
+      - identityEvidence
+      - instanceRoles
+      - stateDimensions
+    identityRule: Mutable state fields cannot participate in identityExpression.
+    requiredPresenceDomain: [NON_EXISTENT, CREATED, PERSISTED]
+
+  read:
+    requiredFields:
+      - id
+      - operationRef
+      - aggregateRef
+      - instanceRole
+      - stateDimension
+      - queryOrExpression
+      - sourceLocation
+      - producesPreStateFor
+      - proofOrigin
+
+  write:
+    requiredFields:
+      - id
+      - operationRef
+      - aggregateRef
+      - instanceRole
+      - stateDimension
+      - mechanism
+      - sourceLocation
+      - nodeRef
+      - preStateProofRefs
+      - proofOrigin
+    mechanismEnum:
+      - REPOSITORY_SAVE
+      - REPOSITORY_SAVE_AND_FLUSH
+      - DIRTY_CHECKING
+      - COLLECTION_ADD
+      - COLLECTION_REMOVE
+      - TASK_PERSIST
+    finiteTransitionFields: [from, to]
+    dynamicTransitionFields: [fromExpression, toExpression]
+    forbiddenValuePatterns: [CURRENT_*, REQUESTED_*, CONCRETE_*, "*_OR_*"]
+    rules:
+      - Every write has at least one valid preStateProofRef or one reciprocal unresolved review item.
+      - Creation uses NON_EXISTENT as the presence pre-state.
+
+  preStateProof:
+    requiredFields: [id, kind, sourceLocation, provesWriteRefs, expression]
+    kindEnum:
+      - QUERY_RESULT
+      - GUARD
+      - CONSTRUCTOR_DEFAULT
+      - FINITE_DOMAIN
+      - PREVIOUS_WRITE_IN_SAME_PATH
+      - FRAMEWORK_CONTRACT
+
+  interaction:
+    requiredFields:
+      - id
+      - operationRef
+      - callerNodeRef
+      - callerSourceLocation
+      - localClientComponent
+      - transport
+      - targetService
+      - operation
+      - purpose
+      - requestValueFlow
+      - responseValueFlow
+      - correlationBindings
+      - retryProofStatus
+      - idempotencyProofStatus
+      - compensationProofStatus
+      - pathRefs
+      - sourceEvidence
+    transportEnum: [HTTP, KAFKA, GRPC, TASK, IN_PROCESS]
+    operationRequiredFields: [kind, method, endpoint]
+    proofStatusEnum: [SOURCE_PROVEN, FRAMEWORK_PROVEN, UNRESOLVED, NOT_APPLICABLE]
+    rules:
+      - Semantic identity is caller callsite + client + transport + target + operation + purpose.
+      - Wrapper and transport evidence converge on one interaction.
+      - Local Spring events use IN_PROCESS framework facts, not remote interactions.
+
+  transactionRegion:
+    requiredFields:
+      - id
+      - operationRef
+      - kind
+      - entryNodeRef
+      - exitNodeRefs
+      - nodeRefs
+      - propagation
+      - rollbackOn
+      - noRollbackOn
+      - commitEvidence
+      - rollbackEvidence
+      - sourceEvidence
+      - proofStatus
+      - singletonReason
+    kindEnum: [REQUIRED, REQUIRES_NEW, TASK_FRAMEWORK, NON_TRANSACTIONAL, UNKNOWN]
+    proofStatusEnum: [SOURCE_PROVEN, FRAMEWORK_PROVEN, UNRESOLVED]
+    forbiddenKinds: [RETURN, THROW]
+    rules:
+      - Singleton regions require singletonReason.
+      - A graph in which every region is singleton is rejected unless every region has distinct source proof.
+      - External effects are listed separately from rollbackScope.
+
+  loop:
+    requiredFields:
+      - id
+      - operationRef
+      - headerNodeRef
+      - iterableValueRef
+      - itemIdentityRef
+      - enterEdgeRef
+      - nextEdgeRef
+      - exitEdgeRef
+      - itemBranchRefs
+      - zeroItemPathRef
+      - completedItemEffectRefs
+      - failurePositions
+      - sourceEvidence
+    failurePositionEnum: [FIRST_ITEM, MIDDLE_ITEM, LAST_ITEM]
+
+  frameworkFact:
+    requiredFields:
+      - id
+      - framework
+      - producerNodeRef
+      - consumerNodeRef
+      - causalityKind
+      - ordering
+      - retrySemantics
+      - sourceEvidence
+      - proofStatus
+    causalityKindEnum: [TASK_DISPATCH, COMPLETION_CALLBACK, EVENT_LISTENER, SCHEDULED_TRIGGER]
+    orderingEnum: [BEFORE_COMMIT, AFTER_COMMIT, ASYNC, UNKNOWN]
+    proofStatusEnum: [SOURCE_PROVEN, FRAMEWORK_PROVEN, UNRESOLVED]
+
+  sourceCandidate:
+    requiredFields:
+      - id
+      - operationRef
+      - kind
+      - sourceIdentity
+      - sourceLocation
+      - sourceSymbol
+      - excerptHash
+    kindEnum:
+      - METHOD_CALL
+      - BRANCH
+      - EARLY_RETURN
+      - THROW
+      - CATCH
+      - REPOSITORY_READ
+      - PERSISTENCE_WRITE
+      - DIRTY_CHECK_WRITE
+      - COLLECTION_WRITE
+      - OUTBOUND_CALL
+      - TASK_CREATE
+      - EVENT_PUBLISH
+      - TRANSACTION_BOUNDARY
+      - LOOP
+
+  adjudication:
+    requiredFields: [candidateRef, disposition, reason, sourceEvidence, graphRefs, reviewQueueRef]
+    dispositionEnum: [INCLUDED, EXCLUDED_WITH_SOURCE_REASON, UNRESOLVED_IN_REVIEW_QUEUE]
+    rules:
+      - Every extracted candidate has exactly one adjudication.
+      - Every unresolved disposition has exactly one reciprocal reviewQueueRef.
+
+  scenarioPath:
+    requiredFields:
+      - pathRef
+      - operationRef
+      - conditionRefs
+      - nodeRefs
+      - edgeRefs
+      - transitions
+      - interactionRefs
+      - transactionRegionRefs
+      - loopBindings
+      - outcome
+      - commitDisposition
+      - externalDurableEffects
+      - effectSignature
+    outcomeEnum: [SUCCESS, BUSINESS_REJECTION, TECHNICAL_FAILURE, RECOVERED, PARTIAL_SUCCESS, NO_LOCAL_CHANGE]
+    commitDispositionEnum: [COMMITTED, ROLLED_BACK, PARTIAL_COMMIT, NO_LOCAL_CHANGE, UNKNOWN]
+    signatureRule: IDs are removed; only normalized business facts are hashed.
+
+  reviewItem:
+    requiredFields: [id, operationRef, question, impact, neededEvidence, sourceEvidence, referencedBy]
+    rule: Review queue count is computed and cannot be hidden by a declared total.
+
+  validation:
+    graphToSource: true
+    sourceToGraph: true
+    authorAllowsExposedUnresolved: true
+    releaseRequiresIndependentReview: true
+    omittedCandidateIsError: true

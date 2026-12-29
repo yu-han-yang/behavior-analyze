@@ -1,0 +1,796 @@
+dslVersion: 0.2.1
+kind: Endpoint
+id: op.http.test-verktoy-controller.hent-begrunnelsetest-pa-behandling
+method: GET
+routes:
+- /internal/behandling/{behandlingId}/begrunnelsetest
+- /testverktoy/behandling/{behandlingId}/begrunnelsetest
+purpose: Read current/optional previous treatment facts and format source diagnostic test text for manual test authoring.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+  handler: TestVerktøyController.hentBegrunnelsetestPåBehandling
+  lines:
+    start: 133
+    end: 145
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Both aliases MAIN, @Unprotected; runtime preprod||dev controls success; disabled throws400 (different from task-test
+    no-op200)
+  unresolved:
+  - DEPENDENCY_RUNTIME
+inputs:
+- id: treatment
+  location: PATH
+  name: behandlingId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+      handler: TestVerktøyController
+      lines:
+        start: 133
+        end: 145
+  semantics: Lookup current treatment, no explicit person/case access check
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+    handler: TestVerktøyController
+    lines:
+      start: 133
+      end: 145
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal response
+  semantics: 200 text or400 disabled environment
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+    handler: TestVerktøyController
+    lines:
+      start: 133
+      end: 145
+- id: text
+  location: RESPONSE_BODY
+  pointer: ''
+  type: String
+  nullable: false
+  availableWhen: Normal response
+  semantics: HTML pre/Gherkin-like diagnostic source text; no structured ID outputs
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+    handler: TestVerktøyController
+    lines:
+      start: 133
+      end: 145
+flow:
+- id: binding
+  kind: ACTION
+  action: READ
+  target: '@Unprotected declaration, bind path; global interceptor exact path matching version-dependent'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+    handler: TestVerktøyController
+    lines:
+      start: 133
+      end: 145
+- id: environment
+  kind: ACTION
+  action: COMPUTE
+  target: EnvService activeProfiles.any equals named profile; erDev=dev || postgres || dev-postgres-preprod; each
+    OR/any left-to-right short circuit
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/EnvService.kt
+    handler: EnvService
+    lines:
+      start: 9
+      end: 15
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/miljø/EnvironmentConfig.kt
+    handler: EnvironmentConfig
+    lines:
+      start: 5
+      end: 5
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/miljø/Profil.kt
+    handler: Profil
+    lines:
+      start: 3
+      end: 10
+  result:
+    preprod:
+      type: Boolean
+      nullable: false
+    dev:
+      type: Boolean
+      nullable: false
+    prod:
+      type: Boolean
+      nullable: false
+- id: enabledEnvironment
+  kind: DECISION
+  condition:
+    any:
+    - ref: $steps.environment.result.preprod
+    - ref: $steps.environment.result.dev
+  then:
+  - id: treatment
+    kind: ACTION
+    action: READ
+    target: BehandlingHentOgPersisterService.hent -> nullable SELECT or Feil
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+      handler: TestVerktøyService
+      lines:
+        start: 48
+        end: 50
+    result:
+      current:
+        type: Behandling
+        nullable: false
+  - id: previous
+    kind: ACTION
+    action: READ
+    target: Same-case nonarchived treatments; activated<current and stepBEHANDLING_AVSLUTTET&&!henlagt, max activation;
+      nullable
+    with:
+      current:
+        ref: $steps.treatment.result.current
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/Behandlingutils.kt
+      handler: Behandlingutils
+      lines:
+        start: 20
+        end: 27
+    result:
+      previous:
+        type: Behandling
+        nullable: true
+  - id: currentBasis
+    kind: ACTION
+    action: READ
+    target: Active person basis current treatment !!; null -> NullPointerException
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonopplysningGrunnlagRepository.kt
+      handler: PersonopplysningGrunnlagRepository
+      lines:
+        start: 8
+        end: 9
+    result:
+      basis:
+        type: PersonopplysningGrunnlag
+        nullable: false
+  - id: previousBasis
+    kind: DECISION
+    condition:
+      predicate: previous!=null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+        handler: TestVerktøyService
+        lines:
+          start: 53
+          end: 54
+    then:
+    - id: readPreviousBasis
+      kind: ACTION
+      action: READ
+      target: Active previous basis !!; missing throws; else no previous reads
+      with:
+        previous:
+          ref: $steps.previous.result.previous
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonopplysningGrunnlagRepository.kt
+        handler: PersonopplysningGrunnlagRepository
+        lines:
+          start: 8
+          end: 9
+      result:
+        basis:
+          type: PersonopplysningGrunnlag
+          nullable: false
+    else: []
+    merge: Next sibling on normal branch completion
+    evidence: []
+  - id: assessment
+    kind: ACTION
+    action: READ
+    target: VilkårService.hentVilkårsvurderingThrows current active assessment required; read personResultater
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt
+      handler: VilkårService
+      lines:
+        start: 39
+        end: 46
+    result:
+      people:
+        type: Set<PersonResultat>
+        nullable: false
+  - id: previousAssessment
+    kind: DECISION
+    condition:
+      predicate: previous!=null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+        handler: TestVerktøyService
+        lines:
+          start: 57
+          end: 58
+    then:
+    - id: readPreviousAssessment
+      kind: ACTION
+      action: READ
+      target: Previous active assessment required only when previous exists
+      with:
+        previous:
+          ref: $steps.previous.result.previous
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt
+        handler: VilkårService
+        lines:
+          start: 39
+          end: 46
+    else: []
+    merge: Next sibling on normal branch completion
+    evidence: []
+  - id: grants
+    kind: ACTION
+    action: READ
+    target: Read all current treatment grants, including zero amounts
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+      handler: TestVerktøyService
+      lines:
+        start: 61
+        end: 61
+  - id: previousGrants
+    kind: DECISION
+    condition:
+      predicate: previous!=null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+        handler: TestVerktøyService
+        lines:
+          start: 61
+          end: 62
+    then:
+    - id: readPreviousGrants
+      kind: ACTION
+      action: READ
+      target: Read previous all grants
+      with:
+        previous:
+          ref: $steps.previous.result.previous
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+        handler: TestVerktøyService
+        lines:
+          start: 62
+          end: 63
+    else: []
+    merge: Next sibling on normal branch completion
+    evidence: []
+  - id: changes
+    kind: ACTION
+    action: READ
+    target: Read current endretUtbetalingRepository.findByBehandlingId
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+      handler: TestVerktøyService
+      lines:
+        start: 65
+        end: 65
+    result:
+      changes:
+        type: List<EndretUtbetalingAndel>
+        nullable: false
+  - id: previousChangesValue
+    kind: ACTION
+    action: READ
+    target: Nullable previous value from actual previous?.let repository read; absent prior yields null, no repository
+      call
+    with:
+      previous:
+        ref: $steps.previous.result.previous
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+      handler: TestVerktøyService
+      lines:
+        start: 65
+        end: 66
+    flow:
+    - id: previousChanges
+      kind: DECISION
+      condition:
+        predicate: previous!=null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+          handler: TestVerktøyService
+          lines:
+            start: 65
+            end: 66
+      then:
+      - id: readPreviousChanges
+        kind: ACTION
+        action: READ
+        target: Read previous changes
+        with:
+          previous:
+            ref: $steps.previous.result.previous
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+          handler: TestVerktøyService
+          lines:
+            start: 66
+            end: 67
+        result:
+          changes:
+            type: List<EndretUtbetalingAndel>
+            nullable: false
+      else: []
+      merge: Next sibling on normal branch completion
+      evidence: []
+    result:
+      changes:
+        type: List<EndretUtbetalingAndel>
+        nullable: true
+        normalBindings:
+        - when: previous!=null
+          from: $steps.readPreviousChanges.result.changes
+        - when: previous==null
+          literal: null
+  - id: competence
+    kind: ACTION
+    action: READ
+    target: Read current KompetanseRepository.finnFraBehandlingId direct treatment-id query
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseRepository.kt
+      handler: KompetanseRepository
+      lines:
+        start: 9
+        end: 10
+    result:
+      competence:
+        type: Collection<Kompetanse>
+        nullable: false
+  - id: previousCompetenceValue
+    kind: ACTION
+    action: READ
+    target: Nullable previous value from actual previous?.let repository read; absent prior yields null, no repository
+      call
+    with:
+      previous:
+        ref: $steps.previous.result.previous
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+      handler: TestVerktøyService
+      lines:
+        start: 69
+        end: 70
+    flow:
+    - id: previousCompetence
+      kind: DECISION
+      condition:
+        predicate: previous!=null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+          handler: TestVerktøyService
+          lines:
+            start: 69
+            end: 70
+      then:
+      - id: readPreviousCompetence
+        kind: ACTION
+        action: READ
+        target: Read previous competence
+        with:
+          previous:
+            ref: $steps.previous.result.previous
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseRepository.kt
+          handler: KompetanseRepository
+          lines:
+            start: 9
+            end: 10
+        result:
+          competence:
+            type: Collection<Kompetanse>
+            nullable: false
+      else: []
+      merge: Next sibling on normal branch completion
+      evidence: []
+    result:
+      competence:
+        type: Collection<Kompetanse>
+        nullable: true
+        normalBindings:
+        - when: previous!=null
+          from: $steps.readPreviousCompetence.result.competence
+        - when: previous==null
+          literal: null
+  - id: activeDecision
+    kind: ACTION
+    action: READ
+    target: VedtakService.hentAktivForBehandlingThrows current, then read stored decision periods by vedtak.id;
+      no period recalculation
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+      handler: TestVerktøyService
+      lines:
+        start: 73
+        end: 75
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/VedtakService.kt
+      handler: VedtakService
+      lines:
+        start: 24
+        end: 26
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeHentOgPersisterService.kt
+      handler: VedtaksperiodeHentOgPersisterService
+      lines:
+        start: 34
+        end: 35
+  - id: prepareText
+    kind: ACTION
+    action: COMPUTE
+    target: 'Generate source diagnostic test text: 2 random alphanumeric10 placeholders + date now; case/current/optional
+      previous IDs, actor/person/birth dates, assessments sorted fom and grouped composite result, all grants sorted
+      activeFNR/fom/tom'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+      handler: LagGyldigeBegrunnelserTestUtil
+      lines:
+        start: 21
+        end: 146
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+      handler: LagGyldigeBegrunnelserTestUtil
+      lines:
+        start: 148
+        end: 168
+  - id: changesToText
+    kind: LOOP
+    over:
+      transform: PreviousThenCurrentChangedRows
+      args:
+      - ref: $steps.previousChangesValue.result.changes
+      - ref: $steps.changes.result.changes
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+        handler: LagGyldigeBegrunnelserTestUtil
+        lines:
+          start: 169
+          end: 207
+    item: change
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: missingChangeFields
+      kind: DECISION
+      condition:
+        predicate: person/prosent/fom/tom/årsaks/søknadsdato missing OR null/empty begrunnelse; ordered source predicate
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+          handler: EndretUtbetalingAndel
+          lines:
+            start: 111
+            end: 121
+      then:
+      - id: emptyChange
+        kind: ACTION
+        action: COMPUTE
+        target: Construct TomEndretUtbetalingAndel; filterIsInstance<IUtfylt...> excludes from string
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+          handler: EndretUtbetalingAndel
+          lines:
+            start: 212
+            end: 218
+      else:
+      - id: splitResidence
+        kind: DECISION
+        condition:
+          predicate: årsak==DELT_BOSTED
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+            handler: EndretUtbetalingAndel
+            lines:
+              start: 219
+              end: 232
+        then:
+        - id: constructDiscardedSplit
+          kind: ACTION
+          action: COMPUTE
+          target: Construct Utfylt...DeltBosted with avtaletidspunkt!!; missing date throws even though object result
+            then discarded
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+            handler: EndretUtbetalingAndel
+            lines:
+              start: 219
+              end: 232
+        else: []
+        merge: Next sibling on normal branch completion
+      - id: fullChange
+        kind: ACTION
+        action: COMPUTE
+        target: Construct base UtfyltEndretUtbetalingAndel, include row actor/id/month bounds/årsaks/prosent; helper
+          does not call periode validation fom<=tom here
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+          handler: EndretUtbetalingAndel
+          lines:
+            start: 234
+            end: 247
+      merge: Next sibling on normal branch completion
+    onEmpty:
+      flow: []
+      meaning: No changed-payment section rows
+    exit:
+      normal: Exhaust collection then continue next sibling
+      early: None unless body explicitly terminates
+    onItemFailure:
+      handling: PROPAGATE no catch
+      completed: String not returned; no persistence
+      remaining: Skipped
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+      handler: LagGyldigeBegrunnelserTestUtil
+      lines:
+        start: 188
+        end: 207
+  - id: competenceToText
+    kind: LOOP
+    over:
+      transform: PreviousThenCurrentCompetence
+      args:
+      - ref: $steps.previousCompetenceValue.result.competence
+      - ref: $steps.competence.result.competence
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+        handler: LagGyldigeBegrunnelserTestUtil
+        lines:
+          start: 209
+          end: 247
+    item: competence
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: completeCompetence
+      kind: DECISION
+      condition:
+        predicate: fom && applicantActivity && otherParentActivity && applicantCountry && childResidenceCountry
+          && result nonnull && barnAktører nonempty; tom/otherParentCountry may be null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/domene/Kompetanse.kt
+          handler: Kompetanse
+          lines:
+            start: 109
+            end: 118
+      then:
+      - id: includeCompetence
+        kind: ACTION
+        action: COMPUTE
+        target: tilIKompetanse ->UtfyltKompetanse; include row, children actor IDs; nullable tom/country rendered
+          empty
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/domene/Kompetanse.kt
+          handler: Kompetanse
+          lines:
+            start: 181
+            end: 201
+      else:
+      - id: omitCompetence
+        kind: ACTION
+        action: COMPUTE
+        target: TomKompetanse excluded by filterIsInstance<UtfyltKompetanse>
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/domene/Kompetanse.kt
+          handler: Kompetanse
+          lines:
+            start: 196
+            end: 201
+      merge: Next sibling on normal branch completion
+    onEmpty:
+      flow: []
+      meaning: No competence rows/section
+    exit:
+      normal: Exhaust collection then continue next sibling
+      early: None unless body explicitly terminates
+    onItemFailure:
+      handling: PROPAGATE no catch
+      completed: No writes; partial text not returned
+      remaining: Skipped
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+      handler: LagGyldigeBegrunnelserTestUtil
+      lines:
+        start: 209
+        end: 248
+  - id: finishText
+    kind: ACTION
+    action: COMPUTE
+    target: Append persisted decision period fom/tom/type rows (blank expected justification placeholders for begrunnelsetest);
+      replace newline with System.lineSeparator in controller; no actual rule engine call/GT Behavior generation
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+      handler: LagGyldigeBegrunnelserTestUtil
+      lines:
+        start: 249
+        end: 263
+    result:
+      text:
+        type: String with <pre> diagnostic source fixture text
+        nullable: false
+  - id: success
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        code: null
+        meaning: 200 String diagnostic text only; IDs embedded in text not structured JSON
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition: []
+  else:
+  - id: disabled
+    kind: END
+    result:
+      http:
+        status: 400
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: FunksjonellFeil explicit BAD_REQUEST with source prod message
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: disabled
+        reason: "FunksjonellFeil explicit BAD_REQUEST with source prod message"
+        exception: FunksjonellFeil
+        propagation: "Uncaught at this explicit source throw; current exception escapes the owning handler/task path."
+        evidence:
+        - path: "src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt"
+          handler: "TestVerktøyController"
+          lines:
+            start: 133
+            end: 145
+      effectDisposition: []
+    raise:
+      exception: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+        handler: TestVerktøyController
+        lines:
+          start: 133
+          end: 145
+  merge: Enabled branch ends at success, disabled400 ends root
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+    handler: TestVerktøyController
+    lines:
+      start: 133
+      end: 145
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-TestVerktoy-text-generators.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+objectIdentity:
+  target: Current treatment + same-case prior closed step treatment; all related reads keyed by those IDs
+  requiredRecords: Current basis/active assessment/active decision required; previous equivalents required only
+    previous exists
+  ownershipValidation: No explicit TilgangService call or caller ownership guard
+  producedRecords: None; only diagnostic string
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyService.kt
+    handler: TestVerktøyService
+    lines:
+      start: 48
+      end: 132
+transforms:
+- name: PreviousThenCurrentChangedRows
+  inputs:
+  - position: 0
+    value:
+      ref: $steps.changes.result.changes
+  - position: 1
+    value:
+      ref: $steps.previous.result.previous
+  outputType: List<EndretUtbetalingAndel>
+  semantics: Evaluate actual previously read optional previous change list (null if no previous treatment) then
+    current list. Previous binding exists only guarded branch; empty previous branch contributes []. Helper recomputes
+    formatting map when nonempty section.
+  failure: Actual source property/collection/date/type failure propagates to nearest modeled catch
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+    handler: LagGyldigeBegrunnelserTestUtil
+    lines:
+      start: 188
+      end: 207
+- name: PreviousThenCurrentCompetence
+  inputs:
+  - position: 0
+    value:
+      ref: $steps.competence.result.competence
+  - position: 1
+    value:
+      ref: $steps.previous.result.previous
+  outputType: List<Kompetanse>
+  semantics: Actual previous optional fetched competence default empty then current; no transform-side repository
+    read.
+  failure: Actual source property/collection/date/type failure propagates to nearest modeled catch
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/vedtak/begrunnelser/LagGyldigeBegrunnelserTestUtil.kt
+    handler: LagGyldigeBegrunnelserTestUtil
+    lines:
+      start: 209
+      end: 248

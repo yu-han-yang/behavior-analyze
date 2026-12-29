@@ -1,0 +1,171 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.submit-treatment-for-decision",
+    "projectRef": "familie-ba-sak",
+    "name": "Submit treatment for decision",
+    "goal": "Create two-step control and move the treatment to decision; automatically approved variants continue to implementation.",
+    "trigger": {
+      "operationRef": "op.http.behandling-steg-controller.send-til-beslutter",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "manual-decision",
+        "kind": "MAIN",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "control": {
+            "aggregateRef": "Totrinnskontroll",
+            "instanceRef": "currentTwoStepControl",
+            "stateDimension": "decisionStatus"
+          }
+        },
+        "initialState": {
+          "treatment": "UTREDES",
+          "control": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "create-control",
+            "kind": "TRANSITION",
+            "stateRef": "control",
+            "stateMutationRef": "sm-two-step-create-decision-status",
+            "from": "NON_EXISTENT",
+            "to": "PENDING",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#opprettTotrinnskontrollMedSaksbehandler"
+            ]
+          },
+          {
+            "id": "schedule-approval-work",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-submit-decision-tasks",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "move-to-decision",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-submit-status",
+            "from": "UTREDES",
+            "to": "FATTER_VEDTAK",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "FATTER_VEDTAK",
+          "control": "PENDING"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+        ]
+      },
+      {
+        "id": "automatic-decision",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "control": {
+            "aggregateRef": "Totrinnskontroll",
+            "instanceRef": "currentTwoStepControl",
+            "stateDimension": "decisionStatus"
+          }
+        },
+        "initialState": {
+          "treatment": "UTREDES",
+          "control": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "create-control",
+            "kind": "TRANSITION",
+            "stateRef": "control",
+            "stateMutationRef": "sm-two-step-create-decision-status",
+            "from": "NON_EXISTENT",
+            "to": "PENDING",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#opprettTotrinnskontrollMedSaksbehandler"
+            ]
+          },
+          {
+            "id": "move-to-decision",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-submit-status",
+            "from": "UTREDES",
+            "to": "FATTER_VEDTAK",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter"
+            ]
+          },
+          {
+            "id": "approve-control",
+            "kind": "TRANSITION",
+            "stateRef": "control",
+            "stateMutationRef": "sm-two-step-approve-decision-status",
+            "from": "PENDING",
+            "to": "APPROVED",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+            ]
+          },
+          {
+            "id": "continue-to-implementation",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-approve-status",
+            "from": "FATTER_VEDTAK",
+            "to": "IVERKSETTER_VEDTAK",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+            ]
+          },
+          {
+            "id": "schedule-implementation-work",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-decide-follow-up-tasks",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "IVERKSETTER_VEDTAK",
+          "control": "APPROVED"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSendTilBeslutter"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.sendTilBeslutter"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

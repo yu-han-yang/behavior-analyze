@@ -1,0 +1,84 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.fagsak-status-schedule
+  projectRef: familie-ba-sak
+  name: Schedule Fagsak status refresh
+  goal: Create the persistent task that closes expired running Fagsak records.
+  triggers:
+  - operationRef: op.scheduled-job.fagsak-status-scheduler.oppdater-fagsak-statuser
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+  scenarios:
+  - id: enqueue-status-update-task
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: updateRunningFagsakStatusTask
+        stateDimension: taskState
+    initialState: &id002
+      task: NON_EXISTENT
+    steps:
+    - id: transition-1-task
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm.fagsak-status.enqueue-update
+      from: NON_EXISTENT
+      to: PENDING
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+    - id: persist-update-task
+      kind: CREATE_TASK
+      interactionRef: oi.persistent-task.src-main-kotlin-no-nav-familie-ba-sak-kjerne-fagsak-fagsakstatusscheduler.28.save
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+    finalState:
+      task: PENDING
+    outcome:
+      kind: ACCEPTED
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+  - id: skip-status-task-on-nonleader
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: updateRunningFagsakStatusTask
+        stateDimension: taskState
+    initialState: &id004
+      task: NON_EXISTENT
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: LeaderClient false prevents the taskRepository save.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+    finalState:
+      task: NON_EXISTENT
+    outcome:
+      kind: ACCEPTED
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-enqueue-status-update-task
+    condition: Source path for enqueue-status-update-task
+    sourceCondition: scenario arm enqueue-status-update-task
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - enqueue-status-update-task
+    evidence: *id003
+  - id: branch-2-skip-status-task-on-nonleader
+    condition: Source path for skip-status-task-on-nonleader
+    sourceCondition: scenario arm skip-status-task-on-nonleader
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - skip-status-task-on-nonleader
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

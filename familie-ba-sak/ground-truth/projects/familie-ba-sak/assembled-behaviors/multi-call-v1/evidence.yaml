@@ -1,0 +1,1491 @@
+revision: 07df01fce9192507bb9114e052e086fd794a44dc
+evidenceLevels:
+  PINNED_SOURCE: 固定源码。
+  EXISTING_TEST_SOURCE: 现有测试的源码与断言，本次未重跑。
+  OBSERVED_RUNTIME: 本次无实际 HTTP 或 worker 观测。
+runtimeProbes:
+  pausedState:
+    kind: PERSISTED_WAIT
+    rule: 独立读取 本地处理及活跃等待：SATT_PÅ_VENT，等待属于同一处理且原因与期限匹配。
+    readScope: 测试进程/只读，独立于 HTTP 请求事务。失败或缺席返回未确认。
+    sourceEvidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVent.kt
+      lines:
+        start: 18
+        end: 49
+      handler: Persisted wait row identity, ownership, flags and supported cause
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+      lines:
+        start: 25
+        end: 60
+      handler: Read active wait; persist pause within service transaction
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+      lines:
+        start: 62
+        end: 117
+      handler: Active wait consumption; adjust or deactivate and restore treatment
+      evidenceKind: PINNED_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentServiceTest.kt
+      lines:
+        start: 66
+        end: 102
+      handler: Existing service tests verify pause/resume and persisted status
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentServiceTest.kt
+      lines:
+        start: 203
+        end: 235
+      handler: Existing service test re-reads changed wait deadline
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+      lines:
+        start: 103
+        end: 138
+      handler: Expanded DTO projects active wait; wire access excluded
+      evidenceKind: PINNED_SOURCE
+  adjustedState:
+    kind: PERSISTED_WAIT
+    rule: 再次独立读取同一处理的活跃等待，状态 SATT_PÅ_VENT 且原因/期限已更新。 同一等待行 ID。
+    readScope: 测试进程/只读，独立于 HTTP 请求事务。失败或缺席返回未确认。
+    sourceEvidence: *id001
+  resumedState:
+    kind: PERSISTED_WAIT
+    rule: 独立读取同一处理为 UTREDES、无活跃等待；暂停时记录的同一行已失活且 tidTattAvVent 已记录。
+    readScope: 测试进程/只读，独立于 HTTP 请求事务。失败或缺席返回未确认。
+    sourceEvidence: *id001
+typedAdapters:
+  caseIdentity:
+    producerCall: getOrCreateCase
+    outputId: response
+    fields:
+      fagsakId: Long
+      ownerIdent: String
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: &id002
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 39
+        end: 58
+      handler: HTTP case producer and case reader
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 104
+        end: 125
+      handler: HTTP treatment consumer with explicit case id
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/TriggingAvAutobrev6og18ÅrTest.kt
+      lines:
+        start: 88
+        end: 101
+      handler: HTTP case creation, reads decoded id, creates treatment and verifies case
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/EndretUtbetalingAndelTest.kt
+      lines:
+        start: 144
+        end: 166
+      handler: Decoded case id is consumed without conversion and treatment is readable
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      lines:
+        start: 65
+        end: 76
+      handler: Consumer loads case by fagsakId
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+      lines:
+        start: 136
+        end: 140
+      handler: Ordinary creation can reuse/reset active treatment; creation fixture excludes it
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestFagsak.kt
+      lines:
+        start: 84
+        end: 89
+      handler: Minimal case id type
+      evidenceKind: PINNED_SOURCE
+    rule: 从既有客户端解码的 RestMinimalFagsak 取 Long id 和 søkerFødselsnummer。在本测试单一 canonical 身份夹具中验证案件归属。
+  createdTreatment:
+    producerCall: createTreatment
+    outputId: response
+    fields:
+      status: BehandlingStatus
+      steg: StegType
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id002
+    rule: 从成功 DTO 验证新建的普通手工处理状态及步骤。
+  knownCreated:
+    producerCall: createOnKnownCase
+    outputId: treatmentId
+    fields:
+      behandlingId: Long
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: &id003
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/TekniskEndringAvFødselshendelseTest.kt
+      lines:
+        start: 52
+        end: 89
+      handler: Existing treatment case id fixture, creation, case read by applicant and two treatments
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 60
+        end: 67
+      handler: Read case projection by applicant
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 104
+        end: 125
+      handler: Create a treatment with existing case id
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestFagsak.kt
+      lines:
+        start: 84
+        end: 97
+      handler: Case and lightweight treatments projection
+      evidenceKind: PINNED_SOURCE
+    rule: 从 typed Ressurs<RestUtvidetBehandling>.data.behandlingId 验证新处理关联。
+  knownCaseRead:
+    producerCall: readKnownCase
+    outputId: response
+    fields:
+      fagsakId: Long
+      treatmentCount: Integer
+      createdOnCase: Boolean
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id003
+    rule: 读取同一普通案件 ID 和处理清单，以同一已解码新处理 ID 查清单；既有测试断言一旧一新共两个处理。
+  submittedState:
+    producerCall: submit
+    outputId: response
+    fields:
+      behandlingId: Long
+      status: BehandlingStatus
+      steg: StegType
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: &id004
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 171
+        end: 176
+      handler: Submit via actual HTTP and unit query
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 201
+        end: 209
+      handler: Manual decision via separate authorization headers
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/JournalførOgBehandleFørstegangssøknadNasjonalTest.kt
+      lines:
+        start: 190
+        end: 222
+      handler: HTTP test submits from SYSTEM context, asserts FATTER_VEDTAK/BESLUTTE_VEDTAK, then approves as a
+        separate human
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      lines:
+        start: 305
+        end: 333
+      handler: Submission transaction; automatic branch directly invokes service
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt
+      lines:
+        start: 22
+        end: 68
+      handler: Same active review and distinct caseworker; approval state
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+      lines:
+        start: 25
+        end: 30
+      handler: Effective reviewer id uses validated Azure claims or the system fallback
+      evidenceKind: PINNED_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/WebSpringAuthTestRunner.kt
+      lines:
+        start: 76
+        end: 105
+      handler: Test caseworker and SYSTEM token helpers
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/AbstractVerdikjedetest.kt
+      lines:
+        start: 58
+        end: 67
+      handler: Existing journey submits as SYSTEM, then uses a different approver context
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/domene/Totrinnskontroll.kt
+      lines:
+        start: 64
+        end: 67
+      handler: Distinct effective human approval identity and explicit SYSTEM exception
+      evidenceKind: PINNED_SOURCE
+    rule: 从既有客户端解码的同一处理 DTO 确认实际人工复核状态。
+  decisionState:
+    producerCall: decide
+    outputId: response
+    fields:
+      behandlingId: Long
+      status: BehandlingStatus
+      steg: StegType
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id004
+    rule: 解码确认普通批准后的实际阶段；后台结果不作为断言。
+  journalCase:
+    producerCall: archiveIncoming
+    outputId: caseId
+    fields:
+      fagsakId: Long
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: &id005
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 51
+        end: 58
+      handler: HTTP case verification
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 70
+        end: 83
+      handler: HTTP journalization
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/JournalførOgBehandleFørstegangssøknadNasjonalTest.kt
+      lines:
+        start: 66
+        end: 104
+      handler: HTTP archive, verify success, convert returned ID, read case and assert treatment step
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+      lines:
+        start: 62
+        end: 68
+      handler: Reading resulting case with Long path id
+      evidenceKind: PINNED_SOURCE
+    rule: 解码 Ressurs<String>.data，按 Kotlin toLong 转成有符号 Long；缺席、无法解析或越界时停止。
+  archiveVerification:
+    producerCall: verifyArchivedCase
+    outputId: response
+    fields:
+      fagsakId: Long
+      status: FagsakStatus
+      activeStep: StegType
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id005
+    rule: 从 typed RestFagsak 校验案件 ID、状态及唯一活动处理步骤。
+  registrationTreatment:
+    producerCall: createForRegistration
+    outputId: response
+    fields:
+      behandlingId: Long
+      steg: StegType
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: &id006
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 104
+        end: 136
+      handler: Treatment creation and application registration HTTP methods
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/HenleggelseTest.kt
+      lines:
+        start: 118
+        end: 139
+      handler: Creates treatment then reads id and registers application with matching applicant
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/JournalførOgBehandleFørstegangssøknadNasjonalTest.kt
+      lines:
+        start: 103
+        end: 121
+      handler: Registrant advances to VILKÅRSVURDERING
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/SøknadDTO.kt
+      lines:
+        start: 7
+        end: 33
+      handler: Complete application and applicant/children DTOs
+      evidenceKind: PINNED_SOURCE
+    rule: 解码处理 ID，确认处于登记步骤。
+  registrationState:
+    producerCall: registerApplication
+    outputId: response
+    fields:
+      behandlingId: Long
+      status: BehandlingStatus
+      steg: StegType
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id006
+    rule: 检查同一处理的登记已推进至资格步骤。
+  changeBinding:
+    rule: 从已校验夹具取当前期间 ID、personIdent、含该期间的 DTO 列表。
+    fields:
+      vilkaarId: Long
+      personIdent: String
+      results: List<RestVilkårResultat>
+    sourceEvidence: &id007
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 138
+        end: 151
+      handler: Actual eligibility update and validation via HTTP
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 85
+        end: 89
+      handler: HTTP result derivation
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/JournalførOgBehandleFørstegangssøknadNasjonalTest.kt
+      lines:
+        start: 117
+        end: 163
+      handler: Apply ordered updates to unresolved conditions then validate and derive; assert result
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/VilkårsvurderingSteg.kt
+      lines:
+        start: 31
+        end: 53
+      handler: Eligibility prerequisites for advancement
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestPersonResultat.kt
+      lines:
+        start: 16
+        end: 40
+      handler: Full eligibility update DTO and item fields
+      evidenceKind: PINNED_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/Utils.kt
+      lines:
+        start: 87
+        end: 95
+      handler: Select payment period containing evaluation date or next period
+      evidenceKind: EXISTING_TEST_SOURCE
+  eligibleState:
+    producerCall: validateEligibility
+    outputId: response
+    fields:
+      behandlingId: Long
+      steg: StegType
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id007
+    rule: 解码 typed RestUtvidetBehandling，确认处理已到结果推导步骤。
+  derivedState:
+    producerCall: deriveResult
+    outputId: response
+    fields:
+      behandlingId: Long
+      steg: StegType
+      status: BehandlingStatus
+      payable: Boolean
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id007
+    rule: 如测试助手，按 periodeFom 排序，选择 fom <= evaluationDate < tom 的第一期，否则选择起点在 evaluationDate 之后的第一期，均缺席时金额 0。与 expectedMonthlyPayment
+      比较。
+  recoveryReady:
+    producerCall: deriveForRecovery
+    outputId: response
+    fields:
+      behandlingId: Long
+      steg: StegType
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: &id008
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 85
+        end: 89
+      handler: Derive result HTTP
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 153
+        end: 160
+      handler: Save recovery choice HTTP
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestTilbakekreving.kt
+      lines:
+        start: 5
+        end: 10
+      handler: Explicit non-null recovery request DTO
+      evidenceKind: PINNED_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/JournalførOgBehandleFørstegangssøknadNasjonalTest.kt
+      lines:
+        start: 147
+        end: 174
+      handler: Derives result and enters recovery, submits choice, verifies SEND_TIL_BESLUTTER
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/VurderTilbakekrevingSteg.kt
+      lines:
+        start: 18
+        end: 27
+      handler: Open recovery skips save yet advances step
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+      lines:
+        start: 63
+        end: 78
+      handler: Persist explicit choice and reason under treatment
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+      lines:
+        start: 84
+        end: 89
+      handler: Read this treatment recovery record
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt
+      lines:
+        start: 125
+        end: 133
+      handler: Project recovery choice to typed DTO
+      evidenceKind: PINNED_SOURCE
+    rule: 确认同一处理在追偿选择步骤。
+  recoveryRecorded:
+    producerCall: recordRecovery
+    outputId: response
+    fields:
+      behandlingId: Long
+      status: BehandlingStatus
+      steg: StegType
+      recoveryChoice: Tilbakekrevingsvalg
+      recoveryReason: String
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id008
+    rule: 确认同一处理进入提交步骤，且从 repository 投影的 tilbakekreving.valg 与 begrunnelse 匹配实际请求。缺失时不能确认保存。
+  draftId:
+    producerCall: createDraft
+    outputId: response
+    fields:
+      behandlingId: Long
+      changeId: Long
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: &id009
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 178
+        end: 189
+      handler: Two actual HTTP requests with typed draft id
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/EndretUtbetalingAndelTest.kt
+      lines:
+        start: 85
+        end: 112
+      handler: Fills newly created draft with concrete period and reads updated list
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelController.kt
+      lines:
+        start: 36
+        end: 65
+      handler: Update checks editable treatment and path object id
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelController.kt
+      lines:
+        start: 97
+        end: 119
+      handler: Create blank draft for the current treatment
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestUtvidetBehandling.kt
+      lines:
+        start: 28
+        end: 35
+      handler: DTO list containing the change record
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/ekstern/restDomene/RestEndretUtbetalingAndel.kt
+      lines:
+        start: 8
+        end: 19
+      handler: Complete adjustment DTO
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+      lines:
+        start: 88
+        end: 116
+      handler: Domain-required period, reason and shared-residence date
+      evidenceKind: PINNED_SOURCE
+    rule: typed Ressurs<RestUtvidetBehandling>.data 中唯一 fom、tom 均为 null 的草稿的非空 Long id。
+  filledDraft:
+    producerCall: fillDraft
+    outputId: response
+    fields:
+      behandlingId: Long
+      matchesAdjustment: Boolean
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id009
+    rule: 在成功 DTO 定位相同草稿 ID，对照夹具的受理人、分配比例、期限和 DELT_BOSTED 理由。
+  dismissed:
+    producerCall: dismiss
+    outputId: response
+    fields:
+      behandlingId: Long
+      status: BehandlingStatus
+      steg: StegType
+      resultat: Behandlingsresultat
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: &id010
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/FamilieBaSakKlient.kt
+      lines:
+        start: 91
+        end: 103
+      handler: HTTP dismissal and log read
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/verdikjedetester/HenleggelseTest.kt
+      lines:
+        start: 39
+        end: 68
+      handler: HTTP dismiss incorrectly-created treatment and read log
+      evidenceKind: EXISTING_TEST_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+      lines:
+        start: 164
+        end: 192
+      handler: Dismissal branch and reason DTO
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt
+      lines:
+        start: 59
+        end: 71
+      handler: Dismissal writes a log for the same treatment
+      evidenceKind: PINNED_SOURCE
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+      lines:
+        start: 332
+        end: 344
+      handler: Persisted log includes treatment id, type and reason
+      evidenceKind: PINNED_SOURCE
+    rule: 核对同一处理的终止状态、步骤和原因。
+  dismissalLog:
+    producerCall: readDismissalLog
+    outputId: response
+    fields:
+      dismissalCount: Integer
+      distributionCount: Integer
+    availability: 已确认调用成功，并有已解码且身份匹配的数据。缺席、null、解码错误、歧义或转型失败均使相应非空字段缺席。
+    sourceEvidence: *id010
+    rule: typed Ressurs<List<Logg>> 按类型计数。既有测试确实执行查询，计数布尔 assertThat 未链式断言；以固定日志源码支持计数，仍需运行。
+acceptedRelations:
+- id: multi.wait.pause-adjust
+  behaviorRef: behavior.multi.treatment-wait
+  kind: TEST_DRIVEN
+  fromCall: place
+  toCall: adjustWait
+  requiredConsumerState: 独立读确认同一活跃等待，恢复还要通过等待状态校验。
+  parameterDependencies: 同一个 fixture Long；无跨响应字段。
+  fixture: 已提交 UTREDES、有效期限、授权和无并发 writer。
+  sourceEvidence: *id001
+  priorRelation: relation.existing-wait-to-update
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.wait.pause-resume
+  behaviorRef: behavior.multi.treatment-wait
+  kind: TEST_DRIVEN
+  fromCall: place
+  toCall: resume
+  requiredConsumerState: 独立读确认同一活跃等待，恢复还要通过等待状态校验。
+  parameterDependencies: 同一个 fixture Long；无跨响应字段。
+  fixture: 已提交 UTREDES、有效期限、授权和无并发 writer。
+  sourceEvidence: *id001
+  priorRelation: relation.existing-wait-to-resume
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.wait.adjust-resume
+  behaviorRef: behavior.multi.treatment-wait
+  kind: TEST_DRIVEN
+  fromCall: adjustWait
+  toCall: resume
+  requiredConsumerState: 独立读确认同一活跃等待，恢复还要通过等待状态校验。
+  parameterDependencies: 同一个 fixture Long；无跨响应字段。
+  fixture: 已提交 UTREDES、有效期限、授权和无并发 writer。
+  sourceEvidence: *id001
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.case.id-to-creation
+  behaviorRef: behavior.multi.case-to-treatment
+  kind: TEST_DRIVEN
+  fromCall: getOrCreateCase
+  toCall: createTreatment
+  requiredConsumerState: 案件可被新请求读取，且申请人与案件对应；后端仍单独鉴权、按活动处理规则创建。
+  parameterDependencies: getOrCreateCase.response → typed Ressurs.data.id，Long → Long identity；存在且核对 data.søkerFødselsnummer
+    归属后绑定 /fagsakId。
+  fixture: 普通首申，申请人/PDL/授权，独立 HTTP 事务。
+  sourceEvidence: *id002
+  priorRelation: relation.case-id-to-treatment
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.case.creation-to-lookup
+  behaviorRef: behavior.multi.known-case-treatment
+  kind: TEST_DRIVEN
+  fromCall: createOnKnownCase
+  toCall: readKnownCase
+  requiredConsumerState: 同一申请人唯一普通案件，查询返回结果包含已新增处理。
+  parameterDependencies: fagsakId 与 applicantIdent 从可信 fixtures 取得；创建输出 Long 仅用于核对清单成员。
+  fixture: 一笔已实施出生处理、普通案件、技术变更授权与 mock 依赖。
+  sourceEvidence: *id003
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.decision.submit-to-approve
+  behaviorRef: behavior.multi.manual-decision
+  kind: TEST_DRIVEN
+  fromCall: submit
+  toCall: decide
+  requiredConsumerState: 待人工审批步骤及状态可由 typed DTO 核实；消费端重新查活跃双人复核、验证另一身份。
+  parameterDependencies: 共同输入 behandlingId Long；提交响应实际 treatment id 与输入做相等校验；DTO GODKJENT、null、[]。
+  fixture: 合法理由、名下处理、两个经可信认证夹具核验的有效角色和办事单位；自动分支关闭。既有 HTTP 夹具为 SYSTEM 与人工复核员。
+  sourceEvidence: *id004
+  priorRelation: relation.submit-to-manual-decision
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.journal.archive-to-case-verification
+  behaviorRef: behavior.multi.archive-incoming
+  kind: TEST_DRIVEN
+  fromCall: archiveIncoming
+  toCall: verifyArchivedCase
+  requiredConsumerState: 读出此前归档创建的相同案件及待登记处理。
+  parameterDependencies: archiveIncoming.caseId ← typed Ressurs<String>.data；Kotlin String.toLong → GET path fagsakId。
+  fixture: 同一归档任务和文档、首次申请、外部服务 mock、单位与授权。
+  sourceEvidence: *id005
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.application.creation-to-registration
+  behaviorRef: behavior.multi.register-first-application
+  kind: TEST_DRIVEN
+  fromCall: createForRegistration
+  toCall: registerApplication
+  requiredConsumerState: REGISTRERE_SØKNAD、申请人和子女夹具有效。
+  parameterDependencies: createForRegistration.response typed DTO behandlingId Long → PATH；身份转换。DTO 申请人与创建输入相同。
+  fixture: 预置 fagsakId，首次普通处理、mock PDL、实际申请。
+  sourceEvidence: *id006
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.eligibility.edits-to-validation
+  behaviorRef: behavior.multi.eligibility-result
+  kind: TEST_DRIVEN
+  fromCall: updateCondition
+  toCall: validateEligibility
+  requiredConsumerState: 所有未判定条件均已更新且满足资格入口条件。
+  parameterDependencies: 同一 behandlingId；当前期间值由夹具提供。
+  fixture: 已登记普通申请，真实期间、人员身份、评估日期有效。
+  sourceEvidence: *id007
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.eligibility.validation-to-derivation
+  behaviorRef: behavior.multi.eligibility-result
+  kind: TEST_DRIVEN
+  fromCall: validateEligibility
+  toCall: deriveResult
+  requiredConsumerState: 已到 BEHANDLINGSRESULTAT；推导入口仍独立校验。
+  parameterDependencies: 相同 fixture Long，校验 typed 响应 ID 和实际步骤。
+  fixture: 普通补贴费率和当前或下一月可付数据。
+  sourceEvidence: *id007
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.recovery.result-to-local-choice
+  behaviorRef: behavior.multi.record-local-recovery-choice
+  kind: TEST_DRIVEN
+  fromCall: deriveForRecovery
+  toCall: recordRecovery
+  requiredConsumerState: 当前真实步骤 VURDER_TILBAKEKREVING；消费端复核请求。
+  parameterDependencies: 同一可信处理 Long；typed 结果用来核对实际步骤与 ID。
+  fixture: 已完成资格评估，普通首申，合法理由，无开放追偿且无先前本地选择。
+  sourceEvidence: *id008
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.payment.draft-to-fill
+  behaviorRef: behavior.multi.fill-payment-adjustment
+  kind: TEST_DRIVEN
+  fromCall: createDraft
+  toCall: fillDraft
+  requiredConsumerState: 同一处理已创建空草稿，且目标权益期间可调整。
+  parameterDependencies: typed response 中 endretUtbetalingAndeler 唯一空草稿 Long ID → PUT path；同一处理及夹具 DTO。
+  fixture: 无旧空草稿，已有初次评估结果；儿童、有效月份、分配比例和理由。
+  sourceEvidence: *id009
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+- id: multi.dismissal.dismiss-to-log-read
+  behaviorRef: behavior.multi.dismiss-and-verify
+  kind: TEST_DRIVEN
+  fromCall: dismiss
+  toCall: readDismissalLog
+  requiredConsumerState: 同一误建处理已终止；按处理 ID 查询日志。
+  parameterDependencies: 共同输入 Long，typed Ressurs<List<Logg>> 校验事件类型。
+  fixture: 可误建终止、无已有终止或分发记录；具有写和读取权限。
+  sourceEvidence: *id010
+  priorRelation: null
+  validationScope: 固定源码/既有测试源码，离线编排检查。本轮未执行 Kotlin/Spring HTTP。
+priorRelations:
+- id: relation.case-id-to-treatment
+  candidateId: candidate.open-case-and-treatment
+  kind: INDEPENDENT_REQUEST_DATA_DEPENDENCY
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.fagsak-controller.hent-eller-opprett-fagsak
+  toDefinition: op.http.behandling-controller.opprett-behandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/0
+  priorLimit: 源码支持类型与同值依赖；实际客户端串联、Ressurs JSON 路径和跨请求可见性未证。
+  status: ADOPTED_WITH_NEW_EVIDENCE
+  newRelation: multi.case.id-to-creation
+  scope: 采用该新版关系中的证据范围；旧版许可和限制保持原样。
+- id: relation.new-treatment-to-gosys
+  candidateId: candidate.open-case-and-treatment
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.behandling-controller.opprett-behandling
+  toDefinition: task.opprett-oppgave
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/1
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.first-treatment-to-infotrygd
+  candidateId: candidate.open-case-and-treatment
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.behandling-controller.opprett-behandling
+  toDefinition: task.send-start-behandling-infotrygd
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/2
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.birth-event-enqueue
+  candidateId: candidate.birth-event-handling
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: OBSERVATION_ONLY
+  priorDisposition: SAVE_OR_LAUNCH_OBSERVATION_ONLY
+  fromDefinition: op.http.behandling-controller.opprett-eller-oppdater-behandling-fra-hendelse
+  toDefinition: task.behandle-fodselshendelse
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/3
+  priorLimit: 修复并复核与目标 inputs 一致的版本化定义绑定。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.birth-test-enqueue
+  candidateId: candidate.birth-event-handling
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.test-verktoy-controller.motta-fodselshendelse
+  toDefinition: task.behandle-fodselshendelse
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/4
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.birth-manual-review
+  candidateId: candidate.birth-event-handling
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.behandle-fodselshendelse
+  toDefinition: task.opprett-vurder-fodselshendelse
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/5
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.birth-to-rate-update
+  candidateId: candidate.birth-event-handling
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.behandle-fodselshendelse
+  toDefinition: task.satsendring
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/6
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.birth-to-infotrygd-feed
+  candidateId: candidate.birth-event-handling
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.behandle-fodselshendelse
+  toDefinition: task.send-fodselsmelding-infotrygd
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/7
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.transition-benefit-enqueue
+  candidateId: candidate.transition-benefit-notice
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.vedtak-om-overgangsstonad-controller.handter-vedtak-om-overgangsstonad
+  toDefinition: task.vedtak-om-overgangsstonad
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/8
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.identity-event-enqueue
+  candidateId: candidate.identity-change-event
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.ident-controller.handter-pdl-hendelse
+  toDefinition: task.ident-hendelse
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/9
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.pension-export-enqueue
+  candidateId: candidate.pension-annual-export
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.pensjon-controller.bestill-personer-med-barnetrygd-for-gitt-ar-pa-kafka
+  toDefinition: continuation.hent-alle-identer-til-psys
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/10
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.existing-wait-to-update
+  candidateId: candidate.manage-treatment-wait
+  kind: INDEPENDENT_REQUEST_DATA_DEPENDENCY
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_ASSOCIATION_BETWEEN_INDEPENDENT_REQUESTS
+  fromDefinition: op.http.sett-pa-vent-controller.sett-behandling-pa-vent
+  toDefinition: op.http.sett-pa-vent-controller.oppdater-sett-behandling-pa-vent
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/11
+  priorLimit: 没有活跃记录时不采用关系，修改和恢复保留各自的源码失败；先前 POST 成功不解除后续校验。
+  status: ADOPTED_WITH_EXISTING_LIMITS
+  newRelation: multi.wait.pause-adjust
+  scope: 采用该新版关系中的证据范围；旧版许可和限制保持原样。
+- id: relation.existing-wait-to-resume
+  candidateId: candidate.manage-treatment-wait
+  kind: INDEPENDENT_REQUEST_DATA_DEPENDENCY
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_ASSOCIATION_BETWEEN_INDEPENDENT_REQUESTS
+  fromDefinition: op.http.sett-pa-vent-controller.sett-behandling-pa-vent
+  toDefinition: op.http.sett-pa-vent-controller.gjenoppta-behandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/12
+  priorLimit: 没有活跃记录时不采用关系，修改和恢复保留各自的源码失败；先前 POST 成功不解除后续校验。
+  status: ADOPTED_WITH_EXISTING_LIMITS
+  newRelation: multi.wait.pause-resume
+  scope: 采用该新版关系中的证据范围；旧版许可和限制保持原样。
+- id: relation.finance-run-enqueue
+  candidateId: candidate.finance-reconciliation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.konsistensavstemming-controller.kjor-konsistensavstemming
+  toDefinition: task.konsistensavstem-start
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/13
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.finance-dry-run-enqueue
+  candidateId: candidate.finance-reconciliation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.konsistensavstemming-controller.kjor-konsistensavstemming-uten-sending-til-okonomi
+  toDefinition: task.konsistensavstem-start
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/14
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.finance-start-to-finder
+  candidateId: candidate.finance-reconciliation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.konsistensavstem-start
+  toDefinition: task.konsistensavstem-find-periods
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/15
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.finance-start-to-close
+  candidateId: candidate.finance-reconciliation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.konsistensavstem-start
+  toDefinition: task.konsistensavstem-close
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/16
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.finance-finder-to-data
+  candidateId: candidate.finance-reconciliation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.konsistensavstem-find-periods
+  toDefinition: task.konsistensavstem-data
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/17
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.finance-data-to-close-state
+  candidateId: candidate.finance-reconciliation
+  kind: SHARED_PERSISTED_STATE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_OBSERVED_STATE_JOIN
+  fromDefinition: task.konsistensavstem-data
+  toDefinition: task.konsistensavstem-close
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/18
+  priorLimit: 空查询、仅见其它块、目标块未发送或不可用时均不采用该关系。close 保留独立源码守卫：先查未发送块并按源码延迟，再检查 Batch；空结果在 close 自身可继续。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.complaint-eligibility-to-create
+  candidateId: candidate.complaint-reassessment
+  kind: INDEPENDENT_REQUEST_DATA_DEPENDENCY
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.ekstern-klage-controller.kan-opprette-revurdering-klage
+  toDefinition: op.http.ekstern-klage-controller.opprett-revurdering-klage
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/19
+  priorLimit: 两端分别复核；实际客户端调用顺序和资格 JSON 路径未证明。
+  status: PENDING
+  closureConditions:
+  - 客户端选择先检查并获取成功且为 true 的资格 DTO；之后仍独立提交同一案件。
+  - 补足既有阻塞证据并逐用途重审。
+  - 投诉客户端实现/已签审流程及固定版本响应样本。
+- id: relation.submit-to-manual-decision
+  candidateId: candidate.decision-review-and-execution
+  kind: INDEPENDENT_REQUEST_DATA_DEPENDENCY
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.behandling-steg-controller.send-til-beslutter
+  toDefinition: op.http.behandling-steg-controller.iverksett-vedtak
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/20
+  priorLimit: 源码支持人工复核领域前提；真实的两个请求串联及状态可见性未证。
+  status: ADOPTED_WITH_NEW_EVIDENCE
+  newRelation: multi.decision.submit-to-approve
+  scope: 采用该新版关系中的证据范围；旧版许可和限制保持原样。
+- id: relation.decision-to-payment-task
+  candidateId: candidate.decision-review-and-execution
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.behandling-steg-controller.iverksett-vedtak
+  toDefinition: task.iverksett-mot-oppdrag
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/21
+  priorLimit: 源码及已审 flow 有保存操作；本 Endpoint 的 continuations 为空，缺少可用的版本化调度引用/绑定。
+  status: PENDING
+  closureConditions:
+  - 批准且实际选择 IVERKSETT_MOT_OPPDRAG。
+  - 对应分支被选中，构造所需值齐全，实际 Task 构造与 save 正常返回；独立 worker 还须实际收到并成功读取该 Task。
+  - 补足既有阻塞证据并逐用途重审。
+  - 修复 shared definition 的实际保存路径、continuationRef 与 typed with，复核范围仅限该分支。
+- id: relation.decision-to-archive-task
+  candidateId: candidate.decision-review-and-execution
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.behandling-steg-controller.iverksett-vedtak
+  toDefinition: task.journalfor-vedtaksbrev
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/22
+  priorLimit: 源码及已审 flow 有保存操作；本 Endpoint 的 continuations 为空，缺少可用的版本化调度引用/绑定。
+  status: PENDING
+  closureConditions:
+  - 批准且选 JOURNALFØR_VEDTAKSBREV，处理允许发决定信。
+  - 对应分支被选中，构造所需值齐全，实际 Task 构造与 save 正常返回；独立 worker 还须实际收到并成功读取该 Task。
+  - 补足既有阻塞证据并逐用途重审。
+  - 修复 shared definition 的实际保存路径、continuationRef 与 typed with，复核范围仅限该分支。
+- id: relation.decision-to-finalization-task
+  candidateId: candidate.decision-review-and-execution
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.behandling-steg-controller.iverksett-vedtak
+  toDefinition: task.ferdigstill-behandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/23
+  priorLimit: 源码及已审 flow 有保存操作；本 Endpoint 的 continuations 为空，缺少可用的版本化调度引用/绑定。
+  status: PENDING
+  closureConditions:
+  - 批准且选 FERDIGSTILLE_BEHANDLING，仅源码允许的技术变更或迁移日期更改。
+  - 对应分支被选中，构造所需值齐全，实际 Task 构造与 save 正常返回；独立 worker 还须实际收到并成功读取该 Task。
+  - 补足既有阻塞证据并逐用途重审。
+  - 修复 shared definition 的实际保存路径、continuationRef 与 typed with，复核范围仅限该分支。
+- id: relation.decision-to-finish-review-task
+  candidateId: candidate.decision-review-and-execution
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.behandling-steg-controller.iverksett-vedtak
+  toDefinition: task.ferdigstill-oppgaver
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/24
+  priorLimit: 源码及已审 flow 有保存操作；本 Endpoint 的 continuations 为空，缺少可用的版本化调度引用/绑定。
+  status: PENDING
+  closureConditions:
+  - 源码条件 !erManuellMigrering || !behandlingErAutomatiskBesluttet。
+  - 对应分支被选中，构造所需值齐全，实际 Task 构造与 save 正常返回；独立 worker 还须实际收到并成功读取该 Task。
+  - 补足既有阻塞证据并逐用途重审。
+  - 修复 shared definition 的实际保存路径、continuationRef 与 typed with，复核范围仅限该分支。
+- id: relation.automatic-decision-service-call
+  candidateId: candidate.decision-review-and-execution
+  kind: DIRECT_SHARED_SERVICE_CALL
+  priorResult: PASSED
+  priorDisposition: REUSED_IN_ORIGINAL_ROOT
+  fromDefinition: op.http.behandling-steg-controller.send-til-beslutter
+  toDefinition: op.http.behandling-steg-controller.iverksett-vedtak
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/25
+  priorLimit: 目标 HTTP 仅定位。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.payment-completion-hook
+  candidateId: candidate.payment-implementation
+  kind: FRAMEWORK_COMPLETION_HOOK
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_ENGINE_CALLBACK
+  fromDefinition: task.iverksett-mot-oppdrag
+  toDefinition: task.iverksett-mot-oppdrag.on-completion
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/26
+  priorLimit: 引擎未执行回调或 Task 不可用时不进入回调；单凭 doTask 正常返回不得断言引擎已调用。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.payment-status-completion-hook
+  candidateId: candidate.payment-implementation
+  kind: FRAMEWORK_COMPLETION_HOOK
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_ENGINE_CALLBACK
+  fromDefinition: task.status-fra-oppdrag
+  toDefinition: task.status-fra-oppdrag.on-completion
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/27
+  priorLimit: 引擎未执行回调或 Task 不可用时不进入回调；单凭 doTask 正常返回不得断言引擎已调用。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.payment-hook-to-status
+  candidateId: candidate.payment-implementation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.iverksett-mot-oppdrag.on-completion
+  toDefinition: task.status-fra-oppdrag
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/28
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.payment-hook-to-bisys
+  candidateId: candidate.payment-implementation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.iverksett-mot-oppdrag.on-completion
+  toDefinition: task.send-melding-til-bisys
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/29
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.status-to-decision-archive
+  candidateId: candidate.payment-implementation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.status-fra-oppdrag
+  toDefinition: task.journalfor-vedtaksbrev
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/30
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.status-to-recovery
+  candidateId: candidate.payment-implementation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.status-fra-oppdrag
+  toDefinition: task.iverksett-mot-familie-tilbake
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/31
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.status-to-finalization
+  candidateId: candidate.payment-implementation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.status-fra-oppdrag
+  toDefinition: task.ferdigstill-behandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/32
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.status-hook-to-statistics
+  candidateId: candidate.payment-implementation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: OBSERVATION_ONLY
+  priorDisposition: SAVE_OR_LAUNCH_OBSERVATION_ONLY
+  fromDefinition: task.status-fra-oppdrag.on-completion
+  toDefinition: task.publiser-vedtak-v2
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/33
+  priorLimit: 修复并复核与目标 inputs 一致的版本化定义绑定。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.payment-to-infotrygd-decision-feed
+  candidateId: candidate.payment-implementation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.iverksett-mot-oppdrag
+  toDefinition: task.send-vedtak-infotrygd
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/34
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.recovery-to-decision-archive
+  candidateId: candidate.payment-implementation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.iverksett-mot-familie-tilbake
+  toDefinition: task.journalfor-vedtaksbrev
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/35
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.send-treatment-letter-distribution
+  candidateId: candidate.send-treatment-letter
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.dokument-controller.send-brev
+  toDefinition: task.distribuer-dokument
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/36
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.send-treatment-letter-optional-preview
+  candidateId: candidate.send-treatment-letter
+  kind: DOMAIN_ASSOCIATION
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.dokument-controller.hent-forhandsvisning
+  toDefinition: op.http.dokument-controller.send-brev
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/37
+  priorLimit: 仅确认同一业务目标；无证据要求预览先于发送或字节一致。
+  status: PENDING
+  closureConditions:
+  - 操作人员确有预览需求并另行提交发送，两个请求各自满足条件。
+  - 补足既有阻塞证据并逐用途重审。
+  - 客户端调用路径或操作规范；若声称预览与发送一致，提供对应请求、状态快照和比较证据。
+- id: relation.manual-letter-wait-service
+  candidateId: candidate.send-treatment-letter
+  kind: DIRECT_SHARED_SERVICE_CALL
+  priorResult: PASSED
+  priorDisposition: REUSED_IN_ORIGINAL_ROOT
+  fromDefinition: op.http.dokument-controller.send-brev
+  toDefinition: op.http.sett-pa-vent-controller.sett-behandling-pa-vent
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/38
+  priorLimit: 目标 HTTP 仅定位。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.send-case-letter-distribution
+  candidateId: candidate.send-case-letter
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.dokument-controller.send-brev-pa-fagsak
+  toDefinition: task.distribuer-dokument
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/39
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.send-case-letter-optional-preview
+  candidateId: candidate.send-case-letter
+  kind: DOMAIN_ASSOCIATION
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.dokument-controller.hent-forhandsvisning-pa-fagsak
+  toDefinition: op.http.dokument-controller.send-brev-pa-fagsak
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/40
+  priorLimit: 仅确认同一业务目标；无证据要求预览先于发送或字节一致。
+  status: PENDING
+  closureConditions:
+  - 操作人员确有预览需求并另行提交发送，两个请求各自满足条件。
+  - 补足既有阻塞证据并逐用途重审。
+  - 客户端调用路径或操作规范；若声称预览与发送一致，提供对应请求、状态快照和比较证据。
+- id: relation.decision-pdf-write-read
+  candidateId: candidate.stored-decision-pdf
+  kind: INDEPENDENT_REQUEST_DATA_DEPENDENCY
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.dokument-controller.generer-vedtaksbrev
+  toDefinition: op.http.dokument-controller.hent-vedtaksbrev
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/41
+  priorLimit: 存在写后读的数据关系；实际调用顺序、存储提交和生成内容的读回身份未证。
+  status: PENDING
+  closureConditions:
+  - 调用者独立选择读回同一决定；读取时同一记录可见且存在 PDF。
+  - 补足既有阻塞证据并逐用途重审。
+  - 客户端/操作规程及同一决定跨请求可见性证据。
+- id: relation.payment-share-scan-dispatch
+  candidateId: candidate.inspect-payment-share-limit
+  kind: IN_MEMORY_DISPATCH
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_IN_MEMORY_BOUNDARY
+  fromDefinition: op.http.forvalter-controller.identifiser-utbetalinger-over100-prosent
+  toDefinition: continuation.forvalter.scan-over-100
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/42
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.payment-share-page-dispatch
+  candidateId: candidate.inspect-payment-share-limit
+  kind: IN_MEMORY_DISPATCH
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_IN_MEMORY_BOUNDARY
+  fromDefinition: continuation.forvalter.scan-over-100
+  toDefinition: continuation.forvalter.check-payment-page
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/43
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.rate-diagnostic-dispatch
+  candidateId: candidate.inspect-missing-rates
+  kind: IN_MEMORY_DISPATCH
+  priorResult: OBSERVATION_ONLY
+  priorDisposition: SAVE_OR_LAUNCH_OBSERVATION_ONLY
+  fromDefinition: op.http.satsendring-controller.finn-saker-uten-siste-sats
+  toDefinition: continuation.satsendring.find-missing-rates
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/44
+  priorLimit: 修复并复核与目标 inputs 一致的版本化定义绑定。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.rates-one-enqueue
+  candidateId: candidate.rate-update
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.satsendring-controller.utfor-satsendring-itask-pa-fagsak
+  toDefinition: task.satsendring
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/45
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.rates-many-enqueue
+  candidateId: candidate.rate-update
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.satsendring-controller.utfor-satsendring-itask-pa-fagsaker
+  toDefinition: task.satsendring
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/46
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.rates-identities-enqueue
+  candidateId: candidate.rate-update
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.satsendring-controller.utfor-satsendring-pa-liste-identer
+  toDefinition: task.satsendring
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/47
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.rates-test-enqueue
+  candidateId: candidate.rate-update
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.test-verktoy-controller.utfor-satsendring-pa-fagsak
+  toDefinition: task.satsendring
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/48
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.rate-precheck-to-sync
+  candidateId: candidate.rate-update
+  kind: INDEPENDENT_REQUEST_DATA_DEPENDENCY
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.satsendring-controller.kan-kjore-satsendring-pa-fagsak
+  toDefinition: op.http.satsendring-controller.utfor-satsendring-synkront-pa-fagsak
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/49
+  priorLimit: 资格查询只表明当时条件，客户端顺序与 Ressurs wire 未证。
+  status: PENDING
+  closureConditions:
+  - 调用者有意先查询同一案件；实际成功布尔值为 true；同步入口执行时仍满足权限和旧费率条件。
+  - 补足既有阻塞证据并逐用途重审。
+  - 客户端或操作规程和实际成功响应字段；消费端必须继续复查。
+- id: relation.aged-treatment-dismissal-enqueue
+  candidateId: candidate.schedule-aged-treatment-dismissal
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: OBSERVATION_ONLY
+  priorDisposition: SAVE_OR_LAUNCH_OBSERVATION_ONLY
+  fromDefinition: op.http.satsendring-controller.henlegg-behandlinger-med-lang-liggetid
+  toDefinition: task.henlegg-behandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/50
+  priorLimit: 单独修复并复审版本化根输入。生产节点只绑定 task，目标声明还要求 payload；实际 worker 在根内解码 task.payload。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.internal-reconciliation-enqueue
+  candidateId: candidate.internal-payment-reconciliation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.test-verktoy-controller.kjor-intern-konsistensavstemming
+  toDefinition: task.opprett-intern-konsistensavstemming
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/51
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.internal-reconciliation-chunk
+  candidateId: candidate.internal-payment-reconciliation
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.opprett-intern-konsistensavstemming
+  toDefinition: task.intern-konsistensavstemming
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/52
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.internal-reconciliation-finance-read
+  candidateId: candidate.internal-payment-reconciliation
+  kind: IN_MEMORY_DISPATCH
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_IN_MEMORY_BOUNDARY
+  fromDefinition: task.intern-konsistensavstemming
+  toDefinition: continuation.internkonsistens.fetch-latest-orders
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/53
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.autobrev-test-enqueue
+  candidateId: candidate.schedule-automatic-letters
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.test-verktoy-controller.kjor-scheduler-for-autobrev
+  toDefinition: task.autobrev
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/54
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.autobrev-age-enqueue
+  candidateId: candidate.schedule-automatic-letters
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: task.autobrev
+  toDefinition: task.send-autobrev-6-18
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/55
+  priorLimit: 消费端 review.extraction=IN_PROGRESS，未过契约第 7 节。
+  status: PENDING
+  closureConditions:
+  - 源码选择集合中有当前案件，先前的源码步骤正常结束。
+  - 对应分支被选中，构造所需值齐全，实际 Task 构造与 save 正常返回；独立 worker 还须实际收到并成功读取该 Task。
+  - 补足既有阻塞证据并逐用途重审。
+  - 定向复核定义实际追踪是否闭合；以有证据的 SOURCE_TRACED 定义和一致的个人记录重新评估。
+- id: relation.autobrev-supplement-enqueue
+  candidateId: candidate.schedule-automatic-letters
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.autobrev
+  toDefinition: task.send-autobrev-opphor-smabarn
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/56
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.wait-expiry-enqueue
+  candidateId: candidate.resume-expired-treatment-waits
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: op.http.test-verktoy-controller.ta-behandlinger-etter-ventefrist-av-vent
+  toDefinition: task.ta-behandlinger-etter-ventefrist-av-vent
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/57
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.expiry-resume-service-call
+  candidateId: candidate.resume-expired-treatment-waits
+  kind: DIRECT_SHARED_SERVICE_CALL
+  priorResult: PASSED
+  priorDisposition: REUSED_IN_ORIGINAL_ROOT
+  fromDefinition: task.ta-behandlinger-etter-ventefrist-av-vent
+  toDefinition: op.http.sett-pa-vent-controller.gjenoppta-behandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/58
+  priorLimit: 目标 HTTP 仅定位。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.decision-archive-to-ordinary-distribution
+  candidateId: candidate.archive-and-distribute-decision
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.journalfor-vedtaksbrev
+  toDefinition: task.distribuer-dokument
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/59
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.decision-archive-to-special-distribution
+  candidateId: candidate.archive-and-distribute-decision
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.journalfor-vedtaksbrev
+  toDefinition: task.distribuer-vedtaksbrev-til-institusjon-verge-eller-manuell-brev-mottaker
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/60
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.automatic-distribution-to-finalization
+  candidateId: candidate.archive-and-distribute-decision
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.distribuer-dokument
+  toDefinition: task.ferdigstill-behandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/61
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.distribution-address-fallback
+  candidateId: candidate.archive-and-distribute-decision
+  kind: EXPLICIT_TASK_SCHEDULE
+  priorResult: LIMITED
+  priorDisposition: CONDITIONAL_TASK_BOUNDARY
+  fromDefinition: task.distribuer-dokument
+  toDefinition: task.distribuer-dokument-pa-journalpost-id
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/62
+  priorLimit: 不采用该关系，保留生产端独立结果和已达效果；不向消费端传递缺席值。
+  status: RETAINED_AT_PRIOR_BOUNDARY
+- id: relation.tax-people-to-periods
+  candidateId: candidate.tax-benefit-reporting
+  kind: INDEPENDENT_REQUEST_DATA_DEPENDENCY
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.skatteetaten-controller.finn-personer-med-utvidet-barnetrygd
+  toDefinition: op.http.skatteetaten-controller.hent-perioder-med-utvidet-barnetrygd
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/63
+  priorLimit: 缺少税务客户端编排、外部 DTO wire 与同一数据模式的证据。
+  status: PENDING
+  closureConditions:
+  - 税务客户端有意选择人员；先成功解码本次同年度返回的具体标识，并满足期间查询自己的契约。
+  - 补足既有阻塞证据并逐用途重审。
+  - 固定版调用方或操作规程、请求/响应样本与各请求的 feature flag 观测。
+- id: relation.case-status-preview-to-update
+  candidateId: candidate.maintain-running-case-status
+  kind: DOMAIN_ASSOCIATION
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.forvalter-controller.finn-fagsaker-som-skal-avsluttes
+  toDefinition: op.http.forvalter-controller.oppdater-lopende-status-pa-fagsaker
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/64
+  priorLimit: 仅证明共享选择逻辑；更新入口不接收列表，不能承诺它更新上次观察到的完全相同集合。
+  status: PENDING
+  closureConditions:
+  - 操作人员可独立请求查询和更新；两次查询的当前状态均满足源码条件。
+  - 补足既有阻塞证据并逐用途重审。
+  - 操作规程只可证明操作员先后顺序；需要同一数据快照或受版本约束的接口才可证明集合相同。
+- id: relation.wait-statistics-to-independent-poll
+  candidateId: candidate.publish-case-statistics-outbox
+  kind: INDEPENDENT_OUTBOX_POLL
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.sett-pa-vent-controller.sett-behandling-pa-vent
+  toDefinition: continuation.saksstatistikk.send-pending
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/65
+  priorLimit: 源码证明发布和独立查询；缺少将本次请求绑定至具体可见 outbox 行的运行证据。
+  status: PENDING
+  closureConditions:
+  - 等待服务达到发布事件；listener 实际获得事件、写入相应记录，记录对独立 poll 可见且 sent timestamp 为空。
+  - leader gate 为真，查询返回该具体记录。
+  - 补足既有阻塞证据并逐用途重审。
+  - 事件派发/事务可见性、具体 row ID/functional UUID 与 poll 证据。
+- id: relation.prevalidation-to-treatment-result
+  candidateId: candidate.derive-treatment-result
+  kind: DOMAIN_ASSOCIATION
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.behandling-steg-controller.valider-behandlingsresultat
+  toDefinition: op.http.behandling-steg-controller.utled-behandlingsresultat
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/66
+  priorLimit: 源码证实相关业务用途；缺少跨请求编排与结果绑定证据。
+  status: PENDING
+  closureConditions:
+  - 只有操作者明确选择同一业务对象且后续入口的独立守卫满足时才考虑串联。
+  - 补足既有阻塞证据并逐用途重审。
+  - 客户端路径、成功 wire 与重新校验时的状态
+- id: relation.journal-archive-to-task-link
+  candidateId: candidate.archive-incoming-documents
+  kind: DOMAIN_ASSOCIATION
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.journalforing-controller.journalfor-v2
+  toDefinition: op.http.oppgave-controller.ferdigstill-oppgave-og-knytt-journalpost-til-behandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/67
+  priorLimit: 源码证实相关业务用途；缺少跨请求编排与结果绑定证据。
+  status: PENDING
+  closureConditions:
+  - 只有操作者明确选择同一业务对象且后续入口的独立守卫满足时才考虑串联。
+  - 补足既有阻塞证据并逐用途重审。
+  - 调用方/操作规程明确二者是否替代或先后，以及真实任务、归档、处理归属
+- id: relation.local-choice-to-manual-recovery
+  candidateId: candidate.assess-recovery
+  kind: DOMAIN_ASSOCIATION
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.behandling-steg-controller.lagre-tilbakekreving-og-ga-videre-til-neste-steg
+  toDefinition: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/68
+  priorLimit: 源码证实相关业务用途；缺少跨请求编排与结果绑定证据。
+  status: PENDING
+  closureConditions:
+  - 只有操作者明确选择同一业务对象且后续入口的独立守卫满足时才考虑串联。
+  - 补足既有阻塞证据并逐用途重审。
+  - 客户端/规程与远端返回的处理归属证据
+- id: relation.complaint-create-to-read
+  candidateId: candidate.manage-external-complaint
+  kind: DOMAIN_ASSOCIATION
+  priorResult: BLOCKED
+  priorDisposition: RETAINED_BLOCKED
+  fromDefinition: op.http.klage-controller.opprett-klage
+  toDefinition: op.http.klage-controller.hent-klagebehandlinger
+  priorAcceptanceRef: reviews/stage-5-acceptance.yaml#/relationships/69
+  priorLimit: 源码证实相关业务用途；缺少跨请求编排与结果绑定证据。
+  status: PENDING
+  closureConditions:
+  - 只有操作者明确选择同一业务对象且后续入口的独立守卫满足时才考虑串联。
+  - 补足既有阻塞证据并逐用途重审。
+  - 实际调用方的先后、创建后的远端可见性与同案件结果匹配；若取 HTTP 响应字段还须证明 wire。

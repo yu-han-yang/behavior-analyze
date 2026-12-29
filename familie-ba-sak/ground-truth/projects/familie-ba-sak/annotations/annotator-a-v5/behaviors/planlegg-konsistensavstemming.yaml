@@ -1,0 +1,134 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.planlegg-konsistensavstemming
+  projectRef: familie-ba-sak
+  name: Planlegg konsistensavstemming
+  goal: Ta en ledig batch og persistere startoppgave; returnere når ingen batch finnes.
+  triggers:
+  - operationRef: op.scheduled-job.konsistensavstemming-scheduler.utfor-konsistensavstemming
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+  scenarios:
+  - id: batch-picked
+    kind: MAIN
+    stateBindings:
+      batch:
+        aggregateRef: Batch
+        instanceRef: scheduledConsistencyBatch
+        stateDimension: status
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: scheduledConsistencyTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      batch: LEDIG
+      task: NON_EXISTENT
+    finalState:
+      batch: TATT
+      task: PERSISTED
+    steps:
+    - id: batch-taken
+      kind: TRANSITION
+      stateRef: batch
+      stateMutationRef: sm-batch-ledig-til-tatt
+      from: LEDIG
+      to: TATT
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt#lagreNyStatus
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-111
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-planlagt-konsistensavstemming
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#utførKonsistensavstemming
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+  - id: no-batch
+    kind: ALTERNATIVE
+    stateBindings:
+      batch:
+        aggregateRef: Batch
+        instanceRef: scheduledConsistencyBatch
+        stateDimension: status
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: scheduledConsistencyTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      batch: NON_EXISTENT
+      task: NON_EXISTENT
+    finalState:
+      batch: NON_EXISTENT
+      task: NON_EXISTENT
+    steps:
+    - id: return-without-batch
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+  branchCoverage:
+  - id: batch-found
+    condition: Ledig batch finnes.
+    sourceCondition:
+      kind: PREDICATE
+      expression: 'batchService.plukkLedigeBatchKjøringerFor(dato = now()) ?: return'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt:34
+    expectedInitialState:
+      batch: LEDIG
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-batch-ledig-til-tatt
+      - sm-task-planlagt-konsistensavstemming
+      interactionRefs:
+      - oi-111
+    disposition: SCENARIO
+    scenarioRefs:
+    - batch-picked
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+  - id: batch-missing
+    condition: Ingen ledig batch finnes og Elvis-uttrykket returnerer.
+    sourceCondition:
+      kind: EARLY_RETURN
+      expression: 'batchService.plukkLedigeBatchKjøringerFor(dato = now()) ?: return'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt:34
+    expectedInitialState:
+      batch: NON_EXISTENT
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - no-batch
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#KonsistensavstemmingScheduler.utførKonsistensavstemming
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

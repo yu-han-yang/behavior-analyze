@@ -1,0 +1,258 @@
+evidenceId: SHARED_DECISION_PERIODS
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope:
+- hentGrunnlagForVedtaksperioder
+- utledEndringstidspunkt
+- genererVedtaksperioder and all localhelpers
+- hentRestUtvidetVedtaksperiodeMedBegrunnelser
+- hentGyldigeBegrunnelserPerPerson and sourcefilter helpers
+- period persistence/standard/free-text mutations
+notAnIndependentEndpointDefinition: true
+basis:
+  order:
+  - Activepersonbasis required
+  - Activeassessment?.personresults or[]
+  - CaseType
+  - Competencerepository byactualtreatment
+  - Changed-paymentrepository byactualtreatment
+  - Grantsharerepository byactualtreatment
+  - StoredEFperiodread/previousdecidedpastmerge+futuresplit (NOEFremote here)
+  - Activeapplication parseJSON andfilterunregisteredincludedchildren else[]
+  converters: Changedmandatorymissing ->Tomfilteredout. ElseDELT_BOSTED constructs temporaryspecialwrapper with
+    agreement!! but doesNOTreturnit, then returns genericUtfylt; missingagreementcanthrow despitegenericfinal. No
+    fom<=tom validatorinconverter. Competencemandatoryfilled ->Utfylt elseTomfilteredout; source no ordinarytruth
+    validation added.
+personBasis:
+  selection: 'Requirebasis.søker and assessment.single matchingactor. Compute shifted ordinaryapplicanttimeline
+    (separates overlappinggeneralrejections), at-least-onechildfulfilled applicant+childordinary. Basis specialcase
+    erBarnSøker requires assessmentpersons.single then deepcopysplit two roles: UNDER18/BOR/GIFT onlychild,BOSATT/LOVLIG
+    both,UTVIDET onlyapplicant. Normalcase eachassessment actorbasis.person.single choosesactualrole; mapkeyactor+role.'
+  generalRejections: Perconditiontype withmorethan1row, rows explicitRejection &&bothdatesnull removedfrommain andbecome
+    alltime separate rejectedbasis. Single generalrejection remainsmain.
+  shift: 'Use fullresult shiftedtimeline: BORcurrentfirst sharedflag choosespreviouslast, elseifpreviouslast notfulfilled
+    usepreviouslast,elsecurrentfirst; under18crop. Applicant role excludesordinary unlessonlyapplicant+unregisteredchild,
+    thenall; retainsperiodonlyanychildfulfilled ORanyexplicitRejection. Childnormal combineswithapplicantordinary
+    whenone sideabsent usesother; specialchild keepsown. ANNENPART throwsFeil.'
+  entitlement: Nonemptyperiodconditionsrequired. Applicantrole allsameapplicant conditionsfulfilled; childrole requiresnormalchildordinary
+    +normalapplicantordinary even specialcase splitrole. Fulfilled ->requiresconditionlist andsharelist elseerror;
+    nonfulfilled keepsconditionlistor[] butdropscompetence/change/EF attachments. Filledcompbychildactor; filledchangebyactualpersonactor;
+    EF byactor.activeFNRsingle gatedsupplementpositive. Sharesbyactor/type→AndelFor wrapper. Drop leadingperiods
+    until fulfilledbasis ORexplicitrejection; doesnotpersist.
+  equality: AndelFor ignores nationalamount and ignoresratewhen payable0, otherwisecompares payable/type/percent/rate.
+    Conditioncomparison forgranted removesfom/tom→sets (includesactor,standardreasons/result/law/detailflags).
+changeDate:
+  entry: Endpointoverride Elvisreturnsbeforederivation; otherwise reloadtreatment→latestdecidedsamecase (notgenericpreviousmethod)→currentbasis→optionaloldbasis.
+  algorithm: 'Copyassessments fulfilledconditionsonly beforepersonbasis derivation (no otherassessments). Outerjoin
+    actor+role maps andcompare: granted requiresoldgranted &&conditions sansdates eq &&competence eq &&changedpayment
+    eq &&EFperiod eq &&sharesets eq; rejectedrequiresoldrejected &&fullconditionwrapperSET eq (datesretained); nullrequiresoldnull.
+    Peractor earliestfalsemonth.firstday; noneMAX; globalmin; emptymapreturnsMAX. No localwrite/overridepersist
+    inGET.'
+  failure: Missingapplicant/assessmentperson/cardinality/filledDELT_BOSTEDagreement!!/invalidtimeline/parse failures
+    propagate; logging-computation mayevaluate current/old timeline butno businesswrites.
+generation:
+  entry: Service updatePeriods @SpringTransactional injected activates; selfcall fromupdateOverride joinsouter.
+    DELETEoldperiods FIRST, thengetpreviousdecided andcurrent/oldbasis, thengenerator, validateALLgenerated beforeRepository.saveAll.
+    Generatedvalidationfailureafterbulkdelete followsactualoutertx, notautomaticindependentdelete.
+  early: resultFORTSATT_INNVILGET ORcause.erOmregningsårsak ->one FORTSATT_INNVILGET. Forcause OMREGNING6/18/SMÅBARN/OMREGNINGSMÅBARN
+    dates=currentmonthfirst throughmin currentcoveringshare.tom.lastday (noneerror); othercauses datesnull. No generalgenerator/unregisteredaddon
+    onthisearlybranch.
+  normal: Previouspersonbasisfirst elseempty, currentsecond. Endringoverride ElvisskipscomparisonelsepurechangeDate.
+    Build current/old peractorrole butonlyCURRENTkeys iterated forperiodgeneration; preservepriorbenefitsets andsourcezipFØR
+    toflagreduction bytype. Reductionformula !priorperiodcurrentgrant &&!thisperiodcurrentgrant &&!priorperiodoldgrant
+    &&thisperiodoldgrant. Mergeconsecutive rejectedperactor unlesscurrentreduction oranyexplicit rejection.
+  main: Keepcurrentrejectednonexplicit ORcurrentgranted ORreduction; combineallnonempty; filtertom>=changeDate (doesnotclipfom),
+    fold sortedrejectedperiods tolargerboundwithoutcheckingadjacency, ignoringsecondcontent as source; explicitrejections
+    separatelyonlyexplicitconditions splitbyactor thensamebounds grouping; overlappinggeneralrejections separatelyalltime.
+    Concatenate three sets then groupbybounds+whethercontainsgranted,flattencontent, sort. LastnoGranted&&!explicit
+    ->extendtomtoinfinity.
+  type: anycurrent.erInnvilget (grantedbasis &&changepercent!=0 ORcauseDELT_BOSTED) ->UTBETALING, orwithanyreduction
+    ->UTBETALING_MED_REDUKSJON; elseallcurrentexplicit ->AVSLAG; defaultOPPHØR. Emptyall canbevacuuouslytrue ifnonnull
+    emptycontent. Inheritselectedconditionstandardreasons splitnational/EEA asnewchildrows; nofritekstinherit.
+  unregistered: Ifnormalbranchunregisterednonempty findfirstperiodbothdatesnull,appendcasecategorynational/EEA unregisteredreason;
+    elseappendnewundatedAVSLAG withreason. No perunregisteredchildperiod duplication.
+projection:
+  readOrder: Loadtreatment. AVSLUTTET ->[] beforerequiringdecision/basis. Elseactive decisionrequired andbasisrequired
+    →persistedperiods query→linkedshares→mapdetails/reasons/freeText; no generatedperiod persistence inread.
+  details: AVSLAG emptydetails; FORTSATT lasttimelineperiod withstart<=currentmonth elsefirst, absenceFeil; payment/reduction/endret
+    requiresfirstsingle sourceverticalperiod coversFULL requestedfomtom (nullMINMAX), elseFeil; OPPHØR findexactstart
+    else[]. Detailconstructor actualbasisperson matchrequired; activeFNRsingle andpaymentlinkvalidation source evidence
+    sharedpayment.
+  validChoices: 'OnlystatusUTREDES &&periodlistnonempty: previousdecided→current/oldfullbasis→Sanitystd→EEA then
+    reasonproducer foreachperiod. OtherstatusskipsSanitychoices. Sortnonnullfom ascending+typesort thennullfomsourceorder;
+    DTO nationalreason+EEAreason,freeTextsortedpersistedid, actualid/date/type/details/validreason enumstrings.
+    Ifstatus!=UTREDES filterperiodswhose mergedreasonlistNONEMPTY andcopyvalidchoices=[]; freeTextonlyperiodremoved.
+    AVSLUTTET remains[].'
+reasonProducer:
+  entry: 'Compute explicitrejectionreasons FOREVERYbasis.person: requireassessmentperson.singlematchingactor, filterexplicitrows
+    thenfullshiftedtimelines/in-period, flattenstandardreasons→set. AVSLAG returns thismap immediately. Otherperiodtypes
+    derivecurrent/priorperiod/prior-treatment basisforeachperson; first() selected exceptundatedFORTSATT requirescurrentmonthsegment.single;
+    missing/duplicatefails.'
+  periodBasis: Eachbasis.person requiresassessment.single; excludeexplicitrejections fornormalreasonbasis, fullshiftedconditiontimelines.
+    Combine withshares(emptyifnone), filledcomp/change/EF(supplementpositivegate). Currentreasonbasisabsent ->emptyperiod
+    placeholder. Sourcepreviousperiodzip prependsnull-currentmonthsegmentthenzips; oldpersonmap lookup byPerson
+    equality (notautomaticactoridentitysubstitution). TypeOPPHØR/reduction classeskeepoptionaloldperiod; defaultsimplebasis
+    includesoldsmallchildflag.
+  continued: 'ForFORTSATT: filterSanity std andEEA bycasespecificvalgbarhet->exactcase (EEA defaultVALGBAR), matchingletterperiod
+    andresultINGEN_ENDRING. Nationalalsoactualrole orspecialchildcase thenallreasonconditiontypes matchfirstfulfilledrow/details;
+    emptyrequiredtypes vacuouslytrue. EEAcompetencematch sourcecurrentforincrease/nochange, previousforreduction/notgranted.
+    Returnunion withoutthemefilter inthisbranch.'
+  normalResult: 'Childneedsanyshares, applicantnot; entitled=ordinaryconditionspresentfulfilled AND(nochange ORpercent!=0
+    ORsharedcause). Decrease ifpreviousanytype no currentmatch&&previouspaid ORpercentdown ORratedown; increase
+    symmetric gained/currentpaid ORpercentup ORrateup. Ifentitled+childshares: includeincrease/nochange whenincrease
+    ORapplicant ORnochange; includedecreasewhenflag; includenochange if!inc&&!dec&&previousordinary. Else includeNOTGRANTED
+    plusdecreaseifflag. Priorresultlist (REDUCTION,INCREASE) iffpriorordinary&&paid else(REDUCTION,NOTGRANTED).'
+  nationalOrderedFilters: role (emptyunrestricted oractualtype orspecialcase), casespecific, relevantresult, excludeALLTID_AUTOMATISK,
+    exactletterperiod (FORTSATT legacyacceptedforNEW), excludepriorreduction/terminationtriggers. Thencondition+changedcause
+    conjunct ifbothconfigured; conditionsalone requiredecisiveconditions andnoEØS currentcondition unlessFELLES;
+    elsechangedcausematch. Unionseparate priorreductionbranch,priorterminationbranch,smallchildbranch,afterchangedbranch,eventbranch,
+    inthatorder; Map.plusRHSreplace duplicateenum (same sourcevalues).
+  decisive: 'Gainedfulfilledtypes=current-old; lost=old-current; changedcurrentfulfilledsameType singleOrNullold
+    &&wrapperneq. Ifcurrentordinary: increase→gained+changed+specialextendedtrigger(INNVILGET_BOR_ALENE_MED_BARN
+    andpriorandelerempty); nochange→changed; reduction/notgranted→lost+changed; nullresult→[]. Else onlylost forreduction/notgranted.
+    Allreasonrequiredtypes findfirstresult anddetailsetEQUALITY; UNDER18 alwaysdetailsmatch; UTVIDET excludesSMÅBARNtrigger.
+    Emptyreasonvilkår rejectedbeforedecisivefilter.'
+  priorBranches: ReductionrequiresReductionAcrossTreatmentsclass andconfiguredpriorreduction; lostfulfilledtype
+    list covers ALLreasonconditions (emptyalltrue) ORsourceoldsmallchildpresent/currentabsent&&smallchildtrigger.
+    TerminationrequiresOpphørclass+configured, matchinglostcondition/details AND(priorperiodnull ORpriorandelerfirstnull).
+  changed: Changeonlyconsideredifordinaryconditionsfulfilled. Configuredendringsaarsaker nonempty andnotafterchanged;
+    ALLconfiguredcauses mustequalactualreason. Sharedreasonpaymenttrigger irrelevant/nulltrue,SKAL_UTBETALES percent!=ZERO,SKAL_IKKE
+    opposite. Afterchanged requirespriorcauseallmatch &&currentcauseallNOTmatch; sharedprior alsoitspercenttrigger.
+  smallChild: Smallchildtrigger &&current/priorperiod/prior-treatmentpresence booleanmatching result flags ANDpresencechanged
+    acrossperiodortreatment. Reduce iff!current&&(prior||old);increase iffcurrent&&(!prior||!old); BOTH equal(reasonresultflags)
+    required.
+  events: Ifcurrentordinarynotfulfilled ->childdeathonly (actualBARN deathmonth+1==periodfommonth); else6birthdaymonth==fommonth
+    andanysourcecurrentbenefitrate satstypechangefom exact. StandardSatsType selection/sourceSatsService table/cutoff
+    preserved.
+  eea: Filterrelevantresult thenletterperiod; uniondecisiveconditionmatches (no explicitnationalrule),competencechanged&&matches(allotherParentActivity,countryNOelseNOTNO,result),
+    and extra nochange-relevant &&reasonresultINCREASE fromresult-only map. EEA notactualrolefilteredhere.
+  theme: Currentcompetence absent andpriorcompetencenonnull andanycurrentnationalamount!=0 (nullable!=0 true) ->NASJONAL;
+    elsecurrentorpriorcompetence ->EØS; defaultNASJONAL. Keepreason.themeexact orFELLES, then unionexplicitrejectionreasons
+    (notthemefiltered). Allpersonvalues flattenedtoSET; no writes/remote inproducer itself.
+mutations:
+  standard: 'Controlleractualparentquery→accessUPDATE→SAKSBEHANDLER→parseClassName$enum manually (missingseparatorIndexOutOfBounds;
+    badtypeFeil; badenumIllegalArgument). Service no@Transactional. Requireperiod; existingNATIONALavslagreasonapiNames
+    mustallpreserved amongnewnational+EEAavslagapiNames; oldEEA notrequiredbythisguard. Editableactualtreatment,activebasis,Sanitystd.
+    Mapnational: absentSanitydrop; satschangeguard sourceanysatsFOM ORanybasisPERSON6birthdaymonth (notchildtypefiltered).
+    Typeallowedguard ONLYnationalconstructor; EEAconstructedwithout equivalenttypeguard. ReplaceALLnationalcollection
+    thenALL EEAcollection (orphans). IfinputnationalanyENDRET_UTBETALING ->readlinkedshares then detailhelper trycatchException=>Funksjonell;
+    mutationsalreadyhappened. Finallypersistvalidation andsaveAll. No role/person/ownership guessedfromrequest.'
+  freeText: No@Transactional onservice. Loadperiodactualparent/editable. Wholelistnewchildrows(id0)/clearadd (emptydefaultclears);
+    no textlengthconstraint. ValidatebeforeRepository.saveAll; callercontrollerhasno outertransaction, so dirty-context/flushcontinuation
+    UNKNOWN.
+  validation: OPPHØR/AVSLAG &&nonemptyfreeText &&nationalempty &&EEAempty ->Funksjonell. TreatmentresultFORTSATT_INNVILGET
+    &&nonemptyfreeText &&NATIONALnonempty ->Funksjonell (doesNOTcount EEA insecondguard). Validatealllistitems BEFOREsaveAll.
+    Rolelifecyclechecks onactualwrites; replacementmayprecedefailingguard.
+  override: '@Tx: active decision bybodytreatment→editableactualtreatment→reloadtreatment.setoverrideDate→save(sendTilDvh=false)→samebean
+    @Tx updatePeriods (noproxynewboundary)→bulkdelete/generate/save. Doesnotpublishstatsdirectly; responseenrichment
+    afterproxyreturn canfailaftercommittedreplacement.'
+evidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+  handler: fun Behandling.hentGrunnlagForVedtaksperioder
+  lines:
+    start: 313
+    end: 327
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+  handler: fun utledGrunnlagTidslinjePerPerson
+  lines:
+    start: 78
+    end: 140
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+  handler: private fun lagGrunnlagForVilkårOgAndel
+  lines:
+    start: 360
+    end: 431
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/VedtaksperiodeGrunnlagForPerson.kt
+  handler: data class AndelForVedtaksperiode
+  lines:
+    start: 119
+    end: 178
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/EndringsTidspunktUtil.kt
+  handler: fun utledEndringstidspunkt
+  lines:
+    start: 22
+    end: 59
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/EndringsTidspunktUtil.kt
+  handler: private fun Map<AktørOgRolleBegrunnelseGrunnlag
+  lines:
+    start: 127
+    end: 155
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/VedtaksperiodeProdusent.kt
+  handler: fun genererVedtaksperioder
+  lines:
+    start: 43
+    end: 105
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/VedtaksperiodeProdusent.kt
+  handler: fun finnPerioderSomSkalBegrunnes
+  lines:
+    start: 125
+    end: 276
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/VedtaksperiodeProdusent.kt
+  handler: private fun kombinerGjeldendeOgForrigeGrunnlag
+  lines:
+    start: 284
+    end: 377
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+  handler: fun hentRestUtvidetVedtaksperiodeMedBegrunnelser
+  lines:
+    start: 383
+    end: 473
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtakBegrunnelseProdusent/VedtakBegrunnelseProdusent.kt
+  handler: fun VedtaksperiodeMedBegrunnelser.hentGyldigeBegrunnelserPerPerson
+  lines:
+    start: 61
+    end: 130
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtakBegrunnelseProdusent/VedtakBegrunnelseProdusent.kt
+  handler: private fun hentStandardBegrunnelser
+  lines:
+    start: 169
+    end: 288
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtakBegrunnelseProdusent/VedtakBegrunnelseProdusent.kt
+  handler: private fun hentEØSStandardBegrunnelser
+  lines:
+    start: 338
+    end: 436
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtakBegrunnelseProdusent/VedtakBegrunnelseProdusent.kt
+  handler: fun VedtaksperiodeMedBegrunnelser.finnBegrunnelseGrunnlagPerPerson
+  lines:
+    start: 644
+    end: 737
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtakBegrunnelseProdusent/VilkårFilterUtil.kt
+  handler: private fun finnUtgjørendeVilkår
+  lines:
+    start: 59
+    end: 155
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtakBegrunnelseProdusent/FortsattInnvilgetFilter.kt
+  handler: fun hentFortsattInnvilgetBegrunnelserPerPerson
+  lines:
+    start: 10
+    end: 45
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+  handler: fun oppdaterVedtaksperiodeMedStandardbegrunnelser
+  lines:
+    start: 126
+    end: 227
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+  handler: fun oppdaterVedtaksperiodeMedFritekster
+  lines:
+    start: 91
+    end: 112
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeUtil.kt
+  handler: fun validerVedtaksperiodeMedBegrunnelser
+  lines:
+    start: 65
+    end: 87
+evidenceRefs:
+- reviews/stage-1-shared-normal-calculation.yaml
+- reviews/stage-1-shared-payment-response.yaml
+- reviews/stage-1-shared-eligibility-timelines.yaml
+checks:
+  branches: Bothsides/orderedwhen/default/Elvis/earlyreturns traced
+  loops: Sequentialsourcecollection zero/first/middle/last/failure; timeline/window/fold selection source preserved;
+    purecalculation failure no partialpayload
+  effects: Actualserviceproxy/selfcall distinction; noTx standard/freeText mutation; batchvalidate-before-save anddirtymutation-before-error
+    retained
+  limits: Externalfpsaktimeline/Jackson/ORM/Unleash runtime pinnedversions unavailable, boundedUNKNOWN; actual visiblehelperchains
+    traced
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

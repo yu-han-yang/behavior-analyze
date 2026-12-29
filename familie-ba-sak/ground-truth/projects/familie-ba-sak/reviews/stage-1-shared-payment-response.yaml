@@ -1,0 +1,196 @@
+evidenceId: SHARED_PAYMENT_RESPONSE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+owner: domain_endpoints
+notAnIndependentEndpointDefinition: true
+scope:
+- finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+- finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+- mapTilUtbetalingsperioder
+- called source validators/timeline transformations
+orderedFacts:
+- order: 1
+  action: Both public @Transactional methods read grants for behandlingId and change rows by behandlingId, then
+    construct in-memory combinator
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: fun finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+    lines:
+      start: 22
+      end: 29
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: private fun lagKombinator
+    lines:
+      start: 47
+      end: 52
+- order: 2
+  action: Per grant/per change pairing filters overlaps with left-to-right short circuit actor equality -> change
+    fom nonnull -> change tom nonnull -> change.periode overlaps grant period
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: private fun overlapper
+    lines:
+      start: 86
+      end: 95
+  failure: change.periode invokes validerUtfyltEndring BEFORE downstream catch wrappers. Thus even FunksjonellFeil
+    may escape during pairing.
+- order: 3
+  action: Change-list method maps each paired change through period validator then reason validator, each within
+    utenAndelerVedValideringsfeil
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: fun finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+    lines:
+      start: 27
+      end: 50
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+    lines:
+      start: 161
+      end: 169
+  branches:
+    validatorReturns: same wrapper
+    FunksjonellFeil: copy(andeler=emptyList()) only; persisted record/links not changed
+    otherException: Uncaught, abort current read and no partial response
+  sequence: Second callback runs even if first cleared links; active vilkår repository argument evaluated before
+    reason validator's possible early null-reason return
+- order: 4
+  action: mapTilUtbetalingsperioder groups by actor/type, maps grant periods to month timelines, combines all timelines,
+    filters null/empty contents, maps each resulting interval
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+    handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+    lines:
+      start: 74
+      end: 97
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Opphørsperiode.kt
+    handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.tilKombinert
+    lines:
+      start: 83
+      end: 100
+- order: 5
+  action: Period output contains converted first/last dates, grant types, sum of calculated monthly amounts, count
+    of distinct actors found among children, and details
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+    handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+    lines:
+      start: 74
+      end: 97
+  details: Each grant actor must match a source applicant/child; first match used; missing -> IllegalStateException
+    abort. erPåvirketAvEndring=isNotEmpty; endringsårsak=singleOrNull()?.årsak (multiple ->null); RestPerson mapper
+    invoked
+  detailEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+    handler: fun Collection<AndelTilkjentYtelseMedEndreteUtbetalinger>.lagUtbetalingsperiodeDetaljer
+    lines:
+      start: 107
+      end: 123
+validation:
+  filled:
+    rules:
+    - 'Required fields short-circuit: person, prosent, fom, tom, årsak, søknadstidspunkt, begrunnelse nonnull/nonempty'
+    - fom <= tom
+    - DELT_BOSTED -> agreement date nonnull
+    failure: FunksjonellFeil
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+      handler: fun validerUtfyltEndring
+      lines:
+        start: 88
+        end: 120
+  period:
+    rules:
+    - Run filled validation
+    - Filter same actor grants and get min stønadFom/max stønadTom
+    - Missing extent OR requested fom before min OR requested tom after max -> FunksjonellFeil
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: fun validerPeriodeInnenforTilkjentytelse
+      lines:
+        start: 59
+        end: 84
+  reason:
+    'null': Early return from validator only
+    DELT_BOSTED: Missing assessment/person -> [] then containment fails; applicant aggregates fulfilled DELT_BOSTED
+      assessments across persons, groups and merges overlapping intervals; child requires exactly one matching person-result
+      (single failure not caught as FunksjonellFeil). Convert dates, skip missing fom/reversed range; merge adjacent
+      month ranges; requested full change period must fit any merged range.
+    ETTERBETALING_3ÅR: prosent !=0 -> FunksjonellFeil; else tom after request/fallback treatment-created/fallback
+      today minus3years YearMonth ->FunksjonellFeil
+    ALLEREDE_UTBETALT: tom after current YearMonth ->FunksjonellFeil
+    ENDRE_MOTTAKER: fom before current YearMonth ->FunksjonellFeil; then tom same-or-before current YearMonth ->FunksjonellFeil
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: fun validerÅrsak(
+      lines:
+        start: 90
+        end: 121
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: private fun validerEndreMottaker
+      lines:
+        start: 126
+        end: 138
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: private fun validerEtterbetaling3År
+      lines:
+        start: 144
+        end: 168
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: internal fun validerDeltBosted
+      lines:
+        start: 166
+        end: 194
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: fun finnDeltBostedPerioder
+      lines:
+        start: 307
+        end: 354
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: fun finnTilOgMedDato
+      lines:
+        start: 378
+        end: 397
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+      handler: fun hentGyldigEtterbetalingFom
+      lines:
+        start: 41
+        end: 44
+timeline:
+  empty: No timelines -> fraOgMed null -> empty time range -> empty mapped/folded periods -> empty payment result
+  first: Construct first period from first timepoint with content
+  middle: Adjacent equal-content timepoints extend previous period; changed/nonadjacent content starts a new period
+  last: Last period retained by fold; no extra flush required
+  validation: perioder caches sorted intervals and rejects start>end, invalid infinite middle endpoints, and overlapping
+    adjacent intervals with TidslinjeFeilException (IllegalStateException)
+  failure: Uncaught arithmetic/date/timeline/person-matching errors abort mapping. No partial payload response.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/tidsrom/Tidsrom.kt
+    handler: 'fun <T : Tidsenhet> Iterable<Tidslinje<*, T>>.tidsrom'
+    lines:
+      start: 46
+      end: 51
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeFraTidspunkt.kt
+    handler: 'fun <T : Tidsenhet, I> Iterable<Tidspunkt<T>>.tidslinjeFraTidspunkt'
+    lines:
+      start: 13
+      end: 27
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/Tidslinje.kt
+    handler: protected open fun valider
+    lines:
+      start: 31
+      end: 78
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeKombinator.kt
+    handler: 'fun <I, R, T : Tidsenhet> Collection<Tidslinje<I, T>>.kombiner'
+    lines:
+      start: 66
+      end: 75
+effects:
+  localPersistence: NONE in these method bodies and source helper chain; wrapper copy and DTO mutation are in memory
+  external: NONE in grant/change repository and pure timeline/validation chain; RestPerson mapper inspected by root
+  transaction: Injected public methods have default @Transactional; reads may join caller or own transaction depending
+    actual proxy. Caught FunksjonellFeil here does not itself represent DB delete or compensation; no blanket rollback
+    inference.
+handoff: Root incorporates these facts into endpoint response flows; no separate Endpoint/CALL/Behavior generated.
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

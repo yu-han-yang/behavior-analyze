@@ -1,0 +1,662 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: task.konsistensavstem-start
+purpose: Start finance reconciliation unless Batch finished, then independently create 500-treatment chunks and
+  an end task. Preserve dry-run flag throughout.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+  handler: KonsistensavstemMotOppdragStartTask
+  lines: &id001
+    start: 17
+    end: 92
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: External AsyncTaskStep dispatcher
+  durability: PERSISTED_TASK
+  executionId: Task.id; per-attempt ID unavailable
+  correlation:
+  - Task.id
+  - DTO transaksjonsId
+  - DTO batchId if present
+  - DTO chunkNr if present
+  activation: Independent processing engine, exact commit/start/retry rules UNKNOWN
+inputs:
+- id: task
+  type: Task(payload KonsistensavstemmingStartTaskDTO batchId/requestedDate/transaksjonsId/sendTilØkonomi)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: objectMapper.readValue persisted payload
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+      handler: KonsistensavstemMotOppdragStartTask
+      lines: *id001
+  semantics: Persisted DTO input; no request-local variables/transaction inherited
+  evidence: *id002
+outputs: &id004 []
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: Decode DTO, then use LocalDateTime.now() as actual avstemmingsdato; originally requested trigger date
+    only logged
+  with: &id003 {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+    handler: KonsistensavstemMotOppdragStartTask
+    lines:
+      start: 28
+      end: 34
+- id: batch
+  kind: ACTION
+  action: READ
+  target: Read Batch by reference
+  with: *id003
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+    handler: AvstemmingService
+    lines:
+      start: 43
+      end: 46
+- id: finished
+  kind: DECISION
+  condition:
+    predicate: Batch status FERDIG
+    args: *id004
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+      handler: KonsistensavstemMotOppdragStartTask
+      lines:
+        start: 35
+        end: 38
+  then:
+  - id: skip
+    kind: END
+    result:
+      http: &id025
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: NO_OP
+        meaning: Batch already finished
+      background: &id026
+        status: COMPLETED
+        continuationRefs: *id004
+      failures: *id004
+      effectDisposition: &id027
+      - effectRef: &id006
+          definitionRef: task.konsistensavstem-start
+          effectId: sendStartExternal
+          iterations: *id004
+          executionId: UNKNOWN
+        sourceStep: sendStart
+        evidence: &id005
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+          handler: ØkonomiKlient
+          lines:
+            start: 99
+            end: 172
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: EksternTjenesteKaller
+          lines:
+            start: 33
+            end: 49
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendStart; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id004
+          evidence: *id005
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id006
+        sourceStep: sendStart
+        evidence: *id005
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: RETAINED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendStart; original producing
+            condition remains authoritative; actual described remote effect acknowledged according to this source
+            client; mere HTTP transport success does not establish a different business effect
+          args: *id004
+          evidence: *id005
+        reason: Local transaction exit does not reverse confirmed remote operation
+      - effectRef: *id006
+        sourceStep: sendStart
+        evidence: *id005
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step sendStart; original producing
+            condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+            including timeout/current failure
+          args: *id004
+          evidence: *id005
+        reason: Do not infer remote nonapplication or compensation
+      - effectRef: &id008
+          definitionRef: task.konsistensavstem-start
+          effectId: newChunk
+          iterations: &id011
+          - loopId: chunks
+            index:
+              ref: $quantifiers.i0
+          executionId: UNKNOWN
+        sourceStep: saveChunk
+        evidence: &id007
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+          handler: AvstemmingService
+          lines:
+            start: 122
+            end: 128
+        sourceTransactionContext: &id009
+        - id: chunkTx
+          propagation: REQUIRES_NEW declared cross-bean AvstemmingService
+          scope: Create DataChunk + finder Task for one chunk
+          commit: After DataChunk/task saves; engine participation unknown; independent of other chunks
+          rollback: Configured rules; no remote START rollback
+        quantification: &id010
+          forEach:
+          - variable: i0
+            loopId: chunks
+            domain: REACHED_ITERATIONS
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step saveChunk; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id004
+          evidence: *id007
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id008
+        sourceStep: saveChunk
+        evidence: *id007
+        sourceTransactionContext: *id009
+        quantification: *id010
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step saveChunk; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id004
+          evidence: *id007
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+      - effectRef: &id013
+          definitionRef: task.konsistensavstem-start
+          effectId: saveFinderTaskTask
+          iterations: *id011
+          executionId: UNKNOWN
+        sourceStep: saveFinderTask
+        evidence: &id012
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+          handler: AvstemmingService
+          lines:
+            start: 131
+            end: 142
+        sourceTransactionContext: *id009
+        quantification: *id010
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when: &id014
+          predicate: Within this execution and selected iteration, producing step saveFinderTask; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id004
+          evidence: *id012
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id013
+        sourceStep: saveFinderTask
+        evidence: *id012
+        sourceTransactionContext: *id009
+        quantification: *id010
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when: &id016
+          predicate: Within this execution and selected iteration, producing step saveFinderTask; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id004
+          evidence: *id012
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+      - effectRef: &id015
+          definitionRef: task.konsistensavstem-start
+          effectId: saveFinderTaskWorker
+          iterations: *id011
+          executionId: UNKNOWN
+        sourceStep: saveFinderTask
+        evidence: *id012
+        sourceTransactionContext: *id009
+        quantification: *id010
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when: *id014
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id015
+        sourceStep: saveFinderTask
+        evidence: *id012
+        sourceTransactionContext: *id009
+        quantification: *id010
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when: *id016
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+      - effectRef: &id018
+          definitionRef: task.konsistensavstem-start
+          effectId: saveCloseTaskTask
+          iterations: *id004
+          executionId: UNKNOWN
+        sourceStep: saveCloseTask
+        evidence: &id017
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+          handler: AvstemmingService
+          lines:
+            start: 97
+            end: 110
+        sourceTransactionContext: &id019
+        - id: closeTx
+          propagation: REQUIRES_NEW declared cross-bean AvstemmingService
+          scope: Create closing task after chunk loop
+          commit: Normal save; no explicit trigger override
+          rollback: Configured local rules only
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when: &id020
+          predicate: Within this execution and selected iteration, producing step saveCloseTask; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id004
+          evidence: *id017
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id018
+        sourceStep: saveCloseTask
+        evidence: *id017
+        sourceTransactionContext: *id019
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when: &id022
+          predicate: Within this execution and selected iteration, producing step saveCloseTask; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id004
+          evidence: *id017
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+      - effectRef: &id021
+          definitionRef: task.konsistensavstem-start
+          effectId: saveCloseTaskWorker
+          iterations: *id004
+          executionId: UNKNOWN
+        sourceStep: saveCloseTask
+        evidence: *id017
+        sourceTransactionContext: *id019
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when: *id020
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id021
+        sourceStep: saveCloseTask
+        evidence: *id017
+        sourceTransactionContext: *id019
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when: *id022
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+  else: *id004
+  merge: Next sibling on normal branch completion
+- id: chunksExist
+  kind: ACTION
+  action: READ
+  target: dataChunkRepository.findByTransaksjonsId(transaction).isNotEmpty
+  with: *id003
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+    handler: AvstemmingService
+    lines:
+      start: 48
+      end: 50
+- id: notStarted
+  kind: DECISION
+  condition:
+    predicate: No existing DataChunk rows; nonempty suppresses repeated START
+    args: *id004
+    evidence: &id023
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+      handler: KonsistensavstemMotOppdragStartTask
+      lines:
+        start: 40
+        end: 51
+  then:
+  - id: sendStartEnabled
+    kind: DECISION
+    condition:
+      predicate: sendTilØkonomi
+      args: *id004
+      evidence: *id023
+    then:
+    - id: sendStart
+      kind: ACTION
+      action: SYNC_CALL
+      target: ØkonomiKlient POST /v2/konsistensavstemming?sendStartmelding=true&sendAvsluttmelding=false&transaksjonsId=<UUID>
+      with:
+        fagsystem:
+          literal: BA
+        avstemmingstidspunkt: Current start-worker timestamp propagated in DTO
+        perioderForBehandlinger:
+          literal: *id004
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+        handler: ØkonomiKlient
+        lines:
+          start: 99
+          end: 122
+      externalEffects:
+      - id: sendStartExternal
+        target: Familie-oppdrag/Økonomi reconciliation session START
+        action: POST
+        when: sendTilØkonomi=true and source stage guard passed
+        confirmation: kallEksternTjenesteRessurs checks getDataOrThrow; remote application semantics unknown. Timeout
+          may leave applied stage.
+        evidence: *id005
+      retry: No @Retryable on these methods; simulation method retry annotation does not apply
+      failure: Source wrapper preserves RessursException/HttpClientErrorException; otherwise IntegrasjonException;
+        no local compensation
+    else: *id004
+    merge: Next sibling on normal branch completion
+  else: *id004
+  merge: Next sibling on normal branch completion
+- id: selectedTreatments
+  kind: ACTION
+  action: READ
+  target: BehandlingRepository.finnSisteIverksatteBehandlingFraLøpendeFagsaker ->toSet().sorted()
+  with: *id003
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingRepository.kt
+    handler: BehandlingRepository
+    lines:
+      start: 56
+      end: 67
+  result:
+    ids: Sorted distinct latest activated treatment IDs per running nonarchived case, non-null payment order; query
+      no explicit AVSLUTTET condition
+- id: startTimestamp
+  kind: ACTION
+  action: COMPUTE
+  target: Capture separate startTid now; chunkNr begins1
+  with: *id003
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+    handler: KonsistensavstemMotOppdragStartTask
+    lines:
+      start: 56
+      end: 57
+- id: chunks
+  kind: LOOP
+  over:
+    transform: ChunkSelectedTreatmentIds500
+    args:
+    - &id028
+      ref: $steps.selectedTreatments.result.ids
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+      handler: KonsistensavstemMotOppdragStartTask
+      lines:
+        start: 58
+        end: 76
+  item: ids
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: trigger
+    kind: ACTION
+    action: COMPUTE
+    target: trigger=startTid.plusSeconds(3*zeroBasedIndex); chunkNr=index+1
+    with: *id003
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+      handler: KonsistensavstemMotOppdragStartTask
+      lines:
+        start: 58
+        end: 60
+  - id: existingChunk
+    kind: ACTION
+    action: READ
+    target: Find by transaction UUID/current chunkNr
+    with: *id003
+    evidence: &id024
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+      handler: AvstemmingService
+      lines:
+        start: 52
+        end: 55
+  - id: absentChunk
+    kind: DECISION
+    condition:
+      predicate: No DataChunk exists (checks existence, not sent flag)
+      args: *id004
+      evidence: *id024
+    then:
+    - id: chunkTx
+      kind: TRANSACTION
+      manager: UNKNOWN default
+      propagation: REQUIRES_NEW declared cross-bean AvstemmingService
+      scope: Create DataChunk + finder Task for one chunk
+      begin: Service proxy entry
+      commit: After DataChunk/task saves; engine participation unknown; independent of other chunks
+      rollback: Configured rules; no remote START rollback
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+        handler: AvstemmingService
+        lines:
+          start: 115
+          end: 143
+      body:
+      - id: loadBatch
+        kind: ACTION
+        action: READ
+        target: batchRepository.getReferenceById(DTO.batchId)
+        with: *id003
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+          handler: AvstemmingService
+          lines:
+            start: 120
+            end: 121
+      - id: saveChunk
+        kind: ACTION
+        action: WRITE
+        target: dataChunkRepository.save(DataChunk(batch,chunkNr,transaksjonsId,erSendt=false))
+        with: *id003
+        evidence: *id007
+        localEffects:
+        - id: newChunk
+          target: DATA_CHUNK
+          action: INSERT
+          when: No existing chunk for transaction/index
+          phase: PENDING_COMMIT
+          evidence: *id007
+        guard: DataChunk @PrePersist database write-role callback
+      - id: saveFinderTask
+        kind: ASYNC_SCHEDULE
+        continuationRef: task.konsistensavstem-find-periods
+        with:
+          task: Finder DTO with batch/transaction/chunk/date/treatmentIDs/send flag, properties transaction/chunk;
+            trigger=startTid.plusSeconds(3*zeroBasedIndex)
+        mechanism: External TaskService.save
+        durability: PERSISTED_TASK
+        schedulePoint: Save accepts constructed task; actual commit/claim unknown
+        activation: Independent task engine at trigger time
+        localEffects:
+        - id: saveFinderTaskTask
+          target: External Task store
+          action: SAVE
+          when: Source guard allowed task creation
+          phase: PENDING_COMMIT_OR_EXTERNAL_UNKNOWN
+          evidence: *id012
+        asyncEffects:
+        - id: saveFinderTaskWorker
+          target: task.konsistensavstem-find-periods
+          action: SCHEDULE
+          when: Task save accepted
+          continuationRef: task.konsistensavstem-find-periods
+          correlation: Transaction UUID/chunk/batch explicit in DTO
+          evidence: *id012
+        evidence: *id012
+    else: *id004
+    merge: Next sibling on normal branch completion
+  - id: increment
+    kind: ACTION
+    action: COMPUTE
+    target: chunkNr++ even when existing chunk skipped
+    with: *id003
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+      handler: KonsistensavstemMotOppdragStartTask
+      lines:
+        start: 76
+        end: 76
+  onEmpty:
+    flow: *id004
+    meaning: Zero relevant treatments creates no DataChunk/finder; still creates closing task
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: None unless body explicitly terminates
+  onItemFailure:
+    handling: PROPAGATE; no source catch
+    completed: Earlier independent chunk transactions committed if active, remote START may persist; failed current
+      chunk according tx rules
+    remaining: Remaining chunks and closing-task creation not reached
+  evidence: &id029
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+    handler: KonsistensavstemMotOppdragStartTask
+    lines:
+      start: 58
+      end: 77
+- id: closeTx
+  kind: TRANSACTION
+  manager: UNKNOWN default
+  propagation: REQUIRES_NEW declared cross-bean AvstemmingService
+  scope: Create closing task after chunk loop
+  begin: Service proxy entry
+  commit: Normal save; no explicit trigger override
+  rollback: Configured local rules only
+  body:
+  - id: saveCloseTask
+    kind: ASYNC_SCHEDULE
+    continuationRef: task.konsistensavstem-close
+    with:
+      task: Close DTO with batchId/transaksjonsId/new worker avstemmingsdato/sendTilØkonomi; property transaksjonsId
+    mechanism: External TaskService.save
+    durability: PERSISTED_TASK
+    schedulePoint: Save accepts constructed task; actual commit/claim unknown
+    activation: Independent task engine at trigger time
+    localEffects:
+    - id: saveCloseTaskTask
+      target: External Task store
+      action: SAVE
+      when: Source guard allowed task creation
+      phase: PENDING_COMMIT_OR_EXTERNAL_UNKNOWN
+      evidence: *id017
+    asyncEffects:
+    - id: saveCloseTaskWorker
+      target: task.konsistensavstem-close
+      action: SCHEDULE
+      when: Task save accepted
+      continuationRef: task.konsistensavstem-close
+      correlation: Transaction UUID/chunk/batch explicit in DTO
+      evidence: *id017
+    evidence: *id017
+  evidence: *id017
+- id: done
+  kind: END
+  result:
+    http: *id025
+    business:
+      status: SUCCESS
+      meaning: Finder and closing tasks saved; not finance reconciliation complete
+    background: *id026
+    failures: *id004
+    effectDisposition: *id027
+continuations:
+- id: finder
+  definitionRef: endpoint-facts/continuations/task.konsistensavstem-find-periods.yaml
+  with:
+    task: Per500-treatment constructed DTO with distinct index and trigger
+- id: close
+  definitionRef: endpoint-facts/continuations/task.konsistensavstem-close.yaml
+  with:
+    task: Constructed finish DTO
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-KonsistensavstemmingController.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: KONS_RUNTIME
+  question: Processing engine execution/retry/transaction proxies and external response serialization not pinned
+  evidenceBoundary: All repository-visible task bodies, services, queries and remote adapters traced
+  blocking: false
+  scope: No exactly-once delivery or runtime commit assertions; task description max-errors not a fully traced retry
+    algorithm
+  next: Pinned processing/runtime/remote contract evidence
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+transaction:
+  scope: No outer @Transactional on start worker; chunk and closing creation cross-bean REQUIRES_NEW independent
+  idempotency: START suppression is DataChunk existence only; crash after START before first chunk can repeat remote
+    START. Source has no atomic remote/local transaction or duplicate task claim.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+    handler: KonsistensavstemMotOppdragStartTask
+    lines:
+      start: 28
+      end: 86
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+    handler: AvstemmingService
+    lines:
+      start: 97
+      end: 143
+transforms:
+- name: ChunkSelectedTreatmentIds500
+  inputs:
+  - position: 0
+    value: *id028
+  outputType: List<List<Long>>
+  semantics: Evaluate source collection expression at loop entry
+  failure: Actual source property/collection/date/type failure propagates to nearest modeled catch
+  evidence: *id029
+executionBoundary:
+  root: One task doTask execution
+  http: Independent from already returned scheduling HTTP
+  transaction: Only explicit source TRANSACTION nodes establish local boundaries; external processing framework
+    outer context UNKNOWN

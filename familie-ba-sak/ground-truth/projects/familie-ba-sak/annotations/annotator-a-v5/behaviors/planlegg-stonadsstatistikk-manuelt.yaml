@@ -1,0 +1,72 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.planlegg-stonadsstatistikk-manuelt
+  projectRef: familie-ba-sak
+  name: Planlegg stønadsstatistikk manuelt
+  goal: Opprette publiseringstask for hver eksplisitt valgt behandling.
+  triggers:
+  - operationRef: op.http.stonadsstatistikk-controller.send-til-stonadsstatistikk-manuell
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikkManuell
+  scenarios:
+  - id: task-created
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: manualBenefitStatisticsTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-221
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikkManuell
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-stonadsstatistikk-manuell
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#sendTilStønadsstatistikkManuell
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikkManuell
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikkManuell
+  branchCoverage:
+  - id: persist
+    condition: Hver valgt behandling får en task.
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: taskRepository.save(vedtakV2Task)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt:58
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-stonadsstatistikk-manuell
+      interactionRefs:
+      - oi-221
+    disposition: SCENARIO
+    scenarioRefs:
+    - task-created
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikkManuell
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.sendTilStønadsstatistikkManuell
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

@@ -1,0 +1,68 @@
+behavior:
+  id: B12
+  name: 关闭已无持续支付的案件
+  goal: 周期性识别没有当前或未来支付的持续案件并将其关闭。
+  trigger: op.schedule.case-status
+  services: [svc.familie-ba-sak]
+  aggregates: [agg.fagsak]
+  initialState: {agg.fagsak: LØPENDE}
+
+  chain:
+    - observe:
+        operation: op.fagsak.update-statuses
+        purpose: 查询 LØPENDE 案件及其最新支付期间。
+      evidence: [ev.fagsak.scheduler, ev.fagsak.service]
+    - applyRule:
+        rule: rule.case.no-current-payment
+      evidence: [ev.fagsak.service]
+    - id: close-expired-case
+      transition:
+        ref: tr.fagsak.close-expired
+        aggregate: agg.fagsak
+        from: LØPENDE
+        to: AVSLUTTET
+        operation: op.fagsak.update-statuses
+        effect: 将已无当前或未来支付的案件标为关闭。
+      evidence: [ev.fagsak.service, ev.fagsak.scheduler]
+    - return: outcome.case-status.closed
+      evidence: [ev.fagsak.service]
+
+  alternatives:
+    - id: payment-still-running
+      name: 仍存在当前或未来支付
+      when: 最新决定包含覆盖当前月份或未来月份的支付期间。
+      chain:
+        - observe:
+            operation: op.fagsak.update-statuses
+            purpose: 查询持续案件的最新支付期间。
+          evidence: [ev.fagsak.service]
+        - applyRule:
+            rule: rule.case.no-current-payment
+          evidence: [ev.fagsak.service]
+        - return: outcome.case-status.unchanged
+          evidence: [ev.fagsak.service]
+
+  outcomes:
+    - id: outcome.case-status.closed
+      kind: SUCCESS
+      paths: [main]
+      result: 已无持续支付的案件被关闭。
+      observable: Fagsak.status 为 AVSLUTTET。
+      finalState: {agg.fagsak: AVSLUTTET}
+      evidence: [ev.fagsak.service]
+    - id: outcome.case-status.unchanged
+      kind: SUCCESS
+      paths: [payment-still-running]
+      result: 案件仍有支付，状态保持持续。
+      observable: Fagsak.status 仍为 LØPENDE。
+      finalState: {agg.fagsak: LØPENDE}
+      evidence: [ev.fagsak.service]
+
+  bindings:
+    - id: binding.case-status-case
+      from: scheduler.selected.fagsakId
+      to: close-expired-case.aggregate.fagsakId
+      meaning: 支付判断与状态更新作用于同一案件。
+      evidence: [ev.fagsak.scheduler, ev.fagsak.service]
+  evidence: [ev.fagsak.scheduler, ev.fagsak.service, ev.fagsak.entity]
+  confidence: HIGH

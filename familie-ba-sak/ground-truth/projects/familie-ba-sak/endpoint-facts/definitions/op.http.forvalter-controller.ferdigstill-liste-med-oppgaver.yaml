@@ -1,0 +1,2438 @@
+dslVersion: 0.2.5
+kind: Endpoint
+id: op.http.forvalter-controller.ferdigstill-liste-med-oppgaver
+method: POST
+routes:
+- /api/forvalter/ferdigstill-oppgaver
+purpose: Attempt each supplied remote task completion, then mark matching unfinished local DbOppgave finished; catch
+  every Throwable per item, count failed attempts and continue.
+source: &id034
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+  handler: ForvalterController.ferdigstillListeMedOppgaver
+  lines: &id003
+    start: 44
+    end: 58
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Controller registered without @Profile; azuread + role interceptor
+  unresolved:
+  - ADMIN_RUNTIME
+inputs:
+- id: tasks
+  location: BODY
+  name: oppgaveListe
+  pointer: ''
+  type: List<Long>; duplicates retained
+  required: true
+  nullable: false
+  default: &id002
+    kind: NONE
+  validation:
+  - rule: Framework binding to non-null declared type; no additional @Valid/range/ownership validation at handler
+    evidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+      handler: ForvalterController.ferdigstillListeMedOppgaver
+      lines:
+        start: 44
+        end: 79
+  semantics: Actual source input; no automatic object ownership relation
+  evidence: *id001
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id002
+  validation:
+  - rule: Minimum VEILEDER/system; write entity listeners can require SAKSBEHANDLER later
+    evidence:
+    - &id004
+      path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+      handler: ForvalterController.ferdigstillListeMedOppgaver
+      lines: *id003
+    - &id015
+      path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+      handler: RollestyringMotDatabase
+      lines:
+        start: 18
+        end: 34
+  semantics: No explicit controller FORVALTER gate
+  evidence: &id005
+  - *id004
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; payload may report partial failures
+  evidence: *id005
+- id: body
+  location: RESPONSE_BODY
+  pointer: ''
+  type: String
+  nullable: false
+  availableWhen: Normal completion and serialization
+  semantics: Actual string includes antallFeil; body is not Ressurs or a structured ID list
+  evidence: *id005
+flow:
+- id: security
+  kind: ACTION
+  action: READ
+  target: azuread + interceptor VEILEDER/system; no explicit FORVALTER role check in this controller
+  with: &forvalterCount_flow_023 {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController.ferdigstillListeMedOppgaver
+    lines: &forvalterCount_flow_031
+      start: 44
+      end: 58
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: RolletilgangInterceptor
+    lines:
+      start: 18
+      end: 29
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: SikkerhetContext
+    lines:
+      start: 49
+      end: 91
+  flow:
+  - id: securityRole
+    kind: ACTION
+    action: COMPUTE
+    target: SikkerhetContext.hentRolletilgangFraSikkerhetscontext with VEILEDER; traversable source choices
+    with:
+      minimum:
+        literal: VEILEDER
+    evidence: &forvalterCount_flow_002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+      handler: hentRolletilgangFraSikkerhetscontext
+      lines:
+        start: 49
+        end: 69
+    result:
+      rejected:
+        type: Boolean
+        semantics: Actual securityRoleRejectedValue.rejected on normal helper completion
+      role:
+        type: BehandlerRolle
+        semantics: Actual securityRoleChoice.value
+    flow:
+    - id: securityRoleSubject
+      kind: ACTION
+      action: COMPUTE
+      target: SikkerhetContext.hentSaksbehandler actual acquisition then fold
+      with: {}
+      evidence: &forvalterCount_flow_001
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentSaksbehandler acquisition and fold
+        lines:
+          start: 25
+          end: 31
+      result:
+        value:
+          type: String
+          semantics: 'Guarded normal value: acquired=false ->Fallback; acquired=true claimsnull ->NullClaims; claimnull
+            ->NullClaim; present ->Text. Only selected normal branch supplies value.'
+      flow:
+      - id: securityRoleSubjectAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching protects only holder constructor and context getter
+        with: {}
+        evidence: *forvalterCount_flow_001
+        result:
+          acquired:
+            type: Boolean
+            semantics: Result.isSuccess true on normal context, false only actual caughtThrowable
+          context:
+            type: TokenValidationContext
+            availableWhen: acquired=true
+            semantics: Normal securityRoleSubjectContext.value only
+        flow:
+        - id: securityRoleSubjectHolder
+          kind: ACTION
+          action: COMPUTE
+          target: SpringTokenValidationContextHolder constructor
+          with: {}
+          evidence: *forvalterCount_flow_001
+          result:
+            value:
+              type: SpringTokenValidationContextHolder
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *forvalterCount_flow_001
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: SpringTokenValidationContextHolder constructor
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectHolder
+                reason: SpringTokenValidationContextHolder constructor
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *forvalterCount_flow_001
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityRoleSubjectContext
+          kind: ACTION
+          action: READ
+          target: holder.tokenValidationContext getter
+          with:
+            holder:
+              ref: $steps.securityRoleSubjectHolder.result.value
+          evidence: *forvalterCount_flow_001
+          result:
+            value:
+              type: TokenValidationContext
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *forvalterCount_flow_001
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: holder.tokenValidationContext getter
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectContext
+                reason: holder.tokenValidationContext getter
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *forvalterCount_flow_001
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        onFailure:
+        - when: Actual Throwable propagated from Holder or Context within Result.runCatching only
+          handling: SOURCE_CATCH
+          handlerEvidence: *forvalterCount_flow_001
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Captured acquisition failure, fold selects literalfallback
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - ref: $steps.security.result.sourceFailures
+          flow: []
+          control:
+            kind: NEXT
+      - id: securityRoleSubjectFold
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityRoleSubjectAcquire.result.acquired
+          - literal: true
+        then:
+        - id: securityRoleSubjectClaims
+          kind: ACTION
+          action: READ
+          target: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+          with:
+            context:
+              ref: $steps.securityRoleSubjectAcquire.result.context
+          evidence: *forvalterCount_flow_001
+          result:
+            value:
+              type: Claims?
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *forvalterCount_flow_001
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectClaims
+                reason: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *forvalterCount_flow_001
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityRoleSubjectClaimsPresent
+          kind: DECISION
+          condition:
+            ne:
+            - ref: $steps.securityRoleSubjectClaims.result.value
+            - literal: null
+          then:
+          - id: securityRoleSubjectClaim
+            kind: ACTION
+            action: READ
+            target: claims.get NAVident in fold.onSuccess OUTSIDE capture
+            with:
+              claims:
+                ref: $steps.securityRoleSubjectClaims.result.value
+              name:
+                literal: NAVident
+            evidence: *forvalterCount_flow_001
+            result:
+              value:
+                type: Any?
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *forvalterCount_flow_001
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleSubjectClaim
+                  reason: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *forvalterCount_flow_001
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleSubjectClaimPresent
+            kind: DECISION
+            condition:
+              ne:
+              - ref: $steps.securityRoleSubjectClaim.result.value
+              - literal: null
+            then:
+            - id: securityRoleSubjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Present claim.toString in fold.onSuccess OUTSIDE capture
+              with:
+                value:
+                  ref: $steps.securityRoleSubjectClaim.result.value
+              evidence: *forvalterCount_flow_001
+              result:
+                value:
+                  type: String
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *forvalterCount_flow_001
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Present claim.toString in fold.onSuccess OUTSIDE capture
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleSubjectText
+                    reason: Present claim.toString in fold.onSuccess OUTSIDE capture
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *forvalterCount_flow_001
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            else:
+            - id: securityRoleSubjectNullClaim
+              kind: ACTION
+              action: READ
+              target: Actual source Elvis or onFailure fallback literal
+              with:
+                value:
+                  literal: VL
+              evidence: *forvalterCount_flow_001
+              result:
+                value:
+                  type: String
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *forvalterCount_flow_001
+          else:
+          - id: securityRoleSubjectNullClaims
+            kind: ACTION
+            action: READ
+            target: Actual source Elvis or onFailure fallback literal
+            with:
+              value:
+                literal: VL
+            evidence: *forvalterCount_flow_001
+            result:
+              value:
+                type: String
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *forvalterCount_flow_001
+        else:
+        - id: securityRoleSubjectFallback
+          kind: ACTION
+          action: READ
+          target: Actual source Elvis or onFailure fallback literal
+          with:
+            value:
+              literal: VL
+          evidence: *forvalterCount_flow_001
+          result:
+            value:
+              type: String
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *forvalterCount_flow_001
+    - id: securityRoleChoice
+      kind: ACTION
+      action: COMPUTE
+      target: Source normal role return merge; SYSTEM bypasses groups and threshold
+      with: {}
+      evidence: *forvalterCount_flow_002
+      result:
+        value:
+          type: BehandlerRolle
+          semantics: Subject==VL ->System.value; nonsystem thresholdnull->NullMinimum.value; sufficient->Requested.value;
+            otherwise Insufficient.value. Branches mutually exclusive.
+      flow:
+      - id: securityRoleIsSystem
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityRoleSubject.result.value
+          - literal: VL
+        then:
+        - id: securityRoleSystem
+          kind: ACTION
+          action: READ
+          target: Source immediate SYSTEM return; groups skipped
+          with:
+            value:
+              literal: SYSTEM
+          evidence: *forvalterCount_flow_002
+          result:
+            value:
+              type: BehandlerRolle
+        else:
+        - id: securityRoleGroups
+          kind: ACTION
+          action: COMPUTE
+          target: SikkerhetContext.hentGrupper acquisition and fold
+          with: {}
+          evidence: &forvalterCount_flow_003
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentGrupper acquisition/callback
+            lines:
+              start: 83
+              end: 92
+          result:
+            value:
+              type: List<String>
+              semantics: acquired=false->Fallback[]; claimsnull->NullClaims[]; castnull->NullGroups[]; otherwise
+                Cast.value. Present invalid nonList throws outside capture, not fallback.
+          flow:
+          - id: securityRoleGroupsAcquire
+            kind: ACTION
+            action: COMPUTE
+            target: Result.runCatching holder and context only
+            with: {}
+            evidence: *forvalterCount_flow_003
+            result:
+              acquired:
+                type: Boolean
+                semantics: normal true/caught false Result discriminator
+              context:
+                type: TokenValidationContext
+                availableWhen: acquired=true
+                semantics: Normal securityRoleGroupsContext.value
+            flow:
+            - id: securityRoleGroupsHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder constructor
+              with: {}
+              evidence: *forvalterCount_flow_003
+              result:
+                value:
+                  type: SpringTokenValidationContextHolder
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *forvalterCount_flow_003
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: SpringTokenValidationContextHolder constructor
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsHolder
+                    reason: SpringTokenValidationContextHolder constructor
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *forvalterCount_flow_003
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleGroupsContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext getter
+              with:
+                holder:
+                  ref: $steps.securityRoleGroupsHolder.result.value
+              evidence: *forvalterCount_flow_003
+              result:
+                value:
+                  type: TokenValidationContext
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *forvalterCount_flow_003
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: holder.tokenValidationContext getter
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsContext
+                    reason: holder.tokenValidationContext getter
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *forvalterCount_flow_003
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            onFailure:
+            - when: Throwable from holder/context within Result.runCatching, not fold callback
+              handling: SOURCE_CATCH
+              handlerEvidence: *forvalterCount_flow_003
+              flow: []
+              control:
+                kind: NEXT
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual captured acquisition failure selects fold emptyList
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures: []
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+          - id: securityRoleGroupsFold
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.securityRoleGroupsAcquire.result.acquired
+              - literal: true
+            then:
+            - id: securityRoleGroupsClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside runCatching
+              with:
+                context:
+                  ref: $steps.securityRoleGroupsAcquire.result.context
+              evidence: *forvalterCount_flow_003
+              result:
+                value:
+                  type: Claims?
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *forvalterCount_flow_003
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: context.getClaims azuread outside runCatching
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsClaims
+                    reason: context.getClaims azuread outside runCatching
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *forvalterCount_flow_003
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleGroupsClaimsPresent
+              kind: DECISION
+              condition:
+                ne:
+                - ref: $steps.securityRoleGroupsClaims.result.value
+                - literal: null
+              then:
+              - id: securityRoleGroupsRaw
+                kind: ACTION
+                action: READ
+                target: claims.get(groups) outside capture
+                with:
+                  claims:
+                    ref: $steps.securityRoleGroupsClaims.result.value
+                evidence: *forvalterCount_flow_003
+                result:
+                  value:
+                    type: Any?
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *forvalterCount_flow_003
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: claims.get(groups) outside capture
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleGroupsRaw
+                      reason: claims.get(groups) outside capture
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation preserves this
+                        occurrence
+                      evidence: *forvalterCount_flow_003
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleGroupsCast
+                kind: ACTION
+                action: COMPUTE
+                target: Actual unchecked as List<String>? outside capture; nonList nonnull fails, element generic
+                  types unchecked
+                with:
+                  raw:
+                    ref: $steps.securityRoleGroupsRaw.result.value
+                evidence: *forvalterCount_flow_003
+                result:
+                  value:
+                    type: List<String>?
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *forvalterCount_flow_003
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Actual unchecked as List<String>? outside capture; nonList nonnull fails, element
+                        generic types unchecked
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleGroupsCast
+                      reason: Actual unchecked as List<String>? outside capture; nonList nonnull fails, element
+                        generic types unchecked
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation preserves this
+                        occurrence
+                      evidence: *forvalterCount_flow_003
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleGroupsCastPresent
+                kind: DECISION
+                condition:
+                  ne:
+                  - ref: $steps.securityRoleGroupsCast.result.value
+                  - literal: null
+                then: []
+                else:
+                - id: securityRoleGroupsNullGroups
+                  kind: ACTION
+                  action: READ
+                  target: Source emptyList fallback
+                  with:
+                    value:
+                      literal: []
+                  evidence: *forvalterCount_flow_003
+                  result:
+                    value:
+                      type: List<String>
+                merge: Selected normal helper branch joins next sibling; no root END
+                evidence: *forvalterCount_flow_003
+              else:
+              - id: securityRoleGroupsNullClaims
+                kind: ACTION
+                action: READ
+                target: Source emptyList fallback
+                with:
+                  value:
+                    literal: []
+                evidence: *forvalterCount_flow_003
+                result:
+                  value:
+                    type: List<String>
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence: *forvalterCount_flow_003
+            else:
+            - id: securityRoleGroupsFallback
+              kind: ACTION
+              action: READ
+              target: Source emptyList fallback
+              with:
+                value:
+                  literal: []
+              evidence: *forvalterCount_flow_003
+              result:
+                value:
+                  type: List<String>
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *forvalterCount_flow_003
+        - id: securityRolePriority
+          kind: ACTION
+          action: COMPUTE
+          target: Source ordered when role selection
+          with:
+            groups:
+              ref: $steps.securityRoleGroups.result.value
+          evidence: *forvalterCount_flow_002
+          result:
+            value:
+              type: BehandlerRolle
+              semantics: First matching branch Role literal; none UKJENT
+          flow:
+          - id: securityRoleBESLUTTERMember
+            kind: ACTION
+            action: READ
+            target: groups.contains(roleConfig.BESLUTTER_ROLLE)
+            with:
+              groups:
+                ref: $steps.securityRoleGroups.result.value
+            evidence: *forvalterCount_flow_002
+            result:
+              value:
+                type: Boolean
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *forvalterCount_flow_002
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: groups.contains(roleConfig.BESLUTTER_ROLLE)
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleBESLUTTERMember
+                  reason: groups.contains(roleConfig.BESLUTTER_ROLLE)
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *forvalterCount_flow_002
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleBESLUTTERSelected
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.securityRoleBESLUTTERMember.result.value
+              - literal: true
+            then:
+            - id: securityRoleBESLUTTERValue
+              kind: ACTION
+              action: READ
+              target: Source literal role
+              with:
+                value:
+                  literal: BESLUTTER
+              evidence: *forvalterCount_flow_002
+              result:
+                value:
+                  type: BehandlerRolle
+            else:
+            - id: securityRoleSAKSBEHANDLERMember
+              kind: ACTION
+              action: READ
+              target: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+              with:
+                groups:
+                  ref: $steps.securityRoleGroups.result.value
+              evidence: *forvalterCount_flow_002
+              result:
+                value:
+                  type: Boolean
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *forvalterCount_flow_002
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleSAKSBEHANDLERMember
+                    reason: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *forvalterCount_flow_002
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleSAKSBEHANDLERSelected
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.securityRoleSAKSBEHANDLERMember.result.value
+                - literal: true
+              then:
+              - id: securityRoleSAKSBEHANDLERValue
+                kind: ACTION
+                action: READ
+                target: Source literal role
+                with:
+                  value:
+                    literal: SAKSBEHANDLER
+                evidence: *forvalterCount_flow_002
+                result:
+                  value:
+                    type: BehandlerRolle
+              else:
+              - id: securityRoleVEILEDERMember
+                kind: ACTION
+                action: READ
+                target: groups.contains(roleConfig.VEILEDER_ROLLE)
+                with:
+                  groups:
+                    ref: $steps.securityRoleGroups.result.value
+                evidence: *forvalterCount_flow_002
+                result:
+                  value:
+                    type: Boolean
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *forvalterCount_flow_002
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: groups.contains(roleConfig.VEILEDER_ROLLE)
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleVEILEDERMember
+                      reason: groups.contains(roleConfig.VEILEDER_ROLLE)
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation preserves this
+                        occurrence
+                      evidence: *forvalterCount_flow_002
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleVEILEDERSelected
+                kind: DECISION
+                condition:
+                  eq:
+                  - ref: $steps.securityRoleVEILEDERMember.result.value
+                  - literal: true
+                then:
+                - id: securityRoleVEILEDERValue
+                  kind: ACTION
+                  action: READ
+                  target: Source literal role
+                  with:
+                    value:
+                      literal: VEILEDER
+                  evidence: *forvalterCount_flow_002
+                  result:
+                    value:
+                      type: BehandlerRolle
+                else:
+                - id: securityRoleUnknownPriority
+                  kind: ACTION
+                  action: READ
+                  target: Source UKJENT literal
+                  with:
+                    value:
+                      literal: UKJENT
+                  evidence: *forvalterCount_flow_002
+                  result:
+                    value:
+                      type: BehandlerRolle
+                merge: Selected normal helper branch joins next sibling; no root END
+                evidence: *forvalterCount_flow_002
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence: *forvalterCount_flow_002
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *forvalterCount_flow_002
+        - id: securityRoleMinimum
+          kind: ACTION
+          action: READ
+          target: Actual interceptor argument BehandlerRolle.VEILEDER
+          with:
+            minimum:
+              literal: VEILEDER
+          evidence: *forvalterCount_flow_002
+          result:
+            value:
+              type: BehandlerRolle?
+        - id: securityRoleNullThreshold
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.securityRoleMinimum.result.value
+            - literal: null
+          then:
+          - id: securityRoleNullMinimum
+            kind: ACTION
+            action: READ
+            target: Source UKJENT literal
+            with:
+              value:
+                literal: UKJENT
+            evidence: *forvalterCount_flow_002
+            result:
+              value:
+                type: BehandlerRolle
+          else:
+          - id: securityRoleLevels
+            kind: ACTION
+            action: READ
+            target: Read selectedPriority.nivå then minimum.nivå
+            with:
+              highest:
+                ref: $steps.securityRolePriority.result.value
+              minimum:
+                ref: $steps.securityRoleMinimum.result.value
+            evidence: *forvalterCount_flow_002
+            result:
+              highest:
+                type: Int
+              minimum:
+                type: Int
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *forvalterCount_flow_002
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Read selectedPriority.nivå then minimum.nivå
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleLevels
+                  reason: Read selectedPriority.nivå then minimum.nivå
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *forvalterCount_flow_002
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleSufficient
+            kind: DECISION
+            condition:
+              ge:
+              - ref: $steps.securityRoleLevels.result.highest
+              - ref: $steps.securityRoleLevels.result.minimum
+            then:
+            - id: securityRoleRequested
+              kind: ACTION
+              action: READ
+              target: Return supplied minimum, not highest
+              with:
+                value:
+                  ref: $steps.securityRoleMinimum.result.value
+              evidence: *forvalterCount_flow_002
+              result:
+                value:
+                  type: BehandlerRolle
+            else:
+            - id: securityRoleInsufficient
+              kind: ACTION
+              action: READ
+              target: Source UKJENT literal
+              with:
+                value:
+                  literal: UKJENT
+              evidence: *forvalterCount_flow_002
+              result:
+                value:
+                  type: BehandlerRolle
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *forvalterCount_flow_002
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *forvalterCount_flow_002
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *forvalterCount_flow_002
+    - id: securityRoleRejectedValue
+      kind: ACTION
+      action: COMPUTE
+      target: Compare actual returned role == UKJENT
+      with:
+        role:
+          ref: $steps.securityRoleChoice.result.value
+      evidence: *forvalterCount_flow_002
+      result:
+        rejected:
+          type: Boolean
+          semantics: eq(role,UKJENT)
+  - id: securityRejected
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.securityRole.result.rejected
+      - literal: true
+    then:
+    - id: securityDeniedSubject
+      kind: ACTION
+      action: COMPUTE
+      target: SikkerhetContext.hentSaksbehandler actual acquisition then fold
+      with: {}
+      evidence: &forvalterCount_flow_004
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentSaksbehandler acquisition and fold
+        lines:
+          start: 25
+          end: 31
+      result:
+        value:
+          type: String
+          semantics: 'Guarded normal value: acquired=false ->Fallback; acquired=true claimsnull ->NullClaims; claimnull
+            ->NullClaim; present ->Text. Only selected normal branch supplies value.'
+      flow:
+      - id: securityDeniedSubjectAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching protects only holder constructor and context getter
+        with: {}
+        evidence: *forvalterCount_flow_004
+        result:
+          acquired:
+            type: Boolean
+            semantics: Result.isSuccess true on normal context, false only actual caughtThrowable
+          context:
+            type: TokenValidationContext
+            availableWhen: acquired=true
+            semantics: Normal securityDeniedSubjectContext.value only
+        flow:
+        - id: securityDeniedSubjectHolder
+          kind: ACTION
+          action: COMPUTE
+          target: SpringTokenValidationContextHolder constructor
+          with: {}
+          evidence: *forvalterCount_flow_004
+          result:
+            value:
+              type: SpringTokenValidationContextHolder
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *forvalterCount_flow_004
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: SpringTokenValidationContextHolder constructor
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectHolder
+                reason: SpringTokenValidationContextHolder constructor
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *forvalterCount_flow_004
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityDeniedSubjectContext
+          kind: ACTION
+          action: READ
+          target: holder.tokenValidationContext getter
+          with:
+            holder:
+              ref: $steps.securityDeniedSubjectHolder.result.value
+          evidence: *forvalterCount_flow_004
+          result:
+            value:
+              type: TokenValidationContext
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *forvalterCount_flow_004
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: holder.tokenValidationContext getter
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectContext
+                reason: holder.tokenValidationContext getter
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *forvalterCount_flow_004
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        onFailure:
+        - when: Actual Throwable propagated from Holder or Context within Result.runCatching only
+          handling: SOURCE_CATCH
+          handlerEvidence: *forvalterCount_flow_004
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Captured acquisition failure, fold selects literalfallback
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - ref: $steps.security.result.sourceFailures
+          flow: []
+          control:
+            kind: NEXT
+      - id: securityDeniedSubjectFold
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityDeniedSubjectAcquire.result.acquired
+          - literal: true
+        then:
+        - id: securityDeniedSubjectClaims
+          kind: ACTION
+          action: READ
+          target: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+          with:
+            context:
+              ref: $steps.securityDeniedSubjectAcquire.result.context
+          evidence: *forvalterCount_flow_004
+          result:
+            value:
+              type: Claims?
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *forvalterCount_flow_004
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectClaims
+                reason: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *forvalterCount_flow_004
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityDeniedSubjectClaimsPresent
+          kind: DECISION
+          condition:
+            ne:
+            - ref: $steps.securityDeniedSubjectClaims.result.value
+            - literal: null
+          then:
+          - id: securityDeniedSubjectClaim
+            kind: ACTION
+            action: READ
+            target: claims.get NAVident in fold.onSuccess OUTSIDE capture
+            with:
+              claims:
+                ref: $steps.securityDeniedSubjectClaims.result.value
+              name:
+                literal: NAVident
+            evidence: *forvalterCount_flow_004
+            result:
+              value:
+                type: Any?
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *forvalterCount_flow_004
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityDeniedSubjectClaim
+                  reason: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *forvalterCount_flow_004
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityDeniedSubjectClaimPresent
+            kind: DECISION
+            condition:
+              ne:
+              - ref: $steps.securityDeniedSubjectClaim.result.value
+              - literal: null
+            then:
+            - id: securityDeniedSubjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Present claim.toString in fold.onSuccess OUTSIDE capture
+              with:
+                value:
+                  ref: $steps.securityDeniedSubjectClaim.result.value
+              evidence: *forvalterCount_flow_004
+              result:
+                value:
+                  type: String
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *forvalterCount_flow_004
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Present claim.toString in fold.onSuccess OUTSIDE capture
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityDeniedSubjectText
+                    reason: Present claim.toString in fold.onSuccess OUTSIDE capture
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *forvalterCount_flow_004
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            else:
+            - id: securityDeniedSubjectNullClaim
+              kind: ACTION
+              action: READ
+              target: Actual source Elvis or onFailure fallback literal
+              with:
+                value:
+                  literal: VL
+              evidence: *forvalterCount_flow_004
+              result:
+                value:
+                  type: String
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *forvalterCount_flow_004
+          else:
+          - id: securityDeniedSubjectNullClaims
+            kind: ACTION
+            action: READ
+            target: Actual source Elvis or onFailure fallback literal
+            with:
+              value:
+                literal: VL
+            evidence: *forvalterCount_flow_004
+            result:
+              value:
+                type: String
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *forvalterCount_flow_004
+        else:
+        - id: securityDeniedSubjectFallback
+          kind: ACTION
+          action: READ
+          target: Actual source Elvis or onFailure fallback literal
+          with:
+            value:
+              literal: VL
+          evidence: *forvalterCount_flow_004
+          result:
+            value:
+              type: String
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *forvalterCount_flow_004
+    - id: securityDeniedLog
+      kind: ACTION
+      action: COMPUTE
+      target: logger.info denied using freshly resolved principal
+      with:
+        principal:
+          ref: $steps.securityDeniedSubject.result.value
+      evidence: &forvalterCount_flow_005
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: denial log/sendError/false
+        lines:
+          start: 17
+          end: 25
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding child propagation
+        handling: PROPAGATE
+        handlerEvidence: *forvalterCount_flow_005
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: logger.info denied using freshly resolved principal
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedLog
+            reason: logger.info denied using freshly resolved principal
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+            evidence: *forvalterCount_flow_005
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    - id: securityDeniedSend
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual servlet response.sendError403 Bruker har ikke tilgang
+      with:
+        status:
+          literal: 403
+        message:
+          literal: Bruker har ikke tilgang
+      evidence: *forvalterCount_flow_005
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding child propagation
+        handling: PROPAGATE
+        handlerEvidence: *forvalterCount_flow_005
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Actual servlet response.sendError403 Bruker har ikke tilgang
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedSend
+            reason: Actual servlet response.sendError403 Bruker har ikke tilgang
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+            evidence: *forvalterCount_flow_005
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    - id: securityDenied
+      kind: END
+      result:
+        http:
+          status: 403
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Role interceptor invokes sendError403 and returns false before handler
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        effectDisposition: []
+        failureCollections:
+        - ref: $steps.security.result.sourceFailures
+      evidence: &forvalterCount_flow_006
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: preHandle
+        lines:
+          start: 19
+          end: 25
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentRolletilgangFraSikkerhetscontext
+        lines:
+          start: 48
+          end: 69
+    else:
+    - id: securityDeniedSuper
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual super.preHandle request/response/handler after known role; external default Boolean implementation
+        UNKNOWN
+      with: {}
+      evidence: *forvalterCount_flow_005
+      result:
+        allowed:
+          type: Boolean
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding child propagation
+        handling: PROPAGATE
+        handlerEvidence: *forvalterCount_flow_005
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Actual super.preHandle request/response/handler after known role; external default Boolean
+              implementation UNKNOWN
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedSuper
+            reason: Actual super.preHandle request/response/handler after known role; external default Boolean implementation
+              UNKNOWN
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+            evidence: *forvalterCount_flow_005
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    evidence: *forvalterCount_flow_006
+    merge: Denied branch sends403 then returnsfalse, rootEND only after actual log/send succeed. Known role branch
+      calls super; handler runs only if actual framework accepts its returned Boolean. No assumed true.
+  collect:
+    sourceFailures:
+      type: FailureCollection
+      sources:
+      - securityRoleSubjectHolder
+      - securityRoleSubjectContext
+      - securityRoleSubjectClaims
+      - securityRoleSubjectClaim
+      - securityRoleSubjectText
+      - securityRoleGroupsHolder
+      - securityRoleGroupsContext
+      - securityRoleGroupsClaims
+      - securityRoleGroupsRaw
+      - securityRoleGroupsCast
+      - securityRoleBESLUTTERMember
+      - securityRoleSAKSBEHANDLERMember
+      - securityRoleVEILEDERMember
+      - securityRoleLevels
+      - securityDeniedSubjectHolder
+      - securityDeniedSubjectContext
+      - securityDeniedSubjectClaims
+      - securityDeniedSubjectClaim
+      - securityDeniedSubjectText
+      - securityDeniedLog
+      - securityDeniedSend
+      - securityDeniedSuper
+      availability: REACHED_PREFIX
+  result:
+    sourceFailures:
+      type: FailureCollection
+      nullable: false
+- id: bind
+  kind: ACTION
+  action: COMPUTE
+  target: Bind List<Long> body and initialize antallFeil=0
+  with:
+    tasks:
+      ref: $endpoint.inputs.tasks
+  evidence: &forvalterCount_flow_030
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController.ferdigstillListeMedOppgaver
+    lines:
+      start: 44
+      end: 79
+  result:
+    count:
+      type: Int
+      value:
+        literal: 0
+- id: tasks
+  kind: LOOP
+  over:
+    ref: $endpoint.inputs.tasks
+  item: oppgaveId
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: itemTry
+    kind: ACTION
+    action: SYNC_CALL
+    target: 'Result.runCatching only private ferdigstillOppgave: PATCH,localquery,conditionalsetter/save'
+    with:
+      oppgaveId:
+        ref: $loop.tasks.item
+    flow:
+    - id: completeRemote
+      kind: ACTION
+      action: SYNC_CALL
+      target: IntegrasjonClient.ferdigstillOppgave -> PATCH /oppgave/<id>/ferdigstill with empty string body
+      with:
+        oppgaveId:
+          ref: $loop.tasks.item
+      evidence:
+      - &forvalterCount_flow_007
+        path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+        handler: IntegrasjonClient
+        lines:
+          start: 181
+          end: 191
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+        handler: EksternTjenesteKaller
+        lines:
+          start: 52
+          end: 66
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+        handler: EksternTjenesteKaller
+        lines:
+          start: 82
+          end: 112
+      externalEffects:
+      - id: remoteCompletion
+        target: Familie-integrasjoner/Gosys task
+        action: PATCH_COMPLETION_REQUEST
+        when: Every attempted list item before local lookup/permission check
+        evidence: &forvalterCount_flow_032
+        - *forvalterCount_flow_007
+        confirmation: A returned wrapper proves method/transport return only. getDataOrThrow is not invoked; actual
+          remote business completion UNKNOWN, including failed Ressurs body without thrown transport exception.
+      responseHandling: kallEksternTjenesteUtenRespons catches Exception; RessursException/HttpClientErrorException
+        pass through, others IntegrasjonException
+      onFailure:
+      - when:
+          predicate: Actual selected IntegrasjonClient PATCH/URI/no-response boundary fails; wrapper preserves cause,
+            returned Ressurs status without throw is not a failure.
+          args: []
+          evidence: &forvalterCount_flow_008
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: actual no-response PATCH
+            lines:
+              start: 181
+              end: 191
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+            handler: no getDataOrThrow
+            lines:
+              start: 52
+              end: 66
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+            handler: same cause wrapping
+            lines:
+              start: 82
+              end: 112
+        handling: PROPAGATE
+        handlerEvidence: *forvalterCount_flow_008
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Actual source prefix. Helper Result captures Throwable; fold callbacks are outside it. Final
+              response/count available only after normal fold/loop completion.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: completeRemote
+            reason: Actual selected IntegrasjonClient PATCH/URI/no-response boundary fails; wrapper preserves cause,
+              returned Ressurs status without throw is not a failure.
+            exception: Actual boundary Throwable
+            propagation: Same source occurrence through client wrapping/capture/propagation; no parent re-emission.
+            evidence: *forvalterCount_flow_008
+          failureCollections: &forvalterCount_flow_018
+          - ref: $steps.security.result.sourceFailures
+          - ref: $steps.tasks.result.itemFailures
+          effectDisposition: &forvalterCount_flow_019
+          - effectRef: &forvalterCount_flow_010
+              definitionRef: op.http.forvalter-controller.ferdigstill-liste-med-oppgaver
+              effectId: remoteCompletion
+              iterations: &forvalterCount_flow_013
+              - loopId: tasks
+                index:
+                  ref: $quantifiers.i0
+            sourceStep: completeRemote
+            evidence: &forvalterCount_flow_009
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+              handler: IntegrasjonClient
+              lines:
+                start: 181
+                end: 191
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: &forvalterCount_flow_011
+              forEach:
+              - variable: i0
+                loopId: tasks
+                domain: REACHED_ITERATIONS
+            state: NOT_EXECUTED
+            when:
+              predicate: Within this execution and selected iteration, producing step completeRemote; original producing
+                condition remains authoritative; effect-producing operation was not reached/issued
+              args: &forvalterCount_flow_012 []
+              evidence: *forvalterCount_flow_009
+            reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+          - effectRef: *forvalterCount_flow_010
+            sourceStep: completeRemote
+            evidence: *forvalterCount_flow_009
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *forvalterCount_flow_011
+            state: RETAINED
+            when:
+              predicate: Within this execution and selected iteration, producing step completeRemote; original producing
+                condition remains authoritative; actual described remote effect acknowledged according to this source
+                client; mere HTTP transport success does not establish a different business effect
+              args: *forvalterCount_flow_012
+              evidence: *forvalterCount_flow_009
+            reason: Local transaction exit does not reverse confirmed remote operation
+          - effectRef: *forvalterCount_flow_010
+            sourceStep: completeRemote
+            evidence: *forvalterCount_flow_009
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *forvalterCount_flow_011
+            state: UNKNOWN
+            when:
+              predicate: Within this execution and selected iteration, producing step completeRemote; original producing
+                condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+                including timeout/current failure
+              args: *forvalterCount_flow_012
+              evidence: *forvalterCount_flow_009
+            reason: Do not infer remote nonapplication or compensation
+          - effectRef: &forvalterCount_flow_014
+              definitionRef: op.http.forvalter-controller.ferdigstill-liste-med-oppgaver
+              effectId: markFinished
+              iterations: *forvalterCount_flow_013
+            sourceStep: saveAndFlush
+            evidence: &forvalterCount_flow_015
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+              handler: ForvalterController
+              lines:
+                start: 75
+                end: 77
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *forvalterCount_flow_011
+            state: NOT_EXECUTED
+            when:
+              predicate: For this iteration actual saveAndFlush was not invoked, including missing/already-finished
+                row or earlier failure.
+              args: []
+              evidence: &forvalterCount_flow_016
+              - &forvalterCount_flow_025
+                path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+                handler: actual private helper order
+                lines:
+                  start: 72
+                  end: 79
+            reason: Memory flag assignment, save/flush attempt and commit are distinct. Prior independent calls/remote
+              observations are not erased by later items.
+          - effectRef: *forvalterCount_flow_014
+            sourceStep: saveAndFlush
+            evidence: *forvalterCount_flow_015
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *forvalterCount_flow_011
+            state: UNKNOWN
+            when:
+              predicate: For this selected tasks iteration, actual saveAndFlush invocation reached after flag assignment;
+                exact owning transaction/provider outcome remains unobserved.
+              args: []
+              evidence: *forvalterCount_flow_016
+            reason: Memory flag assignment, save/flush attempt and commit are distinct. Prior independent calls/remote
+              observations are not erased by later items.
+        control:
+          kind: PROPAGATE_FAILURE
+    - id: localTask
+      kind: ACTION
+      action: READ
+      target: oppgaveRepository.findByGsakId(oppgaveId.toString())
+      with:
+        gsakId:
+          transform: longToString
+          args:
+          - ref: $loop.tasks.item
+          evidence: &forvalterCount_flow_017
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/domene/OppgaveRepository.kt
+            handler: OppgaveRepository
+            lines:
+              start: 24
+              end: 24
+      evidence: *forvalterCount_flow_017
+      result:
+        row:
+          type: DbOppgave?
+          semantics: actual gsakId query; missing allowed
+      onFailure:
+      - when:
+          predicate: Actual findByGsakId invocation fails after remote call returned; toString of bound Long is
+            not a new default fault.
+          args: []
+          evidence: *forvalterCount_flow_016
+        handling: PROPAGATE
+        handlerEvidence: *forvalterCount_flow_016
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Actual source prefix. Helper Result captures Throwable; fold callbacks are outside it. Final
+              response/count available only after normal fold/loop completion.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: localTask
+            reason: Actual findByGsakId invocation fails after remote call returned; toString of bound Long is not
+              a new default fault.
+            exception: Actual boundary Throwable
+            propagation: Same source occurrence through client wrapping/capture/propagation; no parent re-emission.
+            evidence: *forvalterCount_flow_016
+          failureCollections: *forvalterCount_flow_018
+          effectDisposition: *forvalterCount_flow_019
+        control:
+          kind: PROPAGATE_FAILURE
+    - id: mustMark
+      kind: DECISION
+      condition:
+        predicate: local row !=null && !erFerdigstilt; short-circuit nullable test first
+        args:
+        - ref: $steps.localTask.result.row
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+          handler: ForvalterController
+          lines:
+            start: 74
+            end: 78
+      then:
+      - id: saveMarked
+        kind: ACTION
+        action: WRITE
+        target: Set erFerdigstilt=true then saveAndFlush row
+        with:
+          row:
+            ref: $steps.localTask.result.row
+        evidence: &forvalterCount_flow_020
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+          handler: ForvalterController
+          lines:
+            start: 75
+            end: 77
+        flow:
+        - id: setFinishedFlag
+          kind: ACTION
+          action: COMPUTE
+          target: Set row.erFerdigstilt=true BEFORE repository call or lifecycle role rejection
+          with:
+            row:
+              ref: $steps.localTask.result.row
+          result:
+            changed:
+              type: Boolean
+              semantics: known in-memory flag changed even if later save fails
+          evidence: *forvalterCount_flow_020
+        - id: saveAndFlush
+          kind: ACTION
+          action: WRITE
+          target: OppgaveRepository.saveAndFlush(row); actual repo transaction/flush triggers lifecycle if active,
+            then completes librarysave/flush; unpinned provider behavior UNKNOWN
+          with:
+            row:
+              ref: $steps.localTask.result.row
+          flow:
+          - id: actualWriteCallback
+            kind: DECISION
+            condition:
+              predicate: DbOppgave persistence lifecycle actually invokes registered rolelistener during save/flush
+              args: []
+              evidence: &forvalterCount_flow_021
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+                handler: RollestyringMotDatabase
+                lines:
+                  start: 18
+                  end: 34
+            then:
+            - id: writeRole
+              kind: DECISION
+              condition:
+                predicate: Actual invoked lifecycle highest role VL SYSTEM else BESLUTTER,SAKSBEHANDLER,VEILEDER,UKJENT;
+                  >=SAKSBEHANDLER
+                args: &forvalterCount_flow_022 []
+                evidence: *forvalterCount_flow_021
+              then: *forvalterCount_flow_022
+              else:
+              - id: raiseWriteDenied
+                kind: ACTION
+                action: COMPUTE
+                target: Throw RolleTilgangskontrollFeil to nearest Result.runCatching; do not terminate HTTP root
+                with: *forvalterCount_flow_023
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+                  handler: RollestyringMotDatabase
+                  lines:
+                    start: 24
+                    end: 29
+                raise: RolleTilgangskontrollFeil
+                failureHandling: Propagate actual Role exception from lifecycle after in-memory flag already set,
+                  into itemTry runCatching
+                onFailure:
+                - when:
+                    predicate: Actual registered lifecycle write-role guard rejects after in-memory flag assignment
+                      and repository invocation.
+                    args: []
+                    evidence: &forvalterCount_flow_024
+                    - &forvalterCount_flow_026
+                      path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+                      handler: actual write-role guard
+                      lines:
+                        start: 18
+                        end: 34
+                  handling: PROPAGATE
+                  handlerEvidence: *forvalterCount_flow_024
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Actual source prefix. Helper Result captures Throwable; fold callbacks are outside
+                        it. Final response/count available only after normal fold/loop completion.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: BUSINESS
+                      step: raiseWriteDenied
+                      reason: Actual registered lifecycle write-role guard rejects after in-memory flag assignment
+                        and repository invocation.
+                      exception: RolleTilgangskontrollFeil
+                      propagation: Same source occurrence through client wrapping/capture/propagation; no parent
+                        re-emission.
+                      evidence: *forvalterCount_flow_024
+                    failureCollections: *forvalterCount_flow_018
+                    effectDisposition: *forvalterCount_flow_019
+                  control:
+                    kind: PROPAGATE_FAILURE
+              merge: Next sibling on normal branch completion
+            else: []
+            merge: No synthetic role throw when callback not invoked; actual repository failure/commit still applies
+          result:
+            saved:
+              type: DbOppgave
+              semantics: actual normal save/flush result; source discards result
+          evidence: *forvalterCount_flow_020
+          onFailure:
+          - when:
+              predicate: OwnerEntry or TransactionExit/Flush actual repository/save boundary failure excluding the
+                separately registered lifecycle-role child event; normal save/flush return is not commit evidence.
+              args: []
+              evidence: &forvalterCount_flow_027
+              - *forvalterCount_flow_025
+              - *forvalterCount_flow_026
+            handling: PROPAGATE
+            handlerEvidence: *forvalterCount_flow_027
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Actual source prefix. Helper Result captures Throwable; fold callbacks are outside it.
+                  Final response/count available only after normal fold/loop completion.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: saveAndFlush
+                reason: OwnerEntry or TransactionExit/Flush actual repository/save boundary failure excluding the
+                  separately registered lifecycle-role child event; normal save/flush return is not commit evidence.
+                exception: Actual boundary Throwable
+                propagation: Same source occurrence through client wrapping/capture/propagation; no parent re-emission.
+                evidence: *forvalterCount_flow_027
+              failureCollections: *forvalterCount_flow_018
+              effectDisposition: *forvalterCount_flow_019
+            control:
+              kind: PROPAGATE_FAILURE
+          localEffects:
+          - id: markFinished
+            target: OPPGAVE row matched by gsakId
+            action: SAVE_AND_FLUSH_INVOCATION
+            when: Actual selected repository saveAndFlush call reached after erFerdigstilt=true; callback rejection
+              can occur inside it.
+            phase: PENDING_COMMIT
+            evidence: *forvalterCount_flow_020
+      else: *forvalterCount_flow_022
+      merge: Next sibling on normal branch completion
+    onFailure:
+    - handling: SOURCE_CATCH
+      catchType: Throwable via Result.runCatching, including Error; no generic retry
+      handlerEvidence: &forvalterCount_flow_028
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+        handler: runCatching.fold
+        lines:
+          start: 46
+          end: 55
+      flow: []
+      control:
+        kind: NEXT
+      completed: Registered helper events retained once; return boxed failure to source fold, not an HTTP failure
+        or automatic loop continue.
+      remaining: Continue next input item
+      transaction: No controller transaction; repo transaction rollback cannot undo remote task completion
+      when:
+        predicate: Actual Throwable from private ferdigstillOppgave body only; includes Error. Result.runCatching
+          reifies it as failure; subsequent fold callbacks are outside.
+        args: []
+        evidence: &forvalterCount_flow_029
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+          handler: runCatching helper only; fold callbacks outside
+          lines:
+            start: 44
+            end: 58
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Actual source prefix. Helper Result captures Throwable; fold callbacks are outside it. Final
+            response/count available only after normal fold/loop completion.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        failureCollections: *forvalterCount_flow_018
+        effectDisposition: *forvalterCount_flow_019
+    result:
+      completed:
+        type: Boolean
+        semantics: Projection of actual Result.runCatching success/failure used by source fold; false is a normal
+          boxed Result outcome, not a second exception.
+        nullable: false
+        normalFrom:
+          literal: true
+        caughtFrom:
+          literal: false
+    evidence: *forvalterCount_flow_028
+  - id: foldOutcome
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.itemTry.result.completed
+      - literal: true
+    then:
+    - id: logItemSuccess
+      kind: ACTION
+      action: COMPUTE
+      target: Actual fold.onSuccess logger.info, outside runCatching; no default logger/field fault slot added.
+        Backend failure, if observed, propagates without selecting onFailure.
+      with:
+        oppgaveId:
+          ref: $loop.tasks.item
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+        handler: runCatching.fold
+        lines:
+          start: 46
+          end: 55
+    - id: successfulItemDelta
+      kind: ACTION
+      action: COMPUTE
+      target: Source success branch leaves antallFeil unchanged; bind zero contribution, no extra runtime call.
+      with: {}
+      result:
+        delta:
+          type: Int
+          nullable: false
+          value:
+            literal: 0
+      evidence: *forvalterCount_flow_029
+    else:
+    - id: warnCaught
+      kind: ACTION
+      action: COMPUTE
+      target: 'Actual fold.onFailure logger.warn(id, original it: Throwable), outside runCatching and before increment.
+        Throwable only passed through to logging; no message/property computation or new catch.'
+      with:
+        oppgaveId:
+          ref: $loop.tasks.item
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+        handler: runCatching.fold
+        lines:
+          start: 46
+          end: 55
+      sourceParameter:
+        name: it
+        type: Throwable
+        origin: kotlin.Result.fold.onFailure on the actual failed Result
+        usedAs: logger.warn second argument
+        evidence: *forvalterCount_flow_029
+    - id: incrementFailure
+      kind: ACTION
+      action: COMPUTE
+      target: Actual antallFeil=antallFeil.inc() only after warning returns; preserve Kotlin Int semantics, no invented
+        counter exception.
+      with:
+        delta:
+          literal: 1
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+        handler: ForvalterController
+        lines:
+          start: 51
+          end: 54
+      result:
+        delta:
+          type: Int
+          nullable: false
+          value:
+            literal: 1
+          semantics: One actual completed failure-count increment; not a count of all internal exceptions.
+    result:
+      delta:
+        type: Int
+        nullable: false
+        then:
+          ref: $steps.successfulItemDelta.result.delta
+        else:
+          ref: $steps.incrementFailure.result.delta
+    evidence: *forvalterCount_flow_029
+    semantics: Actual Result.fold dispatch; either callback must complete before this iteration normal result. Callback
+      failure is not recaptured or converted to helper/count failure.
+  onEmpty:
+    flow: *forvalterCount_flow_022
+    meaning: No remote/local effects; return count0
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: None unless body explicitly terminates
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Notprocessed if fold success/failure callback throws; helper Throwable handled only by itemTry
+    completed: Earlier effects/failedcounts remain; callbackthrow rootfailure, no countincrement if failurelogthrows
+    control:
+      kind: PROPAGATE_FAILURE
+    flow: []
+    current: Only an actual exception escaping the boxed Result/fold callback stops the loop; captured helper Throwable
+      has already become a normal failed Result.
+  evidence: *forvalterCount_flow_030
+  collect:
+    deltas:
+      value:
+        ref: $steps.foldOutcome.result.delta
+      when: Selected fold callback completed normally
+      order: SOURCE_ENCOUNTER_ORDER
+      failedItems: No normal loop result after an escaping callback failure
+    itemFailures:
+      type: FailureCollection
+      sources:
+      - completeRemote
+      - localTask
+      - raiseWriteDenied
+      - saveAndFlush
+      availability: REACHED_PREFIX
+  result:
+    deltas:
+      type: List<Int>
+      nullable: false
+    itemFailures:
+      type: FailureCollection
+      nullable: false
+  onFailure:
+  - when:
+      predicate: Actual Throwable escaping a fold callback or loop; not a new helper failure. No default logger/counter
+        fault is invented; retain existing explicit source occurrences and stop remaining items.
+      args: []
+      evidence: *forvalterCount_flow_029
+    handling: PROPAGATE
+    handlerEvidence: *forvalterCount_flow_029
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Actual source prefix. Helper Result captures Throwable; fold callbacks are outside it. Final response/count
+          available only after normal fold/loop completion.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      failureCollections: *forvalterCount_flow_018
+      effectDisposition: *forvalterCount_flow_019
+    control:
+      kind: PROPAGATE_FAILURE
+- id: taskCount
+  kind: ACTION
+  action: COMPUTE
+  target: 'Bind the source antallFeil after normal sequential loop: seed0 plus each actual completed fold failure-branch
+    delta, using Kotlin Int addition semantics. DSL projection, not an additional application loop/call.'
+  with:
+    initial:
+      ref: $steps.bind.result.count
+    deltas:
+      ref: $steps.tasks.result.deltas
+  result:
+    count:
+      type: Int
+      nullable: false
+      transform: SourceAntallFeilFromCompletedDeltas
+      args:
+      - ref: $steps.bind.result.count
+      - ref: $steps.tasks.result.deltas
+      semantics: Empty list ->0; each caught helper Throwable whose warning/increment completed ->1; normal helpers
+        including ignored error-Ressurs response ->0.
+  evidence: *forvalterCount_flow_029
+- id: wrapTaskCount
+  kind: ACTION
+  action: COMPUTE
+  target: ResponseEntity.ok completion text containing actual failureCount;0 whenemptylist
+  with:
+    count:
+      ref: $steps.taskCount.result.count
+  result:
+    response:
+      type: ResponseEntity<String>
+      semantics: source text, not allremote businesscompleted
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController.ferdigstillListeMedOppgaver
+    lines: *forvalterCount_flow_031
+    baselineRef: source-manifest.yaml
+    treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+- id: response
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return exact source text with antallFeil only after all fold callbacks complete; neither count0 nor
+        HTTP200 proves remote business completion.
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: *forvalterCount_flow_022
+    failures: []
+    effectDisposition:
+    - effectRef: &forvalterCount_flow_033
+        definitionRef: op.http.forvalter-controller.ferdigstill-liste-med-oppgaver
+        effectId: remoteCompletion
+        iterations: &forvalterCount_flow_035
+        - loopId: tasks
+          index:
+            ref: $quantifiers.i0
+      sourceStep: completeRemote
+      evidence: *forvalterCount_flow_032
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: &forvalterCount_flow_034
+        forEach:
+        - variable: i0
+          loopId: tasks
+          domain: REACHED_ITERATIONS
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step completeRemote; original producing
+          condition remains authoritative; effect-producing operation was not reached/issued
+        args: *forvalterCount_flow_022
+        evidence: *forvalterCount_flow_032
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *forvalterCount_flow_033
+      sourceStep: completeRemote
+      evidence: *forvalterCount_flow_032
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: *forvalterCount_flow_034
+      state: RETAINED
+      when:
+        predicate: Within this execution and selected iteration, producing step completeRemote; original producing
+          condition remains authoritative; actual described remote effect acknowledged according to this source
+          client; mere HTTP transport success does not establish a different business effect
+        args: *forvalterCount_flow_022
+        evidence: *forvalterCount_flow_032
+      reason: Local transaction exit does not reverse confirmed remote operation
+    - effectRef: *forvalterCount_flow_033
+      sourceStep: completeRemote
+      evidence: *forvalterCount_flow_032
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: *forvalterCount_flow_034
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step completeRemote; original producing
+          condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+          including timeout/current failure
+        args: *forvalterCount_flow_022
+        evidence: *forvalterCount_flow_032
+      reason: Do not infer remote nonapplication or compensation
+    - effectRef: &forvalterCount_flow_036
+        definitionRef: op.http.forvalter-controller.ferdigstill-liste-med-oppgaver
+        effectId: markFinished
+        iterations: *forvalterCount_flow_035
+      sourceStep: saveAndFlush
+      evidence: *forvalterCount_flow_020
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: *forvalterCount_flow_034
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step saveMarked; original producing condition
+          remains authoritative; effect-producing operation was not reached/issued
+        args: *forvalterCount_flow_022
+        evidence: *forvalterCount_flow_020
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *forvalterCount_flow_036
+      sourceStep: saveAndFlush
+      evidence: *forvalterCount_flow_020
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: *forvalterCount_flow_034
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step saveMarked; original producing condition
+          remains authoritative; local/Task effect was reached but its actual owning commit/rollback, flush or engine
+          persistence is not confirmed; source-specific transaction exit rules above remain in force
+        args: *forvalterCount_flow_022
+        evidence: *forvalterCount_flow_020
+      reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+        UNKNOWN is bounded to actual persistence context, not unread call chain.
+    failureCollections: *forvalterCount_flow_018
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml#/records/5
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: INTERNAL_REVIEWED_WITH_LIMITS
+    date: '2026-11-03'
+    evidence: reviews/stage-2-batch-0.yaml#/records/5
+    scope: Only RS-RISK-STATIC-1 source verification and bounded actual-failure/count/fold/prefix repair. Original
+      entry/security and remaining review evidence retained; no new whole Endpoint audit.
+unresolved:
+- id: ADMIN_RUNTIME
+  question: Framework binding/proxy/commit/default serializer and external library response semantics unavailable
+  evidenceBoundary: Source invocation and annotations traced; build versions missing
+  blocking: false
+  scope: Do not infer committed persistence or remote success from method names/HTTP200
+  next: Pinned framework/library runtime config
+  status: OPEN
+transaction:
+  scope: No controller transaction; local saveAndFlush via repository proxy; exact repo commit rules UNKNOWN
+  remote: Called before local lookup and entity-role guard; no remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController.ferdigstillListeMedOppgaver
+    lines:
+      start: 44
+      end: 79
+objectIdentity:
+  target: Remote oppgaveId -> local gsakId string query; no request treatment ownership check
+  requiredRecords: Missing local row still considered success if remote helper returns
+  producedRecords: []
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController.ferdigstillListeMedOppgaver
+    lines:
+      start: 44
+      end: 79

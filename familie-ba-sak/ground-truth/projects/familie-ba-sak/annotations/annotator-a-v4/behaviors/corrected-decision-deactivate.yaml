@@ -1,0 +1,108 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.corrected-decision-deactivate
+  projectRef: familie-ba-sak
+  name: Deactivate KorrigertVedtak
+  goal: Deactivate the active KorrigertVedtak, while retaining the successful no-change path when none exists.
+  triggers:
+  - operationRef: op.http.korrigert-vedtak-controller.sett-korrigert-vedtak-til-inaktiv-pa-behandling
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#settKorrigertVedtakTilInaktivPåBehandling
+  scenarios:
+  - id: deactivate-active-correction
+    kind: MAIN
+    stateBindings:
+      correction:
+        aggregateRef: KorrigertVedtak
+        instanceRef: activeKorrigertVedtak
+        stateDimension: activity
+    initialState: &id002
+      correction: ACTIVE
+    steps:
+    - id: transition-1-correction
+      kind: TRANSITION
+      stateRef: correction
+      stateMutationRef: sm.corrected-decision.deactivate
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+    finalState:
+      correction: INACTIVE
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#settKorrigertVedtakTilInaktivPåBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#settKorrigertVedtakPåBehandlingTilInaktiv
+  - id: no-active-correction-to-deactivate
+    kind: ALTERNATIVE
+    stateBindings:
+      correction:
+        aggregateRef: KorrigertVedtak
+        instanceRef: activeKorrigertVedtak
+        stateDimension: activity
+    initialState: &id004
+      correction: NON_EXISTENT
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: The nullable active lookup returns null, so apply performs no assignment and the request succeeds.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#settKorrigertVedtakTilInaktivPåBehandling
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#settKorrigertVedtakPåBehandlingTilInaktiv
+    finalState:
+      correction: NON_EXISTENT
+    outcome:
+      kind: SUCCESS
+    evidence: *id001
+  - id: reject-deactivation-on-noneditable-treatment
+    kind: FAILURE
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id005
+      behandling: AVSLUTTET
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: Controller edit validation fails before the nullable correction lookup.
+      evidence: *id001
+    finalState:
+      behandling: AVSLUTTET
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-deactivate-active-correction
+    condition: Source path for deactivate-active-correction
+    sourceCondition: scenario arm deactivate-active-correction
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - deactivate-active-correction
+    evidence: *id003
+  - id: branch-2-no-active-correction-to-deactivate
+    condition: Source path for no-active-correction-to-deactivate
+    sourceCondition: scenario arm no-active-correction-to-deactivate
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - no-active-correction-to-deactivate
+    evidence: *id001
+  - id: branch-3-reject-deactivation-on-noneditable-treatment
+    condition: Source path for reject-deactivation-on-noneditable-treatment
+    sourceCondition: scenario arm reject-deactivation-on-noneditable-treatment
+    expectedInitialState: *id005
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-deactivation-on-noneditable-treatment
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#settKorrigertVedtakTilInaktivPåBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#settKorrigertVedtakPåBehandlingTilInaktiv
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

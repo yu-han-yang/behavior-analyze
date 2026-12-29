@@ -1,0 +1,843 @@
+dslVersion: "2.0"
+profiles:
+  - core
+  - security
+  - consistency
+  - test-coverage
+  - errors
+model:
+  id: model.familie-ba-sak.example
+  name: Journal incoming example
+  description: Cross-service behavior that archives a journal post and completes its related task.
+  domain: child-benefit
+  language: English
+
+analysisScope:
+  repositories:
+    - familie-ba-sak
+  includedPaths:
+    - src/main/kotlin
+    - src/test/kotlin
+  excludedPaths: []
+  entrypointKinds:
+    - HTTP
+  inputs:
+    - source:src
+  missingInputs: []
+  assumptions:
+    - External service behavior is modeled only at the observed client contract.
+
+services:
+  - id: svc.ba-sak
+    name: familie-ba-sak
+    kind: OWNED
+    domain: child-benefit
+    operations:
+      - id: op.ba.journal-incoming
+        name: Journal an incoming journal post
+        kind: HTTP
+        entrypoint:
+          protocol: HTTP
+          method: POST
+          path: /api/journalposter/{journalpostId}/journalfoer
+          signature: JournalpostController.journalfoer(...)
+        requestContractRef: ct.ba.journal-incoming.request
+        responseContractRefs:
+          - ct.ba.journal-incoming.response
+        actorRefs:
+          - actor.caseworker
+        policyRefs:
+          - policy.journal.case-access
+        transactionScopeRef: tx.ba.local-journal-flow
+        errorRefs:
+          - error.task-completion
+        evidenceRefs:
+          - ev.ba.controller
+          - ev.ba.service
+    evidenceRefs:
+      - ev.ba.module
+
+  - id: svc.journalpost
+    name: Journal Post Service
+    kind: EXTERNAL
+    domain: document-management
+    operations:
+      - id: op.journalpost.get
+        name: Get journal post
+        kind: HTTP
+        entrypoint:
+          protocol: HTTP
+          method: GET
+          path: /journalpost/{journalpostId}
+        responseContractRefs:
+          - ct.journalpost.response
+        evidenceRefs:
+          - ev.ba.journal-client
+      - id: op.journalpost.update
+        name: Update journal post linkage
+        kind: HTTP
+        entrypoint:
+          protocol: HTTP
+          method: PATCH
+          path: /journalpost/{journalpostId}
+        requestContractRef: ct.journalpost.update.request
+        evidenceRefs:
+          - ev.ba.journal-client
+    evidenceRefs:
+      - ev.ba.journal-client
+
+  - id: svc.task
+    name: Task Service
+    kind: EXTERNAL
+    domain: work-management
+    operations:
+      - id: op.task.complete
+        name: Complete task
+        kind: HTTP
+        entrypoint:
+          protocol: HTTP
+          method: PATCH
+          path: /tasks/{taskId}/complete
+        requestContractRef: ct.task.complete.request
+        evidenceRefs:
+          - ev.ba.task-client
+    evidenceRefs:
+      - ev.ba.task-client
+
+contracts:
+  - id: ct.ba.journal-incoming.request
+    name: JournalIncomingRequest
+    kind: REQUEST
+    schemaRef: JournalfoeringRequest
+    fields:
+      - name: journalpostId
+        type: string
+        required: true
+      - name: taskId
+        type: string
+        required: true
+      - name: caseId
+        type: string
+        required: true
+    evidenceRefs:
+      - ev.ba.controller
+
+  - id: ct.ba.journal-incoming.response
+    name: JournalIncomingResponse
+    kind: RESPONSE
+    fields:
+      - name: journalpostStatus
+        type: string
+      - name: taskStatus
+        type: string
+    evidenceRefs:
+      - ev.ba.controller
+
+  - id: ct.journalpost.response
+    name: JournalPostResponse
+    kind: RESPONSE
+    schemaRef: Journalpost
+    evidenceRefs:
+      - ev.ba.journal-client
+
+  - id: ct.journalpost.update.request
+    name: JournalPostUpdateRequest
+    kind: REQUEST
+    schemaRef: OppdaterJournalpostRequest
+    evidenceRefs:
+      - ev.ba.journal-client
+
+  - id: ct.task.complete.request
+    name: CompleteTaskRequest
+    kind: REQUEST
+    schemaRef: FerdigstillOppgaveRequest
+    evidenceRefs:
+      - ev.ba.task-client
+
+aggregates:
+  - id: agg.case
+    name: Case
+    identityFields:
+      - caseId
+    states:
+      - OPEN
+      - CLOSED
+    invariants:
+      - id: inv.case.exists
+        statement: The target case must exist before the journal post can be associated.
+        evidenceRefs:
+          - ev.ba.service
+    transitions: []
+    evidenceRefs:
+      - ev.ba.service
+
+  - id: agg.journal-post
+    name: JournalPost
+    identityFields:
+      - journalpostId
+    states:
+      - RECEIVED
+      - UPDATED
+    invariants:
+      - id: inv.journal-post.has-case-context
+        statement: A journal post update must identify the target case context.
+        evidenceRefs:
+          - ev.ba.service
+    transitions:
+      - id: tr.journal-post.update
+        from: RECEIVED
+        to: UPDATED
+        triggerOperationRef: op.ba.journal-incoming
+        effect: Associate the journal post with the resolved case context.
+        evidenceRefs:
+          - ev.ba.service
+          - ev.ba.journal-client
+    evidenceRefs:
+      - ev.ba.service
+
+  - id: agg.task
+    name: Task
+    identityFields:
+      - taskId
+    states:
+      - OPEN
+      - COMPLETED
+    invariants:
+      - id: inv.task.matches-journal-post
+        statement: The task must belong to the journal post being archived.
+        evidenceRefs:
+          - ev.ba.service
+    transitions:
+      - id: tr.task.complete
+        from: OPEN
+        to: COMPLETED
+        triggerOperationRef: op.ba.journal-incoming
+        effect: Mark the related external work item complete.
+        evidenceRefs:
+          - ev.ba.service
+          - ev.ba.task-client
+    evidenceRefs:
+      - ev.ba.service
+
+interactions:
+  - id: ix.ba-to-journalpost.get
+    name: Fetch journal post
+    callerServiceRef: svc.ba-sak
+    calleeServiceRef: svc.journalpost
+    targetOperationRef: op.journalpost.get
+    mode: SYNC
+    transport: HTTP
+    responseContractRefs:
+      - ct.journalpost.response
+    correlation:
+      key: journalpostId
+      propagation: Trigger path identity is used in the journal-post lookup.
+    evidenceRefs:
+      - ev.ba.journal-client
+
+  - id: ix.ba-to-journalpost.update
+    name: Update journal post
+    callerServiceRef: svc.ba-sak
+    calleeServiceRef: svc.journalpost
+    targetOperationRef: op.journalpost.update
+    mode: SYNC
+    transport: HTTP
+    requestContractRef: ct.journalpost.update.request
+    correlation:
+      key: journalpostId
+      propagation: The fetched journal-post identity is preserved in the update.
+    evidenceRefs:
+      - ev.ba.journal-client
+
+  - id: ix.ba-to-task.complete
+    name: Complete related task
+    callerServiceRef: svc.ba-sak
+    calleeServiceRef: svc.task
+    targetOperationRef: op.task.complete
+    mode: SYNC
+    transport: HTTP
+    requestContractRef: ct.task.complete.request
+    correlation:
+      key: taskId
+      propagation: The request task identity selects the task to complete.
+    evidenceRefs:
+      - ev.ba.task-client
+
+behaviors:
+  - id: ba.journal-incoming
+    name: Archive a journal post and complete its related task
+    goal: Persist the case association for an incoming journal post and close the related work item.
+    trigger:
+      kind: OPERATION
+      operationRef: op.ba.journal-incoming
+    serviceScope:
+      - svc.ba-sak
+      - svc.journalpost
+      - svc.task
+    aggregateScope:
+      - agg.case
+      - agg.journal-post
+      - agg.task
+    stateChain:
+      initial:
+        agg.case: OPEN
+        agg.journal-post: RECEIVED
+        agg.task: OPEN
+      paths:
+        - scenarioRef: main
+          transitionRefs:
+            - tr.journal-post.update
+            - tr.task.complete
+          outcomeRef: outcome.journal-incoming.success
+        - scenarioRef: task-completion-fails
+          transitionRefs:
+            - tr.journal-post.update
+          outcomeRef: outcome.journal-incoming.partial
+    preconditions:
+      - id: pre.case.exists
+        statement: A case exists for caseId and is accessible to the operation.
+        setupOperationRefs: []
+        directFixtureAllowed: true
+        evidenceRefs:
+          - ev.ba.service
+      - id: pre.task.open
+        statement: The task and journal post exist, correspond to each other, and the task is open.
+        setupOperationRefs: []
+        directFixtureAllowed: true
+        evidenceRefs:
+          - ev.ba.service
+    bindings:
+      - id: binding.journal-incoming.journalpost-id
+        from: trigger.request.journalpostId
+        to: main.fetch-journal.request.journalpostId
+        meaning: Reuse the trigger journal-post identity in the external lookup.
+        evidenceRefs:
+          - ev.ba.controller
+      - id: binding.journal-incoming.case-id
+        from: trigger.request.caseId
+        to: main.update-journal.request.caseId
+        meaning: Persist the requested case identity in the journal-post association.
+        evidenceRefs:
+          - ev.ba.service
+      - id: binding.journal-incoming.task-id
+        from: trigger.request.taskId
+        to: main.complete-task.request.taskId
+        meaning: Complete the task named by the original request.
+        evidenceRefs:
+          - ev.ba.service
+    invariantRefs:
+      - inv.case.exists
+      - inv.journal-post.has-case-context
+      - inv.task.matches-journal-post
+    actorRefs:
+      - actor.caseworker
+    policyRefs:
+      - policy.journal.case-access
+    transactionScopeRefs:
+      - tx.ba.local-journal-flow
+    testCaseRefs:
+      - test.journal-incoming.success
+      - test.journal-incoming.partial
+    scenarios:
+      - id: main
+        name: Journal post update and task completion succeed
+        type: MAIN
+        entryNode: fetch-journal
+        nodes:
+          - id: fetch-journal
+            kind: INVOKE
+            interactionRef: ix.ba-to-journalpost.get
+            evidenceRefs:
+              - ev.ba.service
+              - ev.ba.journal-client
+          - id: validate-context
+            kind: VALIDATE
+            aggregateRef: agg.case
+            condition: The case exists and can be associated with the fetched journal post.
+            evidenceRefs:
+              - ev.ba.service
+          - id: update-journal
+            kind: STATE_CHANGE
+            interactionRef: ix.ba-to-journalpost.update
+            aggregateRef: agg.journal-post
+            transitionRef: tr.journal-post.update
+            effects:
+              - agg.journal-post=UPDATED
+            evidenceRefs:
+              - ev.ba.service
+              - ev.ba.journal-client
+          - id: complete-task
+            kind: STATE_CHANGE
+            interactionRef: ix.ba-to-task.complete
+            aggregateRef: agg.task
+            transitionRef: tr.task.complete
+            effects:
+              - agg.task=COMPLETED
+            evidenceRefs:
+              - ev.ba.service
+              - ev.ba.task-client
+          - id: return-success
+            kind: RETURN
+            assertions:
+              - JournalPost is UPDATED.
+              - Task is COMPLETED.
+            evidenceRefs:
+              - ev.ba.controller
+        edges:
+          - from: fetch-journal
+            to: validate-context
+            kind: SEQUENCE
+          - from: validate-context
+            to: update-journal
+            kind: SEQUENCE
+          - from: update-journal
+            to: complete-task
+            kind: SEQUENCE
+          - from: complete-task
+            to: return-success
+            kind: SEQUENCE
+
+      - id: task-completion-fails
+        name: Journal post is updated but task completion fails
+        type: FAILURE
+        entryNode: fetch-journal
+        nodes:
+          - id: fetch-journal
+            kind: INVOKE
+            interactionRef: ix.ba-to-journalpost.get
+            evidenceRefs:
+              - ev.ba.service
+          - id: update-journal
+            kind: STATE_CHANGE
+            interactionRef: ix.ba-to-journalpost.update
+            aggregateRef: agg.journal-post
+            transitionRef: tr.journal-post.update
+            effects:
+              - agg.journal-post=UPDATED
+            evidenceRefs:
+              - ev.ba.service
+          - id: complete-task
+            kind: INVOKE
+            interactionRef: ix.ba-to-task.complete
+            evidenceRefs:
+              - ev.ba.service
+          - id: return-partial
+            kind: RETURN
+            assertions:
+              - JournalPost remains UPDATED.
+              - Task remains OPEN.
+            evidenceRefs:
+              - ev.ba.service
+        edges:
+          - from: fetch-journal
+            to: update-journal
+            kind: SEQUENCE
+          - from: update-journal
+            to: complete-task
+            kind: SEQUENCE
+          - from: complete-task
+            to: return-partial
+            kind: ERROR
+            when: The task service rejects or cannot complete the matching task after the journal update committed.
+    outcomes:
+      - id: outcome.journal-incoming.success
+        kind: SUCCESS
+        scenarioRefs:
+          - main
+        result: The journal post is linked to the case and the related task is completed.
+        observable: The response reports UPDATED and COMPLETED; external reads observe both states.
+        aggregateStates:
+          agg.journal-post: UPDATED
+          agg.task: COMPLETED
+        evidenceRefs:
+          - ev.ba.service
+          - ev.ba.controller
+      - id: outcome.journal-incoming.partial
+        kind: PARTIAL_FAILURE
+        scenarioRefs:
+          - task-completion-fails
+        result: The journal post update succeeded but task completion did not.
+        observable: The caller receives the mapped failure while the journal association remains persisted.
+        aggregateStates:
+          agg.journal-post: UPDATED
+          agg.task: OPEN
+        residualState: The operation must not report a full rollback when the journal-post service already committed the update.
+        failure:
+          failingNodeRef: complete-task
+          sourceDiscriminator: JournalfoeringService task-completion client failure after journal-post update
+          violatedRule: Both external effects are required for full success.
+          condition: The task service fails after the journal-post update has succeeded.
+        evidenceRefs:
+          - ev.ba.service
+          - ev.ba.task-client
+    evidenceRefs:
+      - ev.ba.controller
+      - ev.ba.service
+      - ev.ba.journal-client
+      - ev.ba.task-client
+    confidence: MEDIUM
+
+evidence:
+  - id: ev.ba.module
+    kind: SOURCE
+    location:
+      path: src/main/kotlin/example/Application.kt
+      symbol: Application
+    origin: EXTRACTED
+    claim: The analyzed module is a deployable Spring service.
+    confidence: HIGH
+    reviewStatus: UNREVIEWED
+
+  - id: ev.ba.controller
+    kind: SOURCE
+    location:
+      path: src/main/kotlin/example/JournalpostController.kt
+      symbol: JournalpostController.journalfoer
+    origin: EXTRACTED
+    claim: The HTTP operation accepts the journal-post, task, and case identities.
+    confidence: HIGH
+    reviewStatus: UNREVIEWED
+
+  - id: ev.ba.service
+    kind: SOURCE
+    location:
+      path: src/main/kotlin/example/JournalfoeringService.kt
+      symbol: JournalfoeringService.journalfoer
+    origin: EXTRACTED
+    claim: The application flow fetches and updates a journal post before completing its task.
+    confidence: HIGH
+    reviewStatus: UNREVIEWED
+
+  - id: ev.ba.journal-client
+    kind: SOURCE
+    location:
+      path: src/main/kotlin/example/JournalpostClient.kt
+      symbol: JournalpostClient
+    origin: EXTRACTED
+    claim: The owned service reads and updates the external journal post over HTTP.
+    confidence: HIGH
+    reviewStatus: UNREVIEWED
+
+  - id: ev.ba.task-client
+    kind: SOURCE
+    location:
+      path: src/main/kotlin/example/TaskClient.kt
+      symbol: TaskClient.complete
+    origin: EXTRACTED
+    claim: The owned service completes the external task after updating the journal post.
+    confidence: HIGH
+    reviewStatus: UNREVIEWED
+
+  - id: ev.ba.test
+    kind: TEST
+    location:
+      path: src/test/kotlin/example/JournalfoeringServiceTest.kt
+      testName: journals document and reports task completion failure
+    origin: EXTRACTED
+    claim: Tests establish valid identities, stub both external services, and assert success and residual partial state.
+    confidence: HIGH
+    reviewStatus: UNREVIEWED
+
+aspects:
+  security:
+    actors:
+      - id: actor.caseworker
+        name: Caseworker
+        kind: HUMAN
+        roleRefs:
+          - role.caseworker
+        evidenceRefs:
+          - ev.ba.controller
+    roles:
+      - id: role.caseworker
+        name: Caseworker role
+        permissionRefs:
+          - permission.journal-case
+        tenantScoped: false
+        evidenceRefs:
+          - ev.ba.controller
+    permissions:
+      - id: permission.journal-case
+        name: Journal a case document
+        action: JOURNAL
+        operationRefs:
+          - op.ba.journal-incoming
+        aggregateRefs:
+          - agg.case
+          - agg.journal-post
+        evidenceRefs:
+          - ev.ba.controller
+    policies:
+      - id: policy.journal.case-access
+        name: Case access policy
+        effect: ALLOW
+        subjectRefs:
+          - actor.caseworker
+        operationRefs:
+          - op.ba.journal-incoming
+        aggregateRefs:
+          - agg.case
+        condition: The caseworker may access the person and target case.
+        evidenceRefs:
+          - ev.ba.service
+
+  consistency:
+    transactionScopes:
+      - id: tx.ba.local-journal-flow
+        name: Local journal-flow transaction boundary
+        boundary: The owned service coordinates calls but cannot make both remote effects atomic.
+        operationRefs:
+          - op.ba.journal-incoming
+        resourceRefs:
+          - svc.journalpost
+          - svc.task
+        aggregateRefs:
+          - agg.journal-post
+          - agg.task
+        atomicity: REMOTE_EFFECTS_NON_ATOMIC
+        evidenceRefs:
+          - ev.ba.service
+    atomicityGroups:
+      - id: atomicity.journal-and-task
+        name: Journal update and task completion effects
+        memberRefs:
+          - ix.ba-to-journalpost.update
+          - ix.ba-to-task.complete
+        guarantee: NON_ATOMIC
+        residualState: JournalPost may be UPDATED while Task remains OPEN.
+        evidenceRefs:
+          - ev.ba.service
+
+  testing:
+    fixtures:
+      - id: fixture.journal-incoming.valid
+        name: Valid journal incoming state
+        aggregateStates:
+          agg.case: OPEN
+          agg.journal-post: RECEIVED
+          agg.task: OPEN
+        identityBindings:
+          - request.caseId=Case.caseId
+          - request.journalpostId=JournalPost.journalpostId
+          - request.taskId=Task.taskId
+        creationMode: DIRECT
+        evidenceRefs:
+          - ev.ba.test
+    stubs:
+      - id: stub.journalpost.success
+        name: Successful journal-post service
+        interactionRef: ix.ba-to-journalpost.update
+        requestMatcher: The request contains the fixture journalpostId and caseId.
+        response: Update succeeds.
+        evidenceRefs:
+          - ev.ba.test
+      - id: stub.task.failure
+        name: Failing task completion
+        interactionRef: ix.ba-to-task.complete
+        requestMatcher: The request contains the fixture taskId.
+        response: Task completion fails after the journal update.
+        evidenceRefs:
+          - ev.ba.test
+    testCases:
+      - id: test.journal-incoming.success
+        name: Journal incoming success
+        subjectRefs:
+          - ba.journal-incoming
+          - outcome.journal-incoming.success
+        fixtureRefs:
+          - fixture.journal-incoming.valid
+        stubRefs:
+          - stub.journalpost.success
+        steps:
+          - Invoke op.ba.journal-incoming with all fixture identities.
+        oracle:
+          - JournalPost is UPDATED.
+          - Task is COMPLETED.
+        evidenceRefs:
+          - ev.ba.test
+      - id: test.journal-incoming.partial
+        name: Task failure leaves a partial result
+        subjectRefs:
+          - ba.journal-incoming
+          - outcome.journal-incoming.partial
+        fixtureRefs:
+          - fixture.journal-incoming.valid
+        stubRefs:
+          - stub.journalpost.success
+          - stub.task.failure
+        steps:
+          - Invoke op.ba.journal-incoming with all fixture identities.
+        oracle:
+          - JournalPost remains UPDATED.
+          - Task remains OPEN.
+          - The operation reports the mapped task failure.
+        evidenceRefs:
+          - ev.ba.test
+    coverageClaims:
+      - id: coverage.journal-incoming.required-flow
+        name: Required flow coverage
+        testCaseRefs:
+          - test.journal-incoming.success
+        subjectRefs:
+          - ba.journal-incoming
+          - outcome.journal-incoming.success
+        dimension: REQUIRED_FLOW
+        status: COVERED
+        denominatorKey: ba.journal-incoming/main
+        evidenceRefs:
+          - ev.ba.test
+      - id: coverage.journal-incoming.partial-failure
+        name: Partial failure discriminator coverage
+        testCaseRefs:
+          - test.journal-incoming.partial
+        subjectRefs:
+          - outcome.journal-incoming.partial
+        dimension: FAILURE_DISCRIMINATOR
+        status: COVERED
+        sourceDiscriminator: JournalfoeringService task-completion client failure after journal-post update
+        evidenceRefs:
+          - ev.ba.test
+
+  errors:
+    errorTypes:
+      - id: error.task-completion
+        name: Task completion failure
+        category: RETRYABLE
+        retryability: UNKNOWN
+        sourceDiscriminators:
+          - JournalfoeringService task-completion client failure after journal-post update
+        evidenceRefs:
+          - ev.ba.service
+          - ev.ba.task-client
+    errorMappings:
+      - id: error-map.task-completion
+        name: Task completion boundary mapping
+        errorRef: error.task-completion
+        boundaryRef: ix.ba-to-task.complete
+        mapping: Preserve the failure as a partial behavior outcome after the journal update.
+        preservesCause: true
+        evidenceRefs:
+          - ev.ba.service
+
+modelAssessment:
+  profileCoverage:
+    - profile: security
+      status: ENABLED
+      reason: Caseworker identity, role, permission, and case-access policy affect invocation validity.
+      evidenceRefs: [ev.ba.controller, ev.ba.service]
+    - profile: contract-evolution
+      status: NOT_APPLICABLE
+      reason: This example models one unversioned contract shape.
+      evidenceRefs: []
+    - profile: consistency
+      status: ENABLED
+      reason: Two external effects are ordered but non-atomic and produce observable residual state.
+      evidenceRefs: [ev.ba.service]
+    - profile: saga
+      status: UNKNOWN
+      reason: Retry or compensation implementation was not available.
+      evidenceRefs: []
+    - profile: temporal
+      status: NOT_APPLICABLE
+      reason: No clock, timer, deadline, calendar, or TTL affects the example flow.
+      evidenceRefs: []
+    - profile: messaging
+      status: NOT_APPLICABLE
+      reason: All modeled interactions are synchronous HTTP calls.
+      evidenceRefs: []
+    - profile: resilience
+      status: UNKNOWN
+      reason: Client retry, circuit-breaker, and fallback configuration was not available.
+      evidenceRefs: []
+    - profile: deployment
+      status: UNKNOWN
+      reason: Deployment descriptors and runtime topology were not included.
+      evidenceRefs: []
+    - profile: configuration
+      status: NOT_APPLICABLE
+      reason: No configuration or feature flag changes the example flow.
+      evidenceRefs: []
+    - profile: human-workflow
+      status: UNKNOWN
+      reason: The external task implementation and assignment rules were not available.
+      evidenceRefs: []
+    - profile: data-governance
+      status: UNKNOWN
+      reason: Data classification and retention policy evidence was not included.
+      evidenceRefs: []
+    - profile: observability
+      status: UNKNOWN
+      reason: Metrics, traces, audit events, and SLO configuration were not included.
+      evidenceRefs: []
+    - profile: test-coverage
+      status: ENABLED
+      reason: Fixture, stubs, test cases, oracles, and precise coverage claims are represented.
+      evidenceRefs: [ev.ba.test]
+    - profile: rules
+      status: NOT_APPLICABLE
+      reason: No reusable rule set or decision table occurs in the example.
+      evidenceRefs: []
+    - profile: behavior-composition
+      status: NOT_APPLICABLE
+      reason: The example uses one behavior without reusable subflows.
+      evidenceRefs: []
+    - profile: batch
+      status: NOT_APPLICABLE
+      reason: The example processes one journal post and one task.
+      evidenceRefs: []
+    - profile: errors
+      status: ENABLED
+      reason: The task failure has a reusable error identity and boundary mapping.
+      evidenceRefs: [ev.ba.service, ev.ba.task-client]
+    - profile: projections
+      status: NOT_APPLICABLE
+      reason: No read model, cache, or derived projection occurs in the example.
+      evidenceRefs: []
+    - profile: evolution
+      status: NOT_APPLICABLE
+      reason: No prior DSL revision or compatibility migration is in example scope.
+      evidenceRefs: []
+    - profile: quality
+      status: UNKNOWN
+      reason: No non-functional requirement or measurement evidence was included.
+      evidenceRefs: []
+    - profile: custom-entrypoints
+      status: NOT_APPLICABLE
+      reason: The example uses core HTTP operation kinds only.
+      evidenceRefs: []
+  concerns:
+    - id: concern.cross-service-interaction
+      category: interactions
+      status: REPRESENTED
+      summary: The caller, callees, target operations, ordering, correlations, and partial outcome are represented.
+      evidenceRefs:
+        - ev.ba.service
+        - ev.ba.journal-client
+        - ev.ba.task-client
+    - id: concern.transaction-boundary
+      category: transactions-concurrency-isolation
+      status: REPRESENTED
+      summary: The consistency profile records the non-atomic cross-service effect group and residual state.
+      evidenceRefs:
+        - ev.ba.service
+    - id: concern.security-context
+      category: actors-roles-authorization-tenancy
+      status: REPRESENTED
+      summary: The security profile records the caseworker, role, permission, and case-access policy.
+      evidenceRefs:
+        - ev.ba.controller
+        - ev.ba.service
+    - id: concern.external-service-internals
+      category: cross-repository-evidence
+      status: UNKNOWN
+      summary: Only client-side contracts are present for both external services.
+      evidenceRefs:
+        - ev.ba.journal-client
+        - ev.ba.task-client
+  unmodeledContent: []
+  unsupportedExpectedCapabilities: []
+  unresolvedQuestions:
+    - id: question.task-failure-recovery
+      question: Is task completion retried or compensated after the journal-post update succeeds?
+      affectedDecision: Whether to add a RECOVERY scenario and a COMPENSATED or eventual-success outcome.
+      evidenceNeeded: Task client retry configuration, worker logic, and integration tests.

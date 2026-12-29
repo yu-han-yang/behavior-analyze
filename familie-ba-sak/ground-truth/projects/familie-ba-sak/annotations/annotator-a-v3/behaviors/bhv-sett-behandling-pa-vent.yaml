@@ -1,0 +1,240 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-sett-behandling-pa-vent",
+    "projectRef": "familie-ba-sak",
+    "name": "Sett behandling på vent",
+    "goal": "Create an active wait, pause an eligible treatment, and extend its open task deadlines.",
+    "triggers": [
+      {
+        "operationRef": "op.http.sett-pa-vent-controller.sett-behandling-pa-vent",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-set-on-wait",
+        "kind": "MAIN",
+        "stateBindings": {
+          "wait": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "newActiveWait",
+            "stateDimension": "activeFlag"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "wait": "NON_EXISTENT",
+          "status": "UTREDES"
+        },
+        "steps": [
+          {
+            "id": "validate-wait-request",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+            ]
+          },
+          {
+            "id": "create-active-wait",
+            "kind": "TRANSITION",
+            "stateRef": "wait",
+            "stateMutationRef": "sm-wait-create-active",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+            ]
+          },
+          {
+            "id": "pause-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-treatment-status-set-wait",
+            "from": "UTREDES",
+            "to": "SATT_PÅ_VENT",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+            ]
+          },
+          {
+            "id": "extend-task-deadlines",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-extend-open-task-deadlines",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling"
+            ]
+          },
+          {
+            "id": "return-waiting-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent"
+            ]
+          }
+        ],
+        "finalState": {
+          "wait": "ACTIVE",
+          "status": "SATT_PÅ_VENT"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+        ]
+      },
+      {
+        "id": "sc-reject-existing-wait",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "wait": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "newActiveWait",
+            "stateDimension": "activeFlag"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "wait": "ACTIVE",
+          "status": "UTREDES"
+        },
+        "steps": [
+          {
+            "id": "detect-active-wait",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+            ]
+          },
+          {
+            "id": "return-functional-error",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent"
+            ]
+          }
+        ],
+        "finalState": {
+          "wait": "ACTIVE",
+          "status": "UTREDES"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+        ]
+      },
+      {
+        "id": "sc-reject-invalid-deadline-or-treatment",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "wait": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "newActiveWait",
+            "stateDimension": "activeFlag"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "wait": "NON_EXISTENT",
+          "status": "UTREDES"
+        },
+        "steps": [
+          {
+            "id": "validate-future-deadline-and-treatment",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+            ]
+          },
+          {
+            "id": "return-functional-error",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent"
+            ]
+          }
+        ],
+        "finalState": {
+          "wait": "NON_EXISTENT",
+          "status": "UTREDES"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-valid",
+        "condition": "No active wait exists, deadline is in the future, and treatment is active UTREDES.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-set-on-wait"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+        ]
+      },
+      {
+        "id": "br-active-wait",
+        "condition": "An active wait already exists for the treatment.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-reject-existing-wait"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+        ]
+      },
+      {
+        "id": "br-invalid-deadline-or-status",
+        "condition": "Deadline is not future, or treatment is inactive or not UTREDES.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-reject-invalid-deadline-or-treatment"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

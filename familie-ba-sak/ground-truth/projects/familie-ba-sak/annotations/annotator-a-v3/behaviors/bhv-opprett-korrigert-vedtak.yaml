@@ -1,0 +1,176 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-opprett-korrigert-vedtak",
+    "projectRef": "familie-ba-sak",
+    "name": "Opprett korrigert vedtak",
+    "goal": "Persist a new active corrected decision and retire any previous active correction.",
+    "triggers": [
+      {
+        "operationRef": "op.http.korrigert-vedtak-controller.opprett-korrigert-vedtak-pa-behandling",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-korrigert-vedtak-create-first",
+        "kind": "MAIN",
+        "stateBindings": {
+          "newCorrection": {
+            "aggregateRef": "KorrigertVedtak",
+            "instanceRef": "newCorrection",
+            "stateDimension": "existence"
+          }
+        },
+        "initialState": {
+          "newCorrection": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "look-up-active-correction",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+            ]
+          },
+          {
+            "id": "save-new-correction",
+            "kind": "TRANSITION",
+            "stateRef": "newCorrection",
+            "stateMutationRef": "sm-korrigert-vedtak-new-active",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+            ]
+          },
+          {
+            "id": "return-correction",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "newCorrection": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+        ]
+      },
+      {
+        "id": "sc-korrigert-vedtak-replace-active",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "oldCorrection": {
+            "aggregateRef": "KorrigertVedtak",
+            "instanceRef": "previousActiveCorrection",
+            "stateDimension": "activeFlag"
+          },
+          "newCorrection": {
+            "aggregateRef": "KorrigertVedtak",
+            "instanceRef": "newCorrection",
+            "stateDimension": "existence"
+          }
+        },
+        "initialState": {
+          "oldCorrection": "ACTIVE",
+          "newCorrection": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "find-active-correction",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+            ]
+          },
+          {
+            "id": "deactivate-old",
+            "kind": "TRANSITION",
+            "stateRef": "oldCorrection",
+            "stateMutationRef": "sm-korrigert-vedtak-old-active-inactive",
+            "from": "ACTIVE",
+            "to": "INACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+            ]
+          },
+          {
+            "id": "save-replacement",
+            "kind": "TRANSITION",
+            "stateRef": "newCorrection",
+            "stateMutationRef": "sm-korrigert-vedtak-new-active",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+            ]
+          },
+          {
+            "id": "return-replacement",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "oldCorrection": "INACTIVE",
+          "newCorrection": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-no-active-correction",
+        "condition": "No active correction is found.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-korrigert-vedtak-create-first"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+        ]
+      },
+      {
+        "id": "br-active-correction-found",
+        "condition": "An active correction is found and deactivated before the replacement is saved.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-korrigert-vedtak-replace-active"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#KorrigertVedtakController.opprettKorrigertVedtakPåBehandling",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

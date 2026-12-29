@@ -1,0 +1,975 @@
+dslVersion: 0.2.1
+kind: Endpoint
+id: op.http.endringstidspunkt-controller.hent-endringstidspunkt
+method: GET
+routes:
+- /api/behandlinger/{behandlingId}/endringstidspunkt
+purpose: Return override date if present, otherwise derive earliest actual decision-basis difference
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+  handler: EndringstidspunktController.hentEndringstidspunkt
+  lines:
+    start: 22
+    end: 30
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring registration; explicit profiles, if any, listed per definition
+  unresolved:
+  - RUNTIME_FRAMEWORK
+inputs:
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread security context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+      handler: fun hentEndringstidspunkt
+      lines:
+        start: 22
+        end: 30
+  semantics: No token value recorded; exact accepted transport unproven
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+    handler: fun hentEndringstidspunkt
+    lines:
+      start: 22
+      end: 30
+- id: behandlingId
+  location: PATH
+  name: behandlingId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: behandlingId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+    handler: fun hentEndringstidspunkt
+    lines:
+      start: 22
+      end: 30
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: normal handler completion
+  semantics: ResponseEntity.ok -> 200
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+    handler: fun hentEndringstidspunkt
+    lines:
+      start: 22
+      end: 30
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type:
+    kotlin: Ressurs<LocalDate>
+    payloadFields:
+      relativePointer: ''
+      type: LocalDate
+      nullable: false
+      availableWhen: Normalcompletion
+      value: Actualoverride orcalculatedearliestdifference; nodifferencesLocalDate.MAX
+    wrapperFields: UNKNOWN external declaration
+  nullable: false
+  availableWhen: normal completion and serialization
+  semantics: Ressurs.success(payload); exact wire wrapper field layout unproven
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+    handler: fun hentEndringstidspunkt
+    lines:
+      start: 22
+      end: 30
+- id: payload
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: LocalDate
+  nullable: false
+  availableWhen: normal completion; exact wire prefix unresolved WIRE_WRAPPER
+  semantics: Actual Kotlin payload; use source declaration below. Do not bind assumed /data.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+    handler: fun hentEndringstidspunkt
+    lines:
+      start: 22
+      end: 30
+flow:
+- id: securityBoundary
+  kind: ACTION
+  action: READ
+  target: azuread ProtectedWithClaims and WebConfig role interceptor
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+    handler: fun hentEndringstidspunkt
+    lines:
+      start: 22
+      end: 30
+  boundaryOrder: Relative framework token/binding/interceptor order UNKNOWN; all before handler
+  role: VEILEDER interceptor; unknown role rejects 403
+  implementationEvidenceRef: reviews/stage-1-shared-access.yaml
+- id: load
+  kind: ACTION
+  action: READ
+  target: Requiredpath treatment; read nullableoverstyrtEndringstidspunkt
+  with:
+    id:
+      ref: $endpoint.inputs.behandlingId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+    handler: fun hentEndringstidspunkt
+    lines:
+      start: 22
+      end: 30
+  result:
+    treatment:
+      type: Behandling
+      semantics: Treatment returned by the controller's required initial hent; this instance supplies the nullable override read
+    override:
+      type: LocalDate?
+      semantics: Persistedoverride
+  onFailure:
+  - when:
+      predicate: BehandlingHentOgPersisterService.hent finds no behandling for behandlingId
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+        handler: hent
+        lines:
+          start: 39
+          end: 42
+    handling: PROPAGATE
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+      handler: handleFeil
+      lines:
+        start: 93
+        end: 99
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Missing treatment is a source error envelope, not a date result
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        reason: No behandling exists for path behandlingId
+        step: load
+        exception: Feil
+        propagation: Uncaught; ApiExceptionHandler.handleFeil uses Feil.httpStatus (default 200) and Ressurs.failure
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+          handler: hent
+          lines:
+            start: 39
+            end: 42
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+- id: overridePresent
+  kind: DECISION
+  condition:
+    predicate: Override !=null, Elvis shortcircuit
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+      handler: fun hentEndringstidspunkt
+      lines:
+        start: 22
+        end: 30
+  then:
+  - id: useOverride
+    kind: ACTION
+    action: COMPUTE
+    target: Useactualoverride; skipallcomparisonbasisreads
+    with:
+      override:
+        ref: $steps.load.result.override
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+      handler: fun hentEndringstidspunkt
+      lines:
+        start: 22
+        end: 30
+    result:
+      date:
+        type: LocalDate
+        semantics: The persisted override value already loaded by the controller; this branch is reached only when it is non-null
+  else:
+  - id: serviceTreatment
+    kind: ACTION
+    action: READ
+    target: Re-read required Behandling inside finnEndringstidspunktForBehandling after controller override was null
+    with:
+      behandlingId:
+        ref: $endpoint.inputs.behandlingId
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+      handler: finnEndringstidspunktForBehandling
+      lines:
+        start: 114
+        end: 124
+    result:
+      treatment:
+        type: Behandling
+    onFailure:
+    - when:
+        predicate: The service-side required hent no longer finds behandlingId after the controller's initial successful read
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+          handler: hent
+          lines:
+            start: 39
+            end: 42
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleFeil
+        lines:
+          start: 93
+          end: 99
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Concurrently missing treatment produces Feil error envelope, not a date result
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: No behandling exists at the service-side re-read for behandlingId
+          step: serviceTreatment
+          exception: Feil
+          propagation: Uncaught; ApiExceptionHandler.handleFeil uses Feil.httpStatus default 200 and Ressurs.failure
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+            handler: hent
+            lines:
+              start: 39
+              end: 42
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: previous
+    kind: ACTION
+    action: READ
+    target: Query same-fagsak treatments, exclude henlagt and non-AVSLUTTET, then choose max activatedTidspunkt; source query may select current treatment itself if it is AVSLUTTET
+    with:
+      fagsakId:
+        ref: $steps.serviceTreatment.result.treatment.fagsak.id
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+      handler: fun finnEndringstidspunktForBehandling
+      lines:
+        start: 114
+        end: 124
+    result:
+      treatment:
+        type: Behandling?
+        semantics: Latest non-henlagt AVSLUTTET treatment for the same fagsak by activatedTidspunkt; null when none
+  - id: currentBasis
+    kind: ACTION
+    action: READ
+    target: 'Behandling.hentGrunnlagForVedtaksperioder sourceordered: activebasisrequired→activeassessment?.personResults
+      or[]→caseType→competences→changes→grants→storedEFperiods/previousdecidedmerge+split (NOEFremote)→optionalactiveapplication
+      parseJSON/unregisteredincludedfilter. Converter unfilledschemadrop; filledDELT_BOSTED constructsdiscardedspecialwrapper
+      agreement!! thenreturnsgenericfilled.'
+    with:
+      treatment:
+        ref: $steps.serviceTreatment.result.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+      handler: fun Behandling.hentGrunnlagForVedtaksperioder
+      lines:
+        start: 313
+        end: 327
+    sourceEvidenceRef: reviews/stage-1-shared-decision-periods.yaml
+    result:
+      basis:
+        type: BehandlingsGrunnlagForVedtaksperioder
+        semantics: Actualtreatmentreadaggregate, no inferred previousHTTPrequirement
+    onFailure:
+    - when:
+        predicate: Required active personopplysningsgrunnlag is absent for the current behandling
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+          handler: Behandling.hentGrunnlagForVedtaksperioder
+          lines:
+            start: 313
+            end: 327
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+          handler: hentAktivThrows
+          lines:
+            start: 100
+            end: 103
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleFeil
+        lines:
+          start: 93
+          end: 99
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Missing required active person basis is a source error envelope, not a date result
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: Active personopplysningsgrunnlag missing for current behandling
+          step: currentBasis
+          exception: Feil
+          propagation: Uncaught; ApiExceptionHandler.handleFeil uses Feil.httpStatus (default 200) and Ressurs.failure
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+            handler: hentAktivThrows
+            lines:
+              start: 100
+              end: 103
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: priorExists
+    kind: ACTION
+    action: COMPUTE
+    target: Evaluate actual previousTreatment?.hentGrunnlagForVedtaksperioder; expose null when no latest decided treatment exists
+    with:
+      previousTreatment:
+        ref: $steps.previous.result.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/EndringsTidspunktUtil.kt
+      handler: utledEndringstidspunkt previous optional copy
+      lines:
+        start: 32
+        end: 37
+    flow:
+    - id: previousTreatmentExists
+      kind: DECISION
+      condition:
+        predicate: previousTreatment != null
+        args:
+        - ref: $steps.previous.result.treatment
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+          handler: finnEndringstidspunktForBehandling nullable previous treatment
+          lines:
+            start: 114
+            end: 124
+      then:
+      - id: previousBasis
+        kind: ACTION
+        action: READ
+        target: Build prior BehandlingsGrunnlagForVedtaksperioder from the selected treatment using the same source-ordered aggregate reads
+        with:
+          treatment:
+            ref: $steps.previous.result.treatment
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+          handler: Behandling.hentGrunnlagForVedtaksperioder
+          lines:
+            start: 313
+            end: 327
+        sourceEvidenceRef: reviews/stage-1-shared-decision-periods.yaml
+        result:
+          basis:
+            type: BehandlingsGrunnlagForVedtaksperioder
+        onFailure:
+        - when:
+            predicate: A previous AVSLUTTET treatment exists but its required active personopplysningsgrunnlag is absent
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+              handler: Behandling.hentGrunnlagForVedtaksperioder
+              lines:
+                start: 313
+                end: 327
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+              handler: hentAktivThrows
+              lines:
+                start: 100
+                end: 103
+          handling: PROPAGATE
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+            handler: handleFeil
+            lines:
+              start: 93
+              end: 99
+          result:
+            http:
+              status: 200
+              bodyPresent: true
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Missing required previous active person basis is a source error envelope, not a date result
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              reason: Active personopplysningsgrunnlag missing for previous treatment
+              step: previousBasis
+              exception: Feil
+              propagation: Uncaught; ApiExceptionHandler.handleFeil uses Feil.httpStatus default 200 and Ressurs.failure
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+                handler: hentAktivThrows
+                lines:
+                  start: 100
+                  end: 103
+            effectDisposition: []
+          control:
+            kind: PROPAGATE_FAILURE
+      else: []
+      merge: Next sibling; null branch performs no previous-basis read
+      evidence: []
+    result:
+      basis:
+        type: BehandlingsGrunnlagForVedtaksperioder?
+        nullable: true
+        normalBindings:
+        - when: previousTreatment != null
+          from: $steps.previousBasis.result.basis
+        - when: previousTreatment == null
+          literal: null
+  - id: deriveFulfilledCopies
+    kind: ACTION
+    action: COMPUTE
+    target: Copycurrent/optionaloldassessment retainingfulfilledconditionsonly; personcopiesnotattachedtopersistedgraph;
+      oldnull=>emptyoldmap
+    with:
+      currentBasis:
+        ref: $steps.currentBasis.result.basis
+      previousBasis:
+        ref: $steps.priorExists.result.basis
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/EndringsTidspunktUtil.kt
+      handler: fun utledEndringstidspunkt
+      lines:
+        start: 22
+        end: 59
+    result:
+      current:
+        type: BehandlingsGrunnlagForVedtaksperioder
+        semantics: In-memory copy with only fulfilled condition results, not attached to persisted assessment graph
+      previous:
+        type: BehandlingsGrunnlagForVedtaksperioder?
+        nullable: true
+        semantics: Same fulfilled-only copy for existing previous basis; null stays null
+  - id: deriveTimelines
+    kind: ACTION
+    action: COMPUTE
+    target: 'Sourceactor+rolebasis: requiredapplicant/singleassessment; specialchildcase splitroles deepcopies;
+      overlappinggeneraldatelessrejections separatealltime; sourcefullshiftedmonthconditions andchild/applicantordinarypresence;
+      granted requiresconditions+shares elseerror, rejectedexcludesattachments; filledcompetence/change/EFpositiveSupplement
+      attachments; dropleadinguntilgrantedORexplicit. No persistence.'
+    with:
+      currentBasis:
+        ref: $steps.deriveFulfilledCopies.result.current
+      previousBasis:
+        ref: $steps.deriveFulfilledCopies.result.previous
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+      handler: fun utledGrunnlagTidslinjePerPerson
+      lines:
+        start: 78
+        end: 140
+    sourceEvidenceRef: reviews/stage-1-shared-decision-periods.yaml
+    result:
+      current:
+        type: Map<AktørOgRolleBegrunnelseGrunnlag,Tidslinje<VedtaksperiodeGrunnlagForPerson,Måned>>
+        semantics: Current source actor-role timeline map after selecting vedtaksperiodeGrunnlagForPerson projection
+      previous:
+        type: Map<AktørOgRolleBegrunnelseGrunnlag,Tidslinje<VedtaksperiodeGrunnlagForPerson,Måned>>
+        semantics: Optional previous-treatment timeline map; emptyMap when no previous treatment exists
+    onFailure:
+    - when:
+        predicate: During current or non-null previous timeline construction, a source single(predicate) has no matching applicant/child/person entry; an absent active assessment is mapped to emptySet and guarantees the applicant lookup has no match.
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt
+          handler: Behandling.hentGrunnlagForVedtaksperioder active assessment fallback
+          lines:
+            start: 313
+            end: 327
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: hentOrdinæreVilkårForSøkerForskjøvetTidslinje / utledGrunnlagTidslinjePerPerson
+          lines:
+            start: 78
+            end: 100
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: hentOrdinæreVilkårForSøkerForskjøvetTidslinje
+          lines:
+            start: 260
+            end: 274
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: hentErMinstEttBarnMedUtbetalingTidslinje person/result lookups
+          lines:
+            start: 279
+            end: 296
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleException
+        lines:
+          start: 48
+          end: 52
+      result:
+        http:
+          status: 500
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Unhandled timeline cardinality exception; no date result is returned
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: Source single(predicate) found no matching applicant/person result
+          step: deriveTimelines
+          exception: NoSuchElementException
+          propagation: Uncaught; ApiExceptionHandler.handleException -> RessursUtils.illegalState -> HTTP 500 Ressurs.failure
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+            handler: hentOrdinæreVilkårForSøkerForskjøvetTidslinje single(predicate)
+            lines:
+              start: 260
+              end: 268
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+    - when:
+        predicate: During timeline construction, a source single() or single(predicate) sees more than one matching element; zero matches are represented by the separate NoSuchElementException path.
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: utledGrunnlagTidslinjePerPerson cardinality assumptions
+          lines:
+            start: 88
+            end: 101
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: hentErMinstEttBarnMedUtbetalingTidslinje cardinality assumptions
+          lines:
+            start: 279
+            end: 296
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleException
+        lines:
+          start: 48
+          end: 52
+      result:
+        http:
+          status: 500
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Unhandled timeline cardinality exception; no date result is returned
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: Source single/single(predicate) found more than one matching element
+          step: deriveTimelines
+          exception: IllegalArgumentException
+          propagation: Uncaught; ApiExceptionHandler.handleException -> RessursUtils.illegalState -> HTTP 500 Ressurs.failure
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+            handler: utledGrunnlagTidslinjePerPerson / hentErMinstEttBarnMedUtbetalingTidslinje
+            lines:
+              start: 88
+              end: 101
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+    - when:
+        predicate: Timeline construction reaches a condition-result person whose VilkårResultat.personResultat actor association is absent, and the source constructor throws Feil
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: condition-result conversion
+          lines:
+            start: 469
+            end: 470
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/VedtaksperiodeGrunnlagForPerson.kt
+          handler: constructor actor association requirement
+          lines:
+            start: 89
+            end: 100
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleFeil
+        lines:
+          start: 93
+          end: 99
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Missing actor association is a source Feil envelope, not a date result
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: Condition-result person has no required personResultat actor association
+          step: deriveTimelines
+          exception: Feil
+          propagation: Uncaught; ApiExceptionHandler.handleFeil uses Feil.httpStatus (default 200) and Ressurs.failure
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/VedtaksperiodeGrunnlagForPerson.kt
+            handler: constructor
+            lines:
+              start: 89
+              end: 100
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+    - when:
+        predicate: A person-result role reaches ANNPART in hentForskjøvedeVilkårResultaterForPersonsAndelerTidslinje; this source throw occurs before the later tilHarRettPåUtbetalingTidslinje ANNPART case in the same per-person construction
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: shifted-benefit timeline ANNPART branch
+          lines:
+            start: 341
+            end: 341
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleFeil
+        lines:
+          start: 93
+          end: 99
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: ANNPART is explicitly unimplemented in this timeline path; it does not produce a date result
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: Shifted-condition timeline derivation for ANNPART reaches explicit not-implemented Feil before payable-condition projection
+          step: deriveTimelines
+          exception: Feil
+          propagation: Uncaught; ApiExceptionHandler.handleFeil uses Feil.httpStatus (default 200) and Ressurs.failure
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+            handler: hentForskjøvedeVilkårResultaterForPersonsAndelerTidslinje ANNPART branch
+            lines:
+              start: 311
+              end: 343
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+    - when:
+        predicate: A person is marked as entitled to payment but source derived condition-result list is null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: lagGrunnlagForVilkårOgAndel
+          lines:
+            start: 360
+            end: 390
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleException
+        lines:
+          start: 48
+          end: 52
+      result:
+        http:
+          status: 500
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Source invariant failure; no date result is returned
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: Payable person has no condition results
+          step: deriveTimelines
+          exception: IllegalStateException
+          propagation: Uncaught source error() -> ApiExceptionHandler.handleException -> HTTP 500 Ressurs.failure
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+            handler: lagGrunnlagForVilkårOgAndel
+            lines:
+              start: 374
+              end: 378
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+    - when:
+        predicate: A person is marked as entitled to payment but source share list is null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+          handler: lagGrunnlagForVilkårOgAndel
+          lines:
+            start: 360
+            end: 390
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleException
+        lines:
+          start: 48
+          end: 52
+      result:
+        http:
+          status: 500
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Source invariant failure; no date result is returned
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: Payable person has no share list
+          step: deriveTimelines
+          exception: IllegalStateException
+          propagation: Uncaught source error() -> ApiExceptionHandler.handleException -> HTTP 500 Ressurs.failure; secure log occurs immediately before the throw
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/BehandlingsGrunnlagForVedtaksperioder.kt
+            handler: lagGrunnlagForVilkårOgAndel
+            lines:
+              start: 378
+              end: 386
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: deriveCompare
+    kind: ACTION
+    action: COMPUTE
+    target: Outerjoin actor+role current/previous; granted compares granted shape, condition set without dates,
+      competence, changed-payment data, transition-benefit data, and share sets; rejected compares rejected shape
+      and full condition set including dates; null matches null. AndelForVedtaksperiode equality always ignores
+      nasjonaltPeriodebeløp; it compares calculated amount, type, percent and compares sats only when calculated
+      amount is nonzero. Per actor choose earliest false period month first day or MAX; global minimum or MAX for empty map.
+    with:
+      current:
+        ref: $steps.deriveTimelines.result.current
+      previous:
+        ref: $steps.deriveTimelines.result.previous
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/EndringsTidspunktUtil.kt
+      handler: private fun Map<AktørOgRolleBegrunnelseGrunnlag
+      lines:
+        start: 127
+        end: 155
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/vedtaksperiodeProdusent/VedtaksperiodeGrunnlagForPerson.kt
+      handler: AndelForVedtaksperiode.equals / satsErlik
+      lines:
+        start: 119
+        end: 170
+    sourceEvidenceRef: reviews/stage-1-shared-decision-periods.yaml
+    result:
+      actor:
+        type: AktørOgRolleBegrunnelseGrunnlag?
+        semantics: >-
+          If the comparator map is nonempty, the key selected by minByOrNull over each key's earliest false-period
+          month, using LocalDate.MAX when that key has no false period. Therefore this key is not necessarily an
+          actor-role with a difference: when no key has a false period, a non-null key can be selected together
+          with LocalDate.MAX. Equal minimum dates use the first key encountered by the source map iteration; the
+          source does not establish a stable tie order. Null only when the comparator map is empty.
+      date:
+        type: LocalDate
+        semantics: >-
+          Minimum of each key's first day of the earliest false period, or LocalDate.MAX when there are no false
+          periods (also LocalDate.MAX for an empty comparator map). A tie does not establish a unique actor-role.
+  - id: logSummary
+    kind: ACTION
+    action: COMPUTE
+    target: 'Resolve current and previous timeline content at selected date and build the ordered change strings: granted/granted compares conditions without dates, competence, changed-payment data, transition-benefit data, and share sets; granted without previous granted reports prior non-grant; non-granted/non-granted compares full conditions; non-granted after grant reports loss of grant; null current content reports no conditions in this time range. Then call logger.info with date and joined change strings.'
+    with:
+      current:
+        ref: $steps.deriveTimelines.result.current
+      previous:
+        ref: $steps.deriveTimelines.result.previous
+      actor:
+        ref: $steps.deriveCompare.result.actor
+      date:
+        ref: $steps.deriveCompare.result.date
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/EndringsTidspunktUtil.kt
+      handler: loggEndringstidspunktOgEndringer content projection and logger.info
+      lines:
+        start: 61
+        end: 123
+    result: {}
+  - id: logSecureActor
+    kind: ACTION
+    action: COMPUTE
+    target: Invoke secureLogger.info with selected date and nullable actor-role key after logger.info returned normally
+    with:
+      actor:
+        ref: $steps.deriveCompare.result.actor
+      date:
+        ref: $steps.deriveCompare.result.date
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/EndringsTidspunktUtil.kt
+      handler: loggEndringstidspunktOgEndringer secureLogger.info
+      lines:
+        start: 120
+        end: 124
+    result: {}
+  merge: next sibling after selected branch; END terminates root
+- id: dateMerge
+  kind: ACTION
+  action: COMPUTE
+  target: Selectoverride ifnonnull else deriveddate actualnormalbranch; fullwireprefix unknown
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/endringstidspunkt/EndringstidspunktController.kt
+    handler: fun hentEndringstidspunkt
+    lines:
+      start: 22
+      end: 30
+  result:
+    date:
+      type: LocalDate
+      semantics: Source-selected persisted override when non-null; otherwise the derived comparison date from the overridePresent false branch
+      normalBindings:
+      - when: $steps.load.result.override != null
+        from: $steps.useOverride.result.date
+      - when: $steps.load.result.override == null
+        from: $steps.deriveCompare.result.date
+- id: returnSuccess
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return sourceoverride/derivedLocalDate, nottreatmentid
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition: []
+    returnedValue:
+      ref: $steps.dateMerge.result.date
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml#/records/4
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-29'
+    evidence: reviews/stage-2-batch-0.yaml#/records/4
+    scope: Current nine-scope source comparison. Override short-circuit, same-case latest decided-treatment selection, ordered basis reads, fulfilled-condition timeline comparison, equality rules, logging invocation order and source error mappings are supported. Exact Ressurs wire fields, deployed interceptor/framework order and unseen dependency transaction behavior remain UNKNOWN; arbitrary logger Throwable paths are not asserted.
+unresolved:
+- id: WIRE_WRAPPER
+  question: External Ressurs source/serializer absent; complete wrapper fields and payload wire pointer UNKNOWN
+  blocking: true
+  scope: JSON binding/complete wire output contract
+  next: Provide pinned kontrakter declaration or response evidence
+  evidenceBoundary: Source proves success(payload), not full wire layout
+  status: OPEN
+- id: RUNTIME_FRAMEWORK
+  question: Security/binding, dependency and transaction runtime semantics are version-dependent; build metadata
+    missing
+  blocking: false
+  scope: Repository source logic only; no reproducible runtime claim
+  next: Provide pinned runtime/build metadata
+  evidenceBoundary: Annotations and actual repository code traced; library implementations absent
+  status: OPEN
+failureBoundary:
+  sourceCatch: No source catch unless explicitly modeled in flow
+  advice: JWT ->401; role->403; Feil/FunksjonellFeil use their httpStatus (default200); generic Exception->500;
+    RessursException retains own status/body; remote forbidden->403
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: class ApiExceptionHandler
+    lines:
+      start: 34
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: open class Feil
+    lines:
+      start: 10
+      end: 27
+  effectPolicy: 'Local writes participating in service transaction pending commit until proxy exit. Enrichment occurs
+    after service return: its failure cannot undo an already committed service transaction. Remote outcome never
+    inferred from local rollback.'
+sourceTraceEvidenceRefs:
+- reviews/stage-1-shared-decision-periods.yaml
+internalCorrections:
+- id: formalBindings20261023
+  changes:
+  - ASCII logical input ids with actual Unicode wire names/pointers preserved
+  - Literal loop prose replaced with declared source collection results/typed transforms
+  - Full producing-effect nested iteration selectors
+  - Post-PDL returned-active-FNR hit explicitly branches before active-actor/new-actor fallback
+  - Raised guard failures preserve structured failure envelopes
+  verification: stage-1-check.py and stage-1-contract-check.py; bounded static checks plus source comparison, not
+    runtime certification
+- id: quantifiedEffects20261023
+  changes:
+  - Concrete reached-effect dispositions retain remote confirmations/timeout uncertainty and local owner-specific
+    commit uncertainty
+  - 0.2.2 only for definitions using actual nested REACHED_ITERATIONS selectors
+  - Loop collect values bound to actual mapped source values with explicit availability
+  - Conditional access permission query attached to its producing access step
+  verification: Contract0.2.2 selector scope and source-specific owning boundaries; no runtime commit or external-review
+    certification

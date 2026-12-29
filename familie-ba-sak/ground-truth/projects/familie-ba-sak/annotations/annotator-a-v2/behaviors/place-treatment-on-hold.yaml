@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.place-treatment-on-hold",
+    "projectRef": "familie-ba-sak",
+    "name": "Place treatment on hold",
+    "goal": "Persist an active wait record, move the treatment from UTREDES to SATT_PÅ_VENT, and extend open-task deadlines.",
+    "trigger": {
+      "operationRef": "op.http.sett-pa-vent-controller.sett-behandling-pa-vent",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "main",
+        "kind": "MAIN",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "waitRecord": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "currentWaitRecord",
+            "stateDimension": "activeStatus"
+          }
+        },
+        "initialState": {
+          "treatment": "UTREDES",
+          "waitRecord": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "publish-wait-statistics",
+            "kind": "PUBLISH_EVENT",
+            "interactionRef": "oi-hold-stat-event",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#lagreEllerOppdater"
+            ]
+          },
+          {
+            "id": "create-wait-record",
+            "kind": "TRANSITION",
+            "stateRef": "waitRecord",
+            "stateMutationRef": "sm-wait-record-create-active",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+            ]
+          },
+          {
+            "id": "mark-treatment-on-hold",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-wait-status",
+            "from": "UTREDES",
+            "to": "SATT_PÅ_VENT",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+            ]
+          },
+          {
+            "id": "extend-open-task-deadlines",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-hold-task-deadline",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "SATT_PÅ_VENT",
+          "waitRecord": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent"
+        ]
+      },
+      {
+        "id": "reject-non-investigation",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "treatment": "AVSLUTTET"
+        },
+        "steps": [
+          {
+            "id": "validate-status",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "AVSLUTTET"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#SettPåVentController.settBehandlingPåVent"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

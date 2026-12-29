@@ -1,0 +1,187 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.ettersend-migreringsstatistikk
+  projectRef: familie-ba-sak
+  name: Ettersend migreringsstatistikk
+  goal: Ettersende task for iverksatte, usendte migreringsbehandlinger når dryRun er false.
+  triggers:
+  - operationRef: op.http.stonadsstatistikk-controller.ettersend-manuell-migrereringer
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  scenarios:
+  - id: send-task
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: migrationStatisticsTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: check-sent
+      kind: INTERACTION
+      interactionRef: oi-222
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-223
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-ettersend-migreringsstatistikk
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#ettersendManuellMigrereringer
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  - id: dry-run
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: migrationStatisticsTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: check-sent
+      kind: INTERACTION
+      interactionRef: oi-222
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    - id: skip-dry-run
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  - id: not-eligible
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: migrationStatisticsTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: check-sent
+      kind: INTERACTION
+      interactionRef: oi-222
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    - id: skip-existing-or-unimplemented
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  branchCoverage:
+  - id: eligible
+    condition: Behandlingen er usendt og iverksatt.
+    sourceCondition:
+      kind: PREDICATE
+      expression: '!statistikkClient.harSendtVedtaksmeldingForBehandling(it) && erIverksattBehandling(it)'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt:72
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-ettersend-migreringsstatistikk
+      interactionRefs:
+      - oi-222
+      - oi-223
+    disposition: SCENARIO
+    scenarioRefs:
+    - send-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  - id: commit
+    condition: dryRun er false.
+    sourceCondition:
+      kind: PREDICATE
+      expression: '!dryRun'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt:75
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-ettersend-migreringsstatistikk
+      interactionRefs:
+      - oi-222
+      - oi-223
+    disposition: SCENARIO
+    scenarioRefs:
+    - send-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  - id: dry
+    condition: dryRun er true.
+    sourceCondition:
+      kind: PREDICATE
+      expression: '!dryRun'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt:75
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs:
+      - oi-222
+    disposition: SCENARIO
+    scenarioRefs:
+    - dry-run
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  - id: skip
+    condition: Behandlingen er allerede sendt eller ikke iverksatt.
+    sourceCondition:
+      kind: PREDICATE
+      expression: '!statistikkClient.harSendtVedtaksmeldingForBehandling(it) && erIverksattBehandling(it)'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt:72
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs:
+      - oi-222
+    disposition: SCENARIO
+    scenarioRefs:
+    - not-eligible
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/statistikk/stønadsstatistikk/StønadsstatistikkController.kt#StønadsstatistikkController.ettersendManuellMigrereringer
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

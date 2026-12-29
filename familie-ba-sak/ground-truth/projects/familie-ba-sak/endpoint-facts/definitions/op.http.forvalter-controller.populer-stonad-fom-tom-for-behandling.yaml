@@ -1,0 +1,649 @@
+dslVersion: 0.2.3
+kind: Endpoint
+id: op.http.forvalter-controller.populer-stonad-fom-tom-for-behandling
+method: POST
+routes:
+- /api/forvalter/populer-stonad-fom-tom/{behandlingId}
+purpose: Populate missing benefit fom/tom from nonempty andeler only when both bounds and payment order are null.
+source: &id017
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+  handler: ForvalterController.populerStønadFomTomForBehandling
+  lines: &id001
+    start: 194
+    end: 196
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Controller registered without @Profile; azuread + role interceptor
+  unresolved:
+  - ADMIN_RUNTIME
+inputs:
+- id: treatment
+  location: PATH
+  name: behandlingId
+  type: Long
+  required: true
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation:
+  - rule: Framework binding to non-null declared type; no additional @Valid/range/ownership validation at handler
+    evidence: &id002
+    - &id004
+      path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+      handler: ForvalterController.populerStønadFomTomForBehandling
+      lines: *id001
+  semantics: Actual source input; no automatic object ownership relation
+  evidence: *id002
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: Minimum VEILEDER/system; write entity listeners can require SAKSBEHANDLER later
+    evidence:
+    - *id004
+    - &id013
+      path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+      handler: RollestyringMotDatabase
+      lines:
+        start: 18
+        end: 34
+  semantics: No explicit controller FORVALTER gate
+  evidence: *id002
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; payload may report partial failures
+  evidence: *id002
+- id: body
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Boolean
+  nullable: false
+  availableWhen: Normal completion and serialization
+  semantics: true if helper saved ranges; false for source no-op branch
+  evidence: *id002
+flow:
+- id: security
+  kind: ACTION
+  action: READ
+  target: Class-level AzureAD protection and registered global role interceptor for /api/forvalter/populer-stonad-fom-tom/{behandlingId};
+    route is not excluded, handler adds no case or operation guard
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController
+    lines:
+      start: 25
+      end: 34
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: WebConfig.addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: RolletilgangInterceptor.preHandle
+    lines:
+      start: 17
+      end: 25
+  implementationEvidenceRef: reviews/stage-1-shared-access.yaml#/interceptor
+  runtime: Shared source review covers role resolution; token-library activation and interceptor order remain bounded by ADMIN_RUNTIME. This endpoint has no treatment ownership check.
+  result:
+    handlerReached:
+      type: Boolean
+      semantics: Only if platform token protection and the interceptor allow the request; UKJENT role sends 403 and returns
+        false.
+- id: handlerRoleGate
+  kind: DECISION
+  condition:
+    predicate: Global role interceptor returned true
+    args:
+    - ref: $steps.security.result.handlerReached
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: RolletilgangInterceptor.preHandle
+      lines: {start: 17, end: 25}
+  then: []
+  else:
+  - id: rejectedByRole
+    kind: END
+    result:
+      http: {status: 403, bodyPresent: UNKNOWN}
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Interceptor sends 403 and returns false; the controller helper and transaction are not reached.
+      background: {status: NOT_APPLICABLE, continuationRefs: []}
+      failures: []
+      effectDisposition: []
+  merge: An allowed request falls through to the next top-level service transaction; rejection terminates this request root.
+- id: populateTx
+  kind: TRANSACTION
+  manager: UNKNOWN default manager
+  propagation: REQUIRES_NEW declared; cross-bean service invocation, actual proxy enablement UNKNOWN
+  scope: One ForvalterService.oppdaterStønadFomTomForBehandling call
+  begin: At active service proxy entry, suspend caller transaction
+  commit: Normal return; commit failure means response may fail after setters/save
+  rollback: Uncaught runtime failure under configured rules; no remote effects here
+  body:
+  - id: readBenefit
+    kind: ACTION
+    action: READ
+    target: tilkjentYtelseRepository.findByBehandling(behandlingId)
+    with:
+      behandlingId: &stage2flow_id005
+        ref: $endpoint.inputs.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelseRepository.kt
+      handler: TilkjentYtelseRepository
+      lines:
+        start: 13
+        end: 14
+    result:
+      benefit:
+        type: TilkjentYtelse
+        semantics: non-null repository declared result, missingrow mapping runtime UNKNOWN
+    onFailure:
+    - when:
+        predicate: findByBehandling propagates an Exception from the repository read boundary
+        args: [{ref: $endpoint.inputs.treatment}]
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelseRepository.kt
+          handler: TilkjentYtelseRepository.findByBehandling
+          lines: {start: 13, end: 14}
+      handling: FRAMEWORK_HANDLER
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleException
+        lines: {start: 48, end: 53}
+      result:
+        http: {status: 500, bodyPresent: true}
+        business: {status: UNKNOWN, code: null, meaning: Repository read failed before eligibility was evaluated.}
+        background: {status: NOT_APPLICABLE, continuationRefs: []}
+        failures:
+        - kind: TECHNICAL
+          reason: Repository read exception; exact exception and missing-row runtime mapping are unresolved.
+          step: readBenefit
+          exception: UNKNOWN repository Exception
+          propagation: No local catch; generic Exception advice maps propagated Exception to HTTP 500.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelseRepository.kt
+            handler: TilkjentYtelseRepository.findByBehandling
+            lines: {start: 13, end: 14}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+            handler: handleException
+            lines: {start: 48, end: 53}
+        effectDisposition: []
+      control: {kind: END}
+  - id: canPopulate
+    kind: DECISION
+    condition:
+      all:
+      - predicate: TilkjentYtelse.stønadFom == null
+        args: [{ref: $steps.readBenefit.result.benefit}]
+      - predicate: TilkjentYtelse.stønadTom == null
+        args: [{ref: $steps.readBenefit.result.benefit}]
+      - predicate: TilkjentYtelse.utbetalingsoppdrag == null
+        args: [{ref: $steps.readBenefit.result.benefit}]
+      - predicate: TilkjentYtelse.andelerTilkjentYtelse.isNotEmpty()
+        args: [{ref: $steps.readBenefit.result.benefit}]
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 406
+          end: 418
+    then:
+    - id: range
+      kind: ACTION
+      action: COMPUTE
+      target: Compute maximum stønadTom, assign it, then compute minimum stønadFom in source order.
+      with:
+        benefit:
+          ref: $steps.readBenefit.result.benefit
+      evidence: &stage2flow_id001
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 408
+          end: 410
+      flow:
+      - id: maximumTom
+        kind: ACTION
+        action: COMPUTE
+        target: andelerTilkjentYtelse.maxOfOrNull { it.stønadTom }; the nonempty guard precedes this call.
+        with:
+          benefit:
+            ref: $steps.readBenefit.result.benefit
+        result:
+          tom:
+            type: YearMonth
+            semantics: Maximum stønadTom from the guarded nonempty source set.
+        evidence: *stage2flow_id001
+      - id: setMaximumTom
+        kind: ACTION
+        action: WRITE
+        target: Assign benefit.stønadTom immediately BEFORE minimumFom reduction
+        with:
+          benefit:
+            ref: $steps.readBenefit.result.benefit
+          tom:
+            ref: $steps.maximumTom.result.tom
+        localEffects:
+        - id: tomDirty
+          target: Existing TilkjentYtelse.stønadTom
+          action: DIRTY_ASSIGN_MAX_TOM
+          when: canPopulate branch after maximal value computed
+          phase: PENDING_COMMIT_IF_MANAGED
+          evidence: *stage2flow_id001
+        evidence: *stage2flow_id001
+      - id: minimumFom
+        kind: ACTION
+        action: COMPUTE
+        target: andelerTilkjentYtelse.minOfOrNull { it.stønadFom }; called after stønadTom assignment on the nonempty branch.
+        with:
+          benefit:
+            ref: $steps.readBenefit.result.benefit
+        result:
+          fom:
+            type: YearMonth
+            semantics: Minimum stønadFom from the guarded nonempty source set.
+        evidence: *stage2flow_id001
+      result:
+        fom:
+          type: YearMonth?
+          binding: minimumFom.result.fom
+        tom:
+          type: YearMonth?
+          binding: maximumTom.result.tom
+    - id: saveRange
+      kind: ACTION
+      action: WRITE
+      target: Assign stønadFom=min after stønadTom already assigned; repository.save(this); source persistence listener conditional
+        actual lifecycle >=SAKSBEHANDLER
+      with:
+        benefit:
+          ref: $steps.readBenefit.result.benefit
+        fom:
+          ref: $steps.range.result.fom
+      evidence:
+      - &stage2flow_id002
+        path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 409
+          end: 412
+      localEffects:
+      - id: rangeUpdate
+        target: Existing TilkjentYtelse by treatment FK
+        action: UPDATE stønadFom/stønadTom
+        when: canPopulate
+        phase: PENDING_COMMIT
+        evidence: &stage2flow_id007
+        - *stage2flow_id002
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+          handler: RollestyringMotDatabase
+          lines:
+            start: 18
+            end: 34
+      onFailure:
+      - when:
+          predicate: RollestyringMotDatabase.kontrollerSkrivetilgang is invoked for this TilkjentYtelse update and highest
+            role is below SAKSBEHANDLER
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt
+            handler: '@EntityListeners(RollestyringMotDatabase::class)'
+            lines:
+              start: 30
+              end: 31
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+            handler: kontrollerSkrivetilgang / harSkrivetilgang
+            lines:
+              start: 18
+              end: 34
+        handling: FRAMEWORK_HANDLER
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+          handler: handleRolleTilgangskontrollFeil
+          lines:
+            start: 43
+            end: 45
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+          handler: rolleTilgangResponse
+          lines:
+            start: 34
+            end: 43
+        result:
+          http:
+            status: 403
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Entity update is denied by the database role callback; helper does not return true.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: RolleTilgangskontrollFeil because the principal lacks SAKSBEHANDLER write access
+            step: saveRange
+            exception: RolleTilgangskontrollFeil
+            propagation: Entity listener throws; ApiExceptionHandler maps this type to HTTP 403.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+              handler: kontrollerSkrivetilgang
+              lines:
+                start: 18
+                end: 34
+            - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+              handler: handleRolleTilgangskontrollFeil
+              lines:
+                start: 43
+                end: 45
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom-for-behandling
+              effectId: rangeUpdate
+              iterations: []
+            state: UNKNOWN
+            when: The callback rejects during repository save or transaction flush; source does not pin JPA callback/flush
+              timing or active proxy behavior.
+            reason: The source reaches a pending update, but no committed database change is established on this failure path.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt
+              handler: '@EntityListeners and mutable range fields'
+              lines:
+                start: 30
+                end: 54
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: save after range setters
+              lines:
+                start: 406
+                end: 412
+        control:
+          kind: END
+      - when:
+          predicate: Repository save propagates an Exception other than the typed role callback denial
+          args: [{ref: $steps.readBenefit.result.benefit}]
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService.oppdaterStønadFomTomForBehandling save
+            lines: {start: 409, end: 412}
+        handling: FRAMEWORK_HANDLER
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+          handler: handleException
+          lines: {start: 48, end: 53}
+        result:
+          http: {status: 500, bodyPresent: true}
+          business: {status: UNKNOWN, code: null, meaning: Save failed; helper Boolean is not returned normally.}
+          background: {status: NOT_APPLICABLE, continuationRefs: []}
+          failures:
+          - kind: TECHNICAL
+            reason: Repository/JPA save failure at the sourced write boundary; exact runtime exception is unresolved.
+            step: saveRange
+            exception: UNKNOWN repository Exception
+            propagation: Uncaught by this service; transaction exit precedes generic Exception advice.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: ForvalterService.oppdaterStønadFomTomForBehandling save
+              lines: {start: 409, end: 412}
+            - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+              handler: handleException
+              lines: {start: 48, end: 53}
+          effectDisposition:
+          - effectRef: {definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom-for-behandling, effectId: rangeUpdate, iterations: []}
+            state: UNKNOWN
+            when: The save call was reached but the transaction outcome is unresolved.
+            reason: No committed update is established by the failed save call.
+            evidence: *stage2flow_id007
+          - effectRef: {definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom-for-behandling, effectId: tomDirty, iterations: []}
+            state: UNKNOWN
+            when: The earlier stønadTom setter ran before saveRange.
+            reason: The managed persistence and transaction outcome are unresolved.
+            evidence: *stage2flow_id001
+        control: {kind: END}
+    - id: updatedTrue
+      kind: ACTION
+      action: COMPUTE
+      target: Helper returns true after save call; actual transaction exit/proxy commit must complete before caller sees true
+      with: &stage2flow_id003 {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 412
+          end: 412
+      result:
+        updated:
+          type: Boolean
+          value:
+            literal: true
+    else:
+    - id: unchangedFalse
+      kind: ACTION
+      action: COMPUTE
+      target: Return false with no persistence call for all else cases; the empty-andeler branch emits the source info log.
+      with: *stage2flow_id003
+      evidence: &stage2flow_id004
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 413
+          end: 418
+      result:
+        updated:
+          type: Boolean
+          value:
+            literal: false
+    merge: Next sibling on normal branch completion
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService
+    lines:
+      start: 405
+      end: 419
+  result:
+    updated:
+      type: Boolean
+      binding: selected updatedTrue/unchangedFalse after actual normal service transaction exit only
+  onFailure:
+  - when:
+      predicate: 'TransactionExitFailure: REQUIRES_NEW transaction proxy cannot complete the actual transaction on exit'
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: '@Transactional(REQUIRES_NEW) oppdaterStønadFomTomForBehandling'
+        lines:
+          start: 405
+          end: 419
+    handling: FRAMEWORK_HANDLER
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+      handler: handleException
+      lines:
+        start: 48
+        end: 53
+    result:
+      http:
+        status: 500
+        bodyPresent: true
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Transaction exit failed; helper Boolean is not delivered as a normal controller response.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        reason: Configured transaction manager/proxy failed at transaction exit; concrete runtime exception is not established.
+        step: populateTx
+        exception: UNKNOWN transaction-exit exception
+        propagation: Uncaught; generic Exception advice returns HTTP 500.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: Transactional method
+          lines:
+            start: 405
+            end: 419
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+          handler: handleException
+          lines:
+            start: 48
+            end: 53
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom-for-behandling
+          effectId: rangeUpdate
+          iterations: []
+        state: UNKNOWN
+        when: A transaction-exit failure follows the conditional save.
+        reason: Commit/rollback outcome cannot be asserted without the pinned transaction runtime.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: Transactional method
+          lines:
+            start: 405
+            end: 419
+    control:
+      kind: END
+- id: wrapUpdated
+  kind: ACTION
+  action: COMPUTE
+  target: ResponseEntity.ok actual helper boolean after proxy exit
+  with:
+    updated:
+      ref: $steps.populateTx.result.updated
+  result:
+    response:
+      type: ResponseEntity<Boolean>
+      semantics: source true/false
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController.populerStønadFomTomForBehandling
+    lines:
+      start: 194
+      end: 196
+    baselineRef: source-manifest.yaml
+    treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+- id: response
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return Boolean updated; no ID/version output
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: &stage2flow_id006 []
+    failures: *stage2flow_id006
+    effectDisposition:
+    - effectRef: &stage2flow_id008
+        definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom-for-behandling
+        effectId: rangeUpdate
+        iterations: *stage2flow_id006
+      sourceStep: saveRange
+      evidence: *stage2flow_id007
+      sourceTransactionContext: &stage2flow_id009
+      - id: populateTx
+        propagation: REQUIRES_NEW declared; cross-bean service invocation, actual proxy enablement UNKNOWN
+        scope: One ForvalterService.oppdaterStønadFomTomForBehandling call
+        commit: Normal return; commit failure means response may fail after setters/save
+        rollback: Uncaught runtime failure under configured rules; no remote effects here
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step saveRange; original producing condition remains
+          authoritative; effect-producing operation was not reached/issued
+        args: *stage2flow_id006
+        evidence: *stage2flow_id007
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *stage2flow_id008
+      sourceStep: saveRange
+      evidence: *stage2flow_id007
+      sourceTransactionContext: *stage2flow_id009
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step saveRange; original producing condition remains
+          authoritative; local/Task effect was reached but its actual owning commit/rollback, flush or engine persistence
+          is not confirmed; source-specific transaction exit rules above remain in force
+        args: *stage2flow_id006
+        evidence: *stage2flow_id007
+      reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry. UNKNOWN
+        is bounded to actual persistence context, not unread call chain.
+    - effectRef:
+        definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom-for-behandling
+        effectId: tomDirty
+        iterations: []
+      state: NOT_EXECUTED
+      when: canPopulate false/priorfailed/unreached setter
+      reason: Separate early tom mutation from later fom/save; actual REQUIRES_NEW exit rules apply
+      evidence: *stage2flow_id001
+    - effectRef:
+        definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom-for-behandling
+        effectId: tomDirty
+        iterations: []
+      state: UNKNOWN
+      when: Tom assigned, actual managed transaction commit/rollback unconfirmed; setter before min/save so laterfailed does
+        not mean notexecuted
+      reason: Separate early tom mutation from later fom/save; actual REQUIRES_NEW exit rules apply
+      evidence: *stage2flow_id001
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml#/records/15
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-29'
+    evidence: reviews/stage-2-batch-0.yaml#/records/15
+    scope: Controller, service, repository declaration, entity listener, role interceptor and API error mapping reconciled across all nine Stage 2 scopes; persistence/runtime and serializer limits remain open.
+unresolved:
+- id: ADMIN_RUNTIME
+  question: Runtime activation/order for token protection, role interceptor, transaction proxy/manager and flush; missing-row repository mapping and exact Boolean JSON representation are not pinned
+  evidenceBoundary: Controller/service/repository/entity/listener/API-advice source facts are traced; deployed Spring/JPA configuration and serializer runtime are not established
+  blocking: false
+  scope: Source-level role gates and pending local effects only; no durable commit, ownership guard, missing-row status or exact serialized body claim
+  next: Pinned framework/library runtime config
+  status: OPEN
+transaction:
+  scope: One ForvalterService.oppdaterStønadFomTomForBehandling call is annotated REQUIRES_NEW; the controller declares no transaction.
+  failure: Runtime proxy, transaction-manager and commit/rollback outcome remain bounded; do not infer durable persistence from the Boolean return.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService.oppdaterStønadFomTomForBehandling
+    lines: {start: 405, end: 419}
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController.populerStønadFomTomForBehandling
+    lines: {start: 194, end: 196}
+objectIdentity:
+  target: TilkjentYtelse identified by behandlingId relation
+  requiredRecords: Benefit row must exist; no source check that caller owns treatment
+  producedRecords:
+  - Existing TilkjentYtelse may have stønadTom and stønadFom assigned and be saved only on the guarded nonempty-andeler branch.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelseRepository.kt
+    handler: TilkjentYtelseRepository.findByBehandling
+    lines: {start: 13, end: 14}
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt
+    handler: TilkjentYtelse entity mapping and lifecycle listener
+    lines: {start: 30, end: 75}

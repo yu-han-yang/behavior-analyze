@@ -1,0 +1,1361 @@
+dslVersion: 0.2.2
+kind: Endpoint
+id: op.http.satsendring-controller.utfor-satsendring-pa-liste-identer
+method: POST
+routes:
+- /api/satsendring/kjorsatsendringForListeMedIdenter
+purpose: Resolve each supplied identity; for running cases without July2023 run record and outdated rates schedule
+  independent rate-update tasks.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+  handler: SatsendringController.utførSatsendringPåListeIdenter
+  lines: &id001
+    start: 70
+    end: 75
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - azuread + minimum role interceptor
+  unresolved:
+  - SATS_WORKER_TRACE
+  - SATS_TASK_RUNTIME
+  - SATS_WIRE
+inputs:
+- id: identifiers
+  location: BODY
+  name: listeMedIdenter
+  pointer: ''
+  type: Set<String>
+  required: true
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation:
+  - rule: Framework binding only; no source @Valid/format or per-case access check here
+    evidence: &id002
+    - &id004
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+      handler: SatsendringController.utførSatsendringPåListeIdenter
+      lines: *id001
+  semantics: Person/actor identities; set deduplicates submitted values
+  evidence: *id002
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: ProtectedWithClaims + role interceptor minimum VEILEDER/system
+    evidence: *id002
+  semantics: No controller person/case ownership check on task routes
+  evidence: *id002
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: All attempted synchronous scheduling completed
+  semantics: 200; not worker completion
+  evidence: *id002
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Ressurs<String>
+  nullable: false
+  availableWhen: Normal response/serialization
+  semantics: Text reports request case/list/count, not actual created task IDs or worker outcomes
+  evidence: *id002
+- id: message
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: String
+  nullable: false
+  availableWhen: Normal; wrapper wire field unknown
+  semantics: No request ID, task ID or created treatment ID exposed
+  evidence: *id002
+objectIdentity:
+  targets: Case IDs used in Satskjøring and task payload; idents resolved by PersonidentService
+  requiredRecords: Unconditional routes do not require source existence lookup before save; task later does
+  producedRecords: Satskjøring and Task per scheduled case; no HTTP returned IDs
+  ownershipValidation: No explicit controller case-owner validation; identity list queries association, not caller
+    authorization
+  evidence:
+  - *id004
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+    handler: StartSatsendring
+    lines:
+      start: 105
+      end: 171
+  - &id048
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+    handler: OpprettTaskService
+    lines:
+      start: 117
+      end: 131
+flow:
+- id: security
+  kind: ACTION
+  action: READ
+  target: azuread + VEILEDER/system; task methods omit manual endpoint's TilgangService validation
+  with: &id005 {}
+  evidence: *id002
+- id: bind
+  kind: ACTION
+  action: READ
+  target: Bind source path/body
+  with: *id005
+  evidence: *id002
+- id: identifiers
+  kind: LOOP
+  over:
+    ref: $endpoint.inputs.identifiers
+  item: ident
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: actorLookupPersonident
+    kind: ACTION
+    action: READ
+    target: personidentRepository.findByFødselsnummerOrNull(ident); catch logs/rethrows same Exception
+    with:
+      ident:
+        ref: $loop.identifiers.item
+      lagre:
+        literal: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: PersonidentService
+      lines:
+        start: 87
+        end: 97
+  - id: actorKnownIdent
+    kind: DECISION
+    condition:
+      predicate: Personident lookup !=null
+      args: &id006 []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: PersonidentService
+        lines:
+          start: 95
+          end: 119
+    then:
+    - id: actorIdentActor
+      kind: ACTION
+      action: COMPUTE
+      target: Use personident.aktør; skip PDL and further creation
+      with: *id005
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: PersonidentService
+        lines:
+          start: 95
+          end: 97
+    else:
+    - id: actorLookupActor
+      kind: ACTION
+      action: READ
+      target: aktørIdRepository.findByAktørIdOrNull(original ident)
+      with: *id005
+      evidence: &id007
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: PersonidentService
+        lines:
+          start: 99
+          end: 102
+    - id: actorKnownActor
+      kind: DECISION
+      condition:
+        predicate: Actor lookup !=null
+        args: *id006
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: PersonidentService
+          lines:
+            start: 99
+            end: 119
+      then:
+      - id: actorUseActor
+        kind: ACTION
+        action: COMPUTE
+        target: Use existing actor; skip PDL
+        with: *id005
+        evidence: *id007
+      else:
+      - id: actorPdlCache
+        kind: DECISION
+        condition:
+          predicate: Active proxy @Cacheable identer returns value for (ident,false)
+          args: *id006
+          evidence: &id008
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+            handler: PdlIdentRestClient
+            lines:
+              start: 31
+              end: 40
+        then:
+        - id: actorPdlCached
+          kind: ACTION
+          action: READ
+          target: Use cached list
+          with: *id005
+          evidence: *id008
+        else:
+        - id: actorPdlPost
+          kind: ACTION
+          action: SYNC_CALL
+          target: POST PDL graphql hentIdenter query(historikk:true), then filter !historisk for caller false
+          with: *id005
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+            handler: PdlIdentRestClient
+            lines:
+              start: 31
+              end: 65
+          externalEffects:
+          - id: actorPdlRead
+            target: PDL graphql
+            action: POST_QUERY
+            when: No known identity and cache miss
+            evidence: &id009
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+              handler: PdlIdentRestClient
+              lines:
+                start: 42
+                end: 65
+          headers: Content-Type/Accept application/json, Tema BAR, behandlingsnummer Tema.BAR; jwtBearer external
+            auth config
+          remoteFailure: 'kallEksternTjeneste catches Exception: RessursException and HttpClientErrorException pass
+            through; other->IntegrasjonException'
+        - id: actorPdlErrors
+          kind: DECISION
+          condition:
+            predicate: errors!=null && errors.isNotEmpty()
+            args: *id006
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/domene/PdlBaseResponse.kt
+              handler: PdlBaseResponse
+              lines:
+                start: 5
+                end: 16
+          then:
+          - id: actorPdlNotFound
+            kind: DECISION
+            condition:
+              predicate: errors.any extensions.code==not_found
+              args: *id006
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+                handler: PdlUtil
+                lines:
+                  start: 12
+                  end: 22
+            then:
+            - id: actorNotFound
+              kind: END
+              result:
+                http: &id025
+                  status: 200
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  meaning: PDL person absent -> source advice200 Ressurs.failure
+                background: &id026
+                  status: NOT_APPLICABLE
+                  continuationRefs: *id006
+                failures:
+                - kind: TECHNICAL
+                  reason: PDL person absent -> source advice200 Ressurs.failure
+                  step: actorNotFound
+                  exception: PdlNotFoundException
+                  propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+                  evidence: &id024
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+                    handler: PersonidentService
+                    lines:
+                      start: 76
+                      end: 119
+                effectDisposition: &id027
+                - effectRef: &id010
+                    definitionRef: op.http.satsendring-controller.utfor-satsendring-pa-liste-identer
+                    effectId: actorPdlRead
+                    iterations:
+                    - &id012
+                      loopId: identifiers
+                      index:
+                        ref: $quantifiers.i0
+                  sourceStep: actorPdlPost
+                  evidence: *id009
+                  sourceTransactionContext: No enclosing explicit transaction node at this source call; consult
+                    source-specific service boundary/caller and unresolved. Repository/managed entity writes do
+                    not imply encompassing transaction.
+                  quantification: &id011
+                    forEach:
+                    - &id013
+                      variable: i0
+                      loopId: identifiers
+                      domain: REACHED_ITERATIONS
+                  state: NOT_EXECUTED
+                  when:
+                    predicate: Within this execution and selected iteration, producing step actorPdlPost; original
+                      producing condition remains authoritative; effect-producing operation was not reached/issued
+                    args: *id006
+                    evidence: *id009
+                  reason: Conditional branch, prior failure or zero/unreached operation; does not invent future
+                    execution
+                - effectRef: *id010
+                  sourceStep: actorPdlPost
+                  evidence: *id009
+                  sourceTransactionContext: No enclosing explicit transaction node at this source call; consult
+                    source-specific service boundary/caller and unresolved. Repository/managed entity writes do
+                    not imply encompassing transaction.
+                  quantification: *id011
+                  state: RETAINED
+                  when:
+                    predicate: Within this execution and selected iteration, producing step actorPdlPost; original
+                      producing condition remains authoritative; actual described remote effect acknowledged according
+                      to this source client; mere HTTP transport success does not establish a different business
+                      effect
+                    args: *id006
+                    evidence: *id009
+                  reason: Local transaction exit does not reverse confirmed remote operation
+                - effectRef: *id010
+                  sourceStep: actorPdlPost
+                  evidence: *id009
+                  sourceTransactionContext: No enclosing explicit transaction node at this source call; consult
+                    source-specific service boundary/caller and unresolved. Repository/managed entity writes do
+                    not imply encompassing transaction.
+                  quantification: *id011
+                  state: UNKNOWN
+                  when:
+                    predicate: Within this execution and selected iteration, producing step actorPdlPost; original
+                      producing condition remains authoritative; request may have been issued but its described
+                      effect is unconfirmed, including timeout/current failure
+                    args: *id006
+                    evidence: *id009
+                  reason: Do not infer remote nonapplication or compensation
+                - effectRef: &id015
+                    definitionRef: op.http.satsendring-controller.utfor-satsendring-pa-liste-identer
+                    effectId: identCaseSatsRecord
+                    iterations: &id018
+                    - *id012
+                    - loopId: runningCases
+                      index:
+                        ref: $quantifiers.i1
+                  sourceStep: identCaseInsertRecord
+                  evidence: &id014
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+                    handler: OpprettTaskService
+                    lines:
+                      start: 117
+                      end: 119
+                  sourceTransactionContext: &id016
+                  - id: identCaseSaveTx
+                    propagation: REQUIRES_NEW declared; cross-bean OpprettTaskService call
+                    scope: One case's Satskjøring + persisted satsendring Task
+                    commit: After both saves and MDC finally succeed; task eligible per external engine rules, not
+                      worker complete
+                    rollback: Configured runtime exception rules; both local saves intended same transaction, library
+                      TaskService participation UNKNOWN
+                  quantification: &id017
+                    forEach:
+                    - *id013
+                    - variable: i1
+                      loopId: runningCases
+                      domain: REACHED_ITERATIONS
+                  state: NOT_EXECUTED
+                  when:
+                    predicate: Within this execution and selected iteration, producing step identCaseInsertRecord;
+                      original producing condition remains authoritative; effect-producing operation was not reached/issued
+                    args: *id006
+                    evidence: *id014
+                  reason: Conditional branch, prior failure or zero/unreached operation; does not invent future
+                    execution
+                - effectRef: *id015
+                  sourceStep: identCaseInsertRecord
+                  evidence: *id014
+                  sourceTransactionContext: *id016
+                  quantification: *id017
+                  state: UNKNOWN
+                  when:
+                    predicate: Within this execution and selected iteration, producing step identCaseInsertRecord;
+                      original producing condition remains authoritative; local/Task effect was reached but its
+                      actual owning commit/rollback, flush or engine persistence is not confirmed; source-specific
+                      transaction exit rules above remain in force
+                    args: *id006
+                    evidence: *id014
+                  reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                    UNKNOWN is bounded to actual persistence context, not unread call chain.
+                - effectRef: &id020
+                    definitionRef: op.http.satsendring-controller.utfor-satsendring-pa-liste-identer
+                    effectId: identCaseTaskRow
+                    iterations: *id018
+                  sourceStep: identCaseSaveTask
+                  evidence: &id019
+                  - &id046
+                    path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+                    handler: OpprettTaskService
+                    lines:
+                      start: 120
+                      end: 130
+                  sourceTransactionContext: *id016
+                  quantification: *id017
+                  state: NOT_EXECUTED
+                  when: &id021
+                    predicate: Within this execution and selected iteration, producing step identCaseSaveTask; original
+                      producing condition remains authoritative; effect-producing operation was not reached/issued
+                    args: *id006
+                    evidence: *id019
+                  reason: Conditional branch, prior failure or zero/unreached operation; does not invent future
+                    execution
+                - effectRef: *id020
+                  sourceStep: identCaseSaveTask
+                  evidence: *id019
+                  sourceTransactionContext: *id016
+                  quantification: *id017
+                  state: UNKNOWN
+                  when: &id023
+                    predicate: Within this execution and selected iteration, producing step identCaseSaveTask; original
+                      producing condition remains authoritative; local/Task effect was reached but its actual owning
+                      commit/rollback, flush or engine persistence is not confirmed; source-specific transaction
+                      exit rules above remain in force
+                    args: *id006
+                    evidence: *id019
+                  reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                    UNKNOWN is bounded to actual persistence context, not unread call chain.
+                - effectRef: &id022
+                    definitionRef: op.http.satsendring-controller.utfor-satsendring-pa-liste-identer
+                    effectId: identCaseJob
+                    iterations: *id018
+                  sourceStep: identCaseSaveTask
+                  evidence: *id019
+                  sourceTransactionContext: *id016
+                  quantification: *id017
+                  state: NOT_EXECUTED
+                  when: *id021
+                  reason: Conditional branch, prior failure or zero/unreached operation; does not invent future
+                    execution
+                - effectRef: *id022
+                  sourceStep: identCaseSaveTask
+                  evidence: *id019
+                  sourceTransactionContext: *id016
+                  quantification: *id017
+                  state: UNKNOWN
+                  when: *id023
+                  reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                    UNKNOWN is bounded to actual persistence context, not unread call chain.
+              raise:
+                exception: PdlNotFoundException
+                evidence: *id024
+            else:
+            - id: actorPdlRequestError
+              kind: END
+              result:
+                http: *id025
+                business:
+                  status: UNKNOWN
+                  meaning: PDL reported error -> PdlRequestException
+                background: *id026
+                failures:
+                - kind: TECHNICAL
+                  reason: PDL reported error -> PdlRequestException
+                  step: actorPdlRequestError
+                  exception: PdlRequestException
+                  propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+                  evidence: *id024
+                effectDisposition: *id027
+              raise: &id028
+                exception: PdlRequestException
+                evidence: *id024
+            merge: Next sibling on normal branch completion
+          else:
+          - id: actorPdlMissingData
+            kind: DECISION
+            condition:
+              predicate: mapped pdlIdenter ==null
+              args: *id006
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+                handler: PdlUtil
+                lines:
+                  start: 29
+                  end: 39
+            then:
+            - id: actorNoData
+              kind: END
+              result:
+                http: *id025
+                business:
+                  status: UNKNOWN
+                  meaning: PDL no errors but missing mapped data
+                background: *id026
+                failures:
+                - kind: TECHNICAL
+                  reason: PDL no errors but missing mapped data
+                  step: actorNoData
+                  exception: PdlRequestException
+                  propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+                  evidence: *id024
+                effectDisposition: *id027
+              raise: *id028
+            else: *id006
+            merge: Next sibling on normal branch completion
+          merge: Next sibling on normal branch completion
+        merge: Next sibling on normal branch completion
+      - id: actorUniqueFnr
+        kind: DECISION
+        condition:
+          predicate: Exactly one FOLKEREGISTERIDENT in filtered PDL list
+          args: *id006
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 185
+              end: 189
+        then: *id006
+        else:
+        - id: actorMissingFnr
+          kind: END
+          result:
+            http: &id029
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              meaning: No unique current FOLKEREGISTERIDENT
+            background: *id026
+            failures:
+            - kind: TECHNICAL
+              reason: No unique current FOLKEREGISTERIDENT
+              step: actorMissingFnr
+              exception: Error
+              propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+              evidence: *id024
+            effectDisposition: *id027
+          raise: &id030
+            exception: Error
+            evidence: *id024
+        merge: Next sibling on normal branch completion
+      - id: actorUniqueActor
+        kind: DECISION
+        condition:
+          predicate: Exactly one AKTORID with historisk==false
+          args: *id006
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 191
+              end: 193
+        then: *id006
+        else:
+        - id: actorMissingActor
+          kind: END
+          result:
+            http: *id029
+            business:
+              status: UNKNOWN
+              meaning: No unique current AKTORID
+            background: *id026
+            failures:
+            - kind: TECHNICAL
+              reason: No unique current AKTORID
+              step: actorMissingActor
+              exception: Error
+              propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+              evidence: *id024
+            effectDisposition: *id027
+          raise: *id030
+        merge: Next sibling on normal branch completion
+      - id: actorResolvedFnrLookup
+        kind: ACTION
+        action: READ
+        target: Lookup resolved FNR in personidentRepository
+        with: *id005
+        evidence: &id031
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: PersonidentService
+          lines:
+            start: 108
+            end: 111
+      - id: actorResolvedFnrExists
+        kind: DECISION
+        condition:
+          predicate: Resolved personident exists
+          args: *id006
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 108
+              end: 118
+        then:
+        - id: actorResolvedFnrActor
+          kind: ACTION
+          action: COMPUTE
+          target: Use existing personident.aktør
+          with: *id005
+          evidence: *id031
+        else:
+        - id: actorResolvedActorLookup
+          kind: ACTION
+          action: READ
+          target: Lookup resolved aktør ID
+          with: *id005
+          evidence: &id032
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+            handler: PersonidentService
+            lines:
+              start: 113
+              end: 118
+        - id: actorResolvedActorExists
+          kind: DECISION
+          condition:
+            predicate: Resolved actor exists
+            args: *id006
+            evidence: *id032
+          then:
+          - id: actorAlreadyActiveFnr
+            kind: DECISION
+            condition:
+              predicate: Existing actor has active matching FNR
+              args: *id006
+              evidence: &id033
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+                handler: PersonidentService
+                lines:
+                  start: 165
+                  end: 182
+            then: *id006
+            else:
+            - id: actorTransientUpdate
+              kind: ACTION
+              action: COMPUTE
+              target: Deactivate previous active identities and set gjelderTil now; add new Personident; lagre=false
+                skips both saveAndFlush calls
+              with: *id005
+              evidence: *id033
+              durability: In-memory entity mutation; persistence if managed by an ambient unit of work UNKNOWN
+            merge: Next sibling on normal branch completion
+          else:
+          - id: actorTransientActor
+            kind: ACTION
+            action: COMPUTE
+            target: Construct Aktør and new Personident; lagre=false skips saveAndFlush; actor constructor requires13digits
+            with: *id005
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+              handler: PersonidentService
+              lines:
+                start: 150
+                end: 163
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+              handler: Aktør
+              lines:
+                start: 22
+                end: 47
+          merge: Next sibling on normal branch completion
+        merge: Next sibling on normal branch completion
+      merge: Next sibling on normal branch completion
+    merge: Next sibling on normal branch completion
+  - id: actorHasActive
+    kind: DECISION
+    condition:
+      predicate: Resulting actor has any active personident
+      args: *id006
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: PersonidentService
+        lines:
+          start: 76
+          end: 84
+    then: *id006
+    else:
+    - id: actorNoActive
+      kind: END
+      result:
+        http: *id025
+        business:
+          status: UNKNOWN
+          meaning: Actor has no active FNR
+        background: *id026
+        failures:
+        - kind: TECHNICAL
+          reason: Actor has no active FNR
+          step: actorNoActive
+          exception: Feil
+          propagation: No local recovery; Error not covered by @ExceptionHandler(Exception)
+          evidence: *id024
+        effectDisposition: *id027
+      raise:
+        exception: Feil
+        evidence: *id024
+    merge: Next sibling on normal branch completion
+  - id: actorIdentityResult
+    kind: ACTION
+    action: COMPUTE
+    target: Merge selected actor value for next step; later aktivFødselsnummer requires exactly one active identity
+    with: *id005
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+      handler: Aktør
+      lines:
+        start: 62
+        end: 62
+    result:
+      actor: Aktør selected from preceding branches
+  - id: findRunning
+    kind: ACTION
+    action: READ
+    target: fagsakRepository.finnFagsakerForAktør(actor); filter !arkivert && status LØPENDE
+    with: *id005
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+      handler: StartSatsendring
+      lines:
+        start: 105
+        end: 108
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+      handler: FagsakRepository
+      lines:
+        start: 40
+        end: 42
+    result:
+      cases: Running nonarchived cases for resolved actor
+  - id: runningCases
+    kind: LOOP
+    over:
+      ref: $steps.findRunning.result.cases
+    item: fagsak
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: existingSats
+      kind: ACTION
+      action: READ
+      target: Find Satskjøring for current case + active July2023 month
+      with: *id005
+      evidence: &id045
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+        handler: StartSatsendring
+        lines:
+          start: 123
+          end: 135
+    - id: noExistingRecord
+      kind: DECISION
+      condition:
+        predicate: Satskjøring lookup ==null; if false short-circuit && skips rate check
+        args: *id006
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+          handler: StartSatsendring
+          lines:
+            start: 132
+            end: 135
+      then:
+      - id: identRateLatest
+        kind: ACTION
+        action: READ
+        target: behandlingRepository.finnBehandlinger(fagsakId); filter !erHenlagt && status AVSLUTTET; maxByOrNull
+          activated time
+        with: *id005
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+          handler: BehandlingHentOgPersisterService
+          lines:
+            start: 80
+            end: 95
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+          handler: Behandling
+          lines:
+            start: 172
+            end: 176
+        result:
+          latest: Nullable Behandling
+      - id: identRateNoTreatment
+        kind: DECISION
+        condition:
+          predicate: latest treatment ==null
+          args: *id006
+          evidence: &id044
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+            handler: SatsendringService
+            lines:
+              start: 21
+              end: 29
+        then:
+        - id: identRateTrueWithoutTreatment
+          kind: ACTION
+          action: COMPUTE
+          target: updated=true; short-circuit || skips andeler and rate checks
+          with: *id005
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+            handler: SatsendringService
+            lines:
+              start: 25
+              end: 28
+        else:
+        - id: identRateReadTx
+          kind: TRANSACTION
+          manager: UNKNOWN default
+          propagation: REQUIRED declared default, cross-bean proxy activation UNKNOWN
+          scope: finnAndelerTilkjentYtelseMedEndreteUtbetalinger only
+          begin: Service proxy entry
+          commit: Normal read return; no source writes
+          rollback: Configured rules if database/getter computation fails
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+            lines:
+              start: 21
+              end: 24
+          body:
+          - id: identRateReadAndeler
+            kind: ACTION
+            action: READ
+            target: AndelRepository.finnAndelerTilkjentYtelseForBehandling; EndretUtbetalingAndelRepository.findByBehandlingId,
+              in this order
+            with: *id005
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+              handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+              lines:
+                start: 47
+                end: 51
+            result:
+              andeler: List<AndelTilkjentYtelse>
+              changes: List<EndretUtbetalingAndel>
+          - id: identRateDecorate
+            kind: LOOP
+            over:
+              ref: $steps.identRateReadAndeler.result.andeler
+            item: andel
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: identRateChanges
+              kind: LOOP
+              over:
+                ref: $steps.identRateReadAndeler.result.changes
+              item: change
+              index: index
+              mode: SEQUENTIAL
+              body:
+              - id: identRateOverlap
+                kind: DECISION
+                condition:
+                  predicate: andel.actor==change.person?.actor && change.fom!=null && change.tom!=null, short-circuit
+                    left-to-right
+                  args: *id006
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                    handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                    lines:
+                      start: 86
+                      end: 93
+                then:
+                - id: identRateOverlapMissingFields
+                  kind: DECISION
+                  condition:
+                    predicate: 'change.manglerObligatoriskFelt(): person==null OR prosent==null OR fom==null OR
+                      tom==null OR årsak==null OR søknadstidspunkt==null OR begrunnelse==null OR begrunnelse.isEmpty();
+                      short-circuit in source order'
+                    args: *id006
+                    evidence: &id034
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                      handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                      lines:
+                        start: 82
+                        end: 116
+                  then:
+                  - id: identRateOverlapMissingFailure
+                    kind: END
+                    raise: &id035
+                      exception: FunksjonellFeil
+                      evidence: *id034
+                    result:
+                      http: &id036
+                        status: 200
+                        bodyPresent: true
+                      business:
+                        status: BUSINESS_FAILURE
+                        code: null
+                        meaning: Incomplete change while constructing .periode
+                      background: *id026
+                      failures:
+                      - kind: BUSINESS
+                        reason: Incomplete change while constructing .periode
+                        step: identRateOverlapMissingFailure
+                        exception: FunksjonellFeil
+                        propagation: No catch on this read-wrapper method; leave service transaction under runtime
+                          rollback rules then advice if HTTP
+                        evidence: *id034
+                      effectDisposition: *id027
+                  else: *id006
+                  merge: Next sibling on selected branch normal completion
+                - id: identRateOverlapReversed
+                  kind: DECISION
+                  condition:
+                    predicate: change.fom > change.tom
+                    args: *id006
+                    evidence: *id034
+                  then:
+                  - id: identRateOverlapDateFailure
+                    kind: END
+                    raise: *id035
+                    result:
+                      http: *id036
+                      business:
+                        status: BUSINESS_FAILURE
+                        code: null
+                        meaning: Change from month later than to month
+                      background: *id026
+                      failures:
+                      - kind: BUSINESS
+                        reason: Change from month later than to month
+                        step: identRateOverlapDateFailure
+                        exception: FunksjonellFeil
+                        propagation: No catch on this read-wrapper method; leave service transaction under runtime
+                          rollback rules then advice if HTTP
+                        evidence: *id034
+                      effectDisposition: *id027
+                  else: *id006
+                  merge: Next sibling on selected branch normal completion
+                - id: identRateOverlapMissingAgreement
+                  kind: DECISION
+                  condition:
+                    predicate: change.årsak==DELT_BOSTED && change.avtaletidspunktDeltBosted==null
+                    args: *id006
+                    evidence: *id034
+                  then:
+                  - id: identRateOverlapAgreementFailure
+                    kind: END
+                    raise: *id035
+                    result:
+                      http: *id036
+                      business:
+                        status: BUSINESS_FAILURE
+                        code: null
+                        meaning: Shared-residence change has no agreement date
+                      background: *id026
+                      failures:
+                      - kind: BUSINESS
+                        reason: Shared-residence change has no agreement date
+                        step: identRateOverlapAgreementFailure
+                        exception: FunksjonellFeil
+                        propagation: No catch on this read-wrapper method; leave service transaction under runtime
+                          rollback rules then advice if HTTP
+                        evidence: *id034
+                      effectDisposition: *id027
+                  else: *id006
+                  merge: Next sibling on selected branch normal completion
+                - id: identRateOverlapIntervals
+                  kind: DECISION
+                  condition:
+                    predicate: 'MånedPeriode intervals overlap inclusive: change contains andel.fom OR change contains
+                      andel.tom OR andel contains change.fom OR andel contains change.tom; left-to-right'
+                    args: *id006
+                    evidence: *id034
+                  then:
+                  - id: identRateIncludeChange
+                    kind: ACTION
+                    action: COMPUTE
+                    target: Include in andel's change collection
+                    with: *id005
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                      handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                      lines:
+                        start: 66
+                        end: 73
+                  else: *id006
+                  merge: Next sibling on selected branch normal completion
+                else: *id006
+                merge: Next sibling on normal branch completion
+                validationEscape: .periode getter failures escape this method; no utenAndelerVedValideringsfeil
+                  wrapper exists on finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+              onEmpty:
+                flow: *id006
+                meaning: Decorated andel with empty changes
+              exit: &id037
+                normal: Exhaust collection then continue next sibling
+                early: None unless body explicitly terminates
+              onItemFailure: &id038
+                handling: PROPAGATE
+                completed: In-memory partial values not returned; retain any already sent remote requests
+                remaining: Not executed
+                localPersistence: No writes in this loop
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                lines:
+                  start: 66
+                  end: 93
+            onEmpty: &id042
+              flow: *id006
+              meaning: Empty input -> empty output, no item effects
+            exit: *id037
+            onItemFailure: *id038
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+              handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+              lines:
+                start: 58
+                end: 73
+            collect:
+              decorated: &id039
+                value: One wrapper per original andel; sats/type/tom/prosent delegate to original
+                ordering: Original andeler query order
+                failure: No partial list returned
+            result:
+              decorated:
+                type: Collection source-defined decorated
+                nullable: false
+                collectionBinding: *id039
+        - id: identRateInitialTrue
+          kind: ACTION
+          action: COMPUTE
+          target: Initialize all-rate-types accumulator=true
+          with: *id005
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+            handler: SatsendringUtil
+            lines:
+              start: 10
+              end: 13
+        - id: identRateRateTypes
+          kind: LOOP
+          over:
+            literal:
+            - ORBA
+            - SMA
+            - TILLEGG_ORBA
+            - UTVIDET_BARNETRYGD
+          item: satsType
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: identRateLatestRate
+            kind: ACTION
+            action: COMPUTE
+            target: SatsService.finnAlleSatserFor(type).maxBy(gyldigTom); fixed table filtered by SatsTidspunkt.senesteSatsTidspunkt
+              (LocalDate.MAX default), override later tom to MAX
+            with: *id005
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/SatsService.kt
+              handler: SatsService
+              lines:
+                start: 26
+                end: 85
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/Sats.kt
+              handler: Sats
+              lines:
+                start: 13
+                end: 27
+            - &id040
+              path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+              handler: AndelTilkjentYtelse
+              lines:
+                start: 261
+                end: 265
+            rates: Default latest July2023 ORBA1310 SMA696 TILLEGG_ORBA1766 UTVIDET2516; no online latest-rate lookup
+          - id: identRateCandidates
+            kind: ACTION
+            action: COMPUTE
+            target: 'Eager filters in order: tom>=latest rate fom month; benefit type matches; prosent!=BigDecimal.ZERO.
+              Empty ->all true'
+            with: *id005
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+              handler: SatsendringUtil
+              lines:
+                start: 15
+                end: 29
+            result:
+              candidates:
+                type: List<AndelTilkjentYtelseMedEndreteUtbetalinger>
+                nullable: false
+          - id: identRateRateAndeler
+            kind: LOOP
+            over:
+              ref: $steps.identRateCandidates.result.candidates
+            item: andel
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: identRateAnyLatest
+              kind: ACTION
+              action: COMPUTE
+              target: 'any matching benefit rate amount: ordinary ORBA or TILLEGG_ORBA; small SMA; extended UTVIDET;
+                any short-circuits on first match, empty=false'
+              with: *id005
+              evidence:
+              - &id041
+                path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+                handler: SatsendringUtil
+                lines:
+                  start: 26
+                  end: 29
+              - *id040
+              result:
+                matches: Boolean
+            - id: identRateRateMatches
+              kind: DECISION
+              condition:
+                predicate: Current andel amount matches at least one corresponding latest rate
+                args: *id006
+                evidence:
+                - *id041
+              then: *id006
+              else:
+              - id: identRateFalseAndBreak
+                kind: ACTION
+                action: COMPUTE
+                target: Set updated=false; short-circuit inner all and outer all, skip remaining andeler/rate types
+                with: *id005
+                evidence: &id043
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+                  handler: SatsendringUtil
+                  lines:
+                    start: 10
+                    end: 29
+                control:
+                  kind: BREAK
+                  target: identRateRateTypes
+              merge: Next sibling on normal branch completion
+            onEmpty: *id042
+            exit: *id037
+            onItemFailure: *id038
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+              handler: SatsendringUtil
+              lines:
+                start: 23
+                end: 29
+          onEmpty:
+            flow: *id006
+            meaning: No rate types after filter -> true (current enum has four)
+          exit:
+            normal: All candidates for all types matched ->true
+            early: First unmatched andel ->false, break outer rateTypes
+          onItemFailure: *id038
+          evidence: *id043
+        merge: Next sibling on normal branch completion
+      - id: identRateResult
+        kind: ACTION
+        action: COMPUTE
+        target: Merge selected branch updated Boolean
+        with: *id005
+        evidence: *id044
+        result:
+          updated: Boolean; no latest treatment or empty relevant andeler ->true
+      - id: hasOldRate
+        kind: DECISION
+        condition:
+          predicate: '!identRateResult.updated'
+          args: *id006
+          evidence: *id045
+        then:
+        - id: identCaseSaveTx
+          kind: TRANSACTION
+          manager: UNKNOWN default
+          propagation: REQUIRES_NEW declared; cross-bean OpprettTaskService call
+          scope: One case's Satskjøring + persisted satsendring Task
+          begin: Service proxy entry if active; prior loop iteration transaction independent
+          commit: After both saves and MDC finally succeed; task eligible per external engine rules, not worker
+            complete
+          rollback: Configured runtime exception rules; both local saves intended same transaction, library TaskService
+            participation UNKNOWN
+          body:
+          - id: identCaseInsertRecord
+            kind: ACTION
+            action: WRITE
+            target: satskjøringRepository.save(Satskjøring(fagsakId,July2023))
+            with: *id005
+            evidence: *id014
+            localEffects:
+            - id: identCaseSatsRecord
+              target: Satskjøring
+              action: INSERT
+              when: Every unconditional case scheduling invocation
+              phase: PENDING_COMMIT
+              evidence: *id014
+            constraints: No pre-check here; entity fagsakId has unique=true; duplicates may fail persistence
+          - id: identCaseNewCallId
+            kind: ACTION
+            action: COMPUTE
+            target: Generate IdUtils callId; save original MDC callId, override inside callback
+            with: *id005
+            evidence:
+            - *id046
+            - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+              handler: OpprettTaskService
+              lines:
+                start: 160
+                end: 171
+          - id: identCaseSaveTaskConstruct
+            kind: ACTION
+            action: COMPUTE
+            target: Construct and JSON serialize exact Task(type=satsendring,payload SatsendringTaskDto(case,2023-07),properties
+              fagsakId)
+            with:
+              case:
+                transform: Fagsak.id
+                args:
+                - ref: $loop.runningCases.item
+                evidence: &id047
+                - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+                  handler: OpprettTaskService
+                  lines:
+                    start: 117
+                    end: 130
+              month:
+                literal: 2023-07
+            evidence: *id047
+            result:
+              task:
+                type: Task
+                nullable: false
+          - id: identCaseSaveTask
+            kind: ASYNC_SCHEDULE
+            continuationRef: task.satsendring
+            with:
+              task:
+                ref: $steps.identCaseSaveTaskConstruct.result.task
+            mechanism: TaskRepositoryWrapper.save -> TaskService
+            durability: PERSISTED_TASK
+            schedulePoint: Task save under service transaction; actual commit/activation conditional
+            activation: Independent engine after persistence
+            localEffects:
+            - id: identCaseTaskRow
+              target: External Task store
+              action: SAVE
+              when: After Satskjøring insert and payload serialization
+              phase: PENDING_COMMIT_OR_EXTERNAL_UNKNOWN
+              evidence: *id019
+            asyncEffects:
+            - id: identCaseJob
+              target: task.satsendring
+              action: SCHEDULE
+              when: Save accepted, engine eligibility rules
+              continuationRef: task.satsendring
+              correlation: case ID + month, independent generated callId
+              evidence: *id019
+            evidence: *id047
+          - id: identCaseRestoreMdc
+            kind: ACTION
+            action: COMPUTE
+            target: finally restore original MDC callId, or remove key when absent, including on failure
+            with: *id005
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+              handler: OpprettTaskService
+              lines:
+                start: 160
+                end: 172
+          evidence:
+          - *id048
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+            handler: StartSatsendring
+            lines:
+              start: 165
+              end: 176
+        else: *id006
+        merge: Next sibling on normal branch completion
+      else: *id006
+      merge: Next sibling on normal branch completion
+    onEmpty:
+      flow: *id006
+      meaning: No running cases -> no task; returned false ignored
+    exit: *id037
+    onItemFailure:
+      handling: PROPAGATE
+      completed: Earlier case tasks independently committed if active REQUIRES_NEW; not undone
+      remaining: Remaining cases and identifiers not attempted
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+      handler: StartSatsendring
+      lines:
+        start: 105
+        end: 135
+  onEmpty:
+    flow: *id006
+    meaning: No identity lookups/tasks; success string count0
+  exit: *id037
+  onItemFailure:
+    handling: PROPAGATE
+    completed: Already saved independent tasks retained; PDL reads and in-memory identity mutation may already occur
+    remaining: Not attempted
+  evidence: *id002
+  collect:
+    triggered: &id049
+      value: Boolean from any scheduled case in source helper; controller ignores it
+      ordering: Set iteration order
+      failure: No response on uncaught failure
+  result:
+    triggered:
+      type: Collection source-defined triggered
+      nullable: false
+      collectionBinding: *id049
+- id: success
+  kind: END
+  result:
+    http: *id036
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return source message string even when identifiers resolved to no eligible case
+    background:
+      status: UNKNOWN
+      continuationRefs: *id006
+      meaning: Zero or more child tasks depending on source collection/eligibility. SCHEDULED iff at least one save
+        actually accepted; empty/no eligible input schedules none. Never means child worker completed.
+    failures: *id006
+    effectDisposition: *id027
+continuations:
+- id: rateWorker
+  definitionRef: endpoint-facts/continuations/task.satsendring.yaml
+  with:
+    task: Persisted constructed task for each successful case save; case/month serialized explicitly
+transaction:
+  scope: No outer controller transaction; one cross-bean REQUIRES_NEW service call per scheduled case
+  failure: Earlier case commits retained on later loop failure; worker may run independently
+  evidence:
+  - *id048
+  - *id004
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-SatsendringController.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: SATS_TASK_RUNTIME
+  question: Transaction proxy, TaskService participation/commit/activation and retries unavailable
+  evidenceBoundary: REQUIRES_NEW cross-bean annotation and MDC callback/finally traced
+  blocking: false
+  scope: No save->worker completed or exactly-once guarantee
+  next: Pinned dependencies/config
+  status: OPEN
+- id: SATS_WIRE
+  question: External Ressurs full fields and string payload pointer unavailable
+  evidenceBoundary: success(String) visible
+  blocking: true
+  scope: Downstream JSON binding
+  next: Pinned kontrakter/serializer or wire evidence
+  status: OPEN

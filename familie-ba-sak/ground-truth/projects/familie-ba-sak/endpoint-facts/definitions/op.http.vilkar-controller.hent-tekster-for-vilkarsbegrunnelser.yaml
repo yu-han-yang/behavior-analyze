@@ -1,0 +1,594 @@
+dslVersion: 0.2.0
+kind: Endpoint
+id: op.http.vilkar-controller.hent-tekster-for-vilkarsbegrunnelser
+method: GET
+routes:
+- /api/vilkaarsvurdering/vilkaarsbegrunnelser
+purpose: Read cached Sanity condition reason choices; EEA group values replace matching standard groups
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt
+  handler: VilkårController.hentTeksterForVilkårsbegrunnelser
+  lines:
+    start: 151
+    end: 154
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring registration; explicit profiles, if any, listed per definition
+  unresolved:
+  - RUNTIME_FRAMEWORK
+inputs:
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread security context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt
+      handler: fun hentTeksterForVilkårsbegrunnelser
+      lines:
+        start: 151
+        end: 154
+  semantics: No token value recorded; exact accepted transport unproven
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt
+    handler: fun hentTeksterForVilkårsbegrunnelser
+    lines:
+      start: 151
+      end: 154
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: normal handler completion
+  semantics: ResponseEntity.ok -> 200
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt
+    handler: fun hentTeksterForVilkårsbegrunnelser
+    lines:
+      start: 151
+      end: 154
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type:
+    kotlin: Ressurs<Map<VedtakBegrunnelseType,List<RestVedtakBegrunnelseTilknyttetVilkår>>>
+    payloadFields:
+    - relativePointer: /{VedtakBegrunnelseType}/*/id
+      type: String
+      nullable: false
+      semantics: enum serialized ClassName$enumName
+    - relativePointer: /{VedtakBegrunnelseType}/*/navn
+      type: String
+      nullable: false
+    - relativePointer: /{VedtakBegrunnelseType}/*/vilkår
+      type: Vilkår?
+      nullable: true
+    wrapperFields: UNKNOWN external declaration
+  nullable: false
+  availableWhen: normal completion and serialization
+  semantics: Ressurs.success(payload); exact wire wrapper field layout unproven
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt
+    handler: fun hentTeksterForVilkårsbegrunnelser
+    lines:
+      start: 151
+      end: 154
+- id: payload
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: Map<VedtakBegrunnelseType,List<RestVedtakBegrunnelseTilknyttetVilkår>>
+  nullable: false
+  availableWhen: normal completion; exact wire prefix unresolved WIRE_WRAPPER
+  semantics: Actual Kotlin payload; use source declaration below. Do not bind assumed /data.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt
+    handler: fun hentTeksterForVilkårsbegrunnelser
+    lines:
+      start: 151
+      end: 154
+flow:
+- id: securityBoundary
+  kind: ACTION
+  action: READ
+  target: azuread ProtectedWithClaims and WebConfig role interceptor
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt
+    handler: fun hentTeksterForVilkårsbegrunnelser
+    lines:
+      start: 151
+      end: 154
+  boundaryOrder: Relative framework token/binding/interceptor order UNKNOWN; all before handler
+  role: VEILEDER interceptor; unknown role rejects 403
+  implementationEvidenceRef: reviews/stage-1-shared-access.yaml
+- id: standardCache
+  kind: ACTION
+  action: READ
+  target: shortCache sanityBegrunnelser lookup; Caffeine max1000 expireAfterWrite10minutes
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+    handler: fun hentSanityBegrunnelser
+    lines:
+      start: 24
+      end: 63
+  result:
+    hit:
+      type: Boolean
+      semantics: Actual enabled proxy cache hit
+    cached:
+      type: Map<Standardbegrunnelse,SanityBegrunnelse>
+      availableWhen: hit
+- id: standardCacheMiss
+  kind: DECISION
+  condition:
+    predicate: '!cache hit'
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+      handler: fun hentSanityBegrunnelser
+      lines:
+        start: 24
+        end: 63
+  then:
+  - id: standardFetch
+    kind: ACTION
+    action: SYNC_CALL
+    target: 'Injected SanityKlient.hentBegrunnelser: @Retryable Exception maxAttempts3. Each attempt includes GET,
+      the shared wrapper, and RestSanityBegrunnelse-to-SanityBegrunnelse conversion after the wrapper. Service-level
+      enum mapping follows this method return and is outside this retry. Success stops retry; exhaustion propagates.'
+    with: {}
+    sourceTraceRef: reviews/stage-1-shared-response-audit.yaml
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+      handler: fun hentBegrunnelser
+      lines:
+        start: 30
+        end: 54
+    retry:
+      annotation: '@Retryable'
+      maxAttempts: 3
+      'on': Exception
+      proxy: Injected SanityKlient public method; activation/version UNKNOWN
+      backoff: OpprettTaskService.RETRY_BACKOFF_5000MS expression; no invented jitter/fallback
+      success: Stop retry
+      exhausted: Propagate final failure
+    externalEffects:
+    - id: standardSanityGet
+      target: https://xsrv1mh6.api.sanity.io/v2021-06-07/data/query/{SANITY_DATASET}?query={encodedSourceQuery}
+      action: GET configured dataset source query
+      when: Cache miss; each reached retry attempt
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+        handler: fun hentBegrunnelser
+        lines:
+          start: 30
+          end: 54
+      iterations: []
+      confirmation: Request/response as reported by source step; timeout or exception does not prove remote absence;
+        remote/cache effects not rolled back by local transaction.
+    query: '*[_type == "begrunnelse" && tema != "EØS" && apiNavn != null && navnISystem != null]'
+    result:
+      rows:
+        type: List<SanityBegrunnelse>
+        semantics: Actual method return after response.result validation and nullable Rest DTO conversion
+  - id: standardConversion
+    kind: ACTION
+    action: COMPUTE
+    target: Map the returned SanityBegrunnelse rows by apiNavn to Standardbegrunnelse; drop unknown names, log missing
+      enum rows, then toMap with later duplicate keys replacing earlier values. Rest DTO enum/list conversion has
+      already happened inside the retried client method.
+    with:
+      rows:
+        ref: $steps.standardFetch.result.rows
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+      handler: fun hentBegrunnelser
+      lines:
+        start: 30
+        end: 54
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+      handler: fun hentSanityBegrunnelser
+      lines:
+        start: 24
+        end: 63
+    result:
+      converted:
+        type: Map<Standardbegrunnelse,SanityBegrunnelse>
+        semantics: Source conversion result, cache populated only on normal return
+  else: []
+  merge: next sibling after selected branch; END terminates root
+- id: standardMerge
+  kind: ACTION
+  action: COMPUTE
+  target: Select cached value if hit else normal source conversion; no unavailable branch result read outside guard
+  with:
+    value:
+      transform: cacheHitElseSourceReturn
+      args:
+      - ref: $steps.standardCache.result.hit
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+        handler: fun hentSanityBegrunnelser
+        lines:
+          start: 24
+          end: 63
+      inputType: Boolean plus available branch-specific cached/converted Map
+      outputType: Map<Standardbegrunnelse,SanityBegrunnelse>
+      failure: Failure branch never reaches merge
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+    handler: fun hentSanityBegrunnelser
+    lines:
+      start: 24
+      end: 63
+  result:
+    map:
+      type: Map<Standardbegrunnelse,SanityBegrunnelse>
+      semantics: Selected standard Sanity map; grouped by the following standardGroup step
+- id: standardGroup
+  kind: ACTION
+  action: COMPUTE
+  target: 'Group source enum entries by VedtakBegrunnelseType, flatMap each: missing Sanity item ->[]; associatedconditions
+    empty ->one id/name/vilkårnull; else one per condition with same id/name; output id ClassName$enumName (semantic
+    enum id, no DBrowid)'
+  with:
+    map:
+      ref: $steps.standardMerge.result.map
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+    handler: fun vedtakBegrunnelseTilRestVedtakBegrunnelseTilknyttetVilkår
+    lines:
+      start: 359
+      end: 382
+  result:
+    groups:
+      type: Map<VedtakBegrunnelseType,List<RestVedtakBegrunnelseTilknyttetVilkår>>
+      semantics: Ordered source mapping; empty groups possible
+- id: eosCache
+  kind: ACTION
+  action: READ
+  target: shortCache sanityEØSBegrunnelser lookup; Caffeine max1000 expireAfterWrite10minutes
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+    handler: fun hentSanityEØSBegrunnelser
+    lines:
+      start: 41
+      end: 79
+  result:
+    hit:
+      type: Boolean
+      semantics: Actual enabled proxy cache hit
+    cached:
+      type: Map<EØSStandardbegrunnelse,SanityEØSBegrunnelse>
+      availableWhen: hit
+- id: eosCacheMiss
+  kind: DECISION
+  condition:
+    predicate: '!cache hit'
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+      handler: fun hentSanityEØSBegrunnelser
+      lines:
+        start: 41
+        end: 79
+  then:
+  - id: eosFeature
+    kind: ACTION
+    action: READ
+    target: FeatureToggle EØS_PRAKSISENDRING_SEPTEMBER2023; enabled includes all EØS enums; disabled subtract source
+      eøsPraksisendringBegrunnelser() set
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+      handler: fun hentSanityEØSBegrunnelser
+      lines:
+        start: 41
+        end: 79
+  - id: eosFetch
+    kind: ACTION
+    action: SYNC_CALL
+    target: 'Injected SanityKlient.hentEØSBegrunnelser: @Retryable Exception maxAttempts3. Each attempt includes GET,
+      the shared wrapper, and RestSanityEØSBegrunnelse conversion inside the wrapper catch. Service-level enum mapping
+      follows this method return and is outside this retry. Success stops retry; exhaustion propagates.'
+    with: {}
+    sourceTraceRef: reviews/stage-1-shared-response-audit.yaml
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+      handler: fun hentEØSBegrunnelser
+      lines:
+        start: 54
+        end: 78
+    retry:
+      annotation: '@Retryable'
+      maxAttempts: 3
+      'on': Exception
+      proxy: Injected SanityKlient public method; activation/version UNKNOWN
+      backoff: OpprettTaskService.RETRY_BACKOFF_5000MS expression; no invented jitter/fallback
+      success: Stop retry
+      exhausted: Propagate final failure
+    externalEffects:
+    - id: eosSanityGet
+      target: https://xsrv1mh6.api.sanity.io/v2021-06-07/data/query/{SANITY_DATASET}?query={encodedSourceQuery}
+      action: GET configured dataset source query
+      when: Cache miss; each reached retry attempt
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+        handler: fun hentEØSBegrunnelser
+        lines:
+          start: 54
+          end: 78
+      iterations: []
+      confirmation: Request/response as reported by source step; timeout or exception does not prove remote absence;
+        remote/cache effects not rolled back by local transaction.
+    query: '*[_type == "begrunnelse" && tema == "EØS" && apiNavn != null && navnISystem != null]'
+    result:
+      rows:
+        type: List<SanityEØSBegrunnelse>
+        semantics: Actual method return after response.result validation and nullable Rest DTO conversion inside the wrapper
+  - id: eosConversion
+    kind: ACTION
+    action: COMPUTE
+    target: Map the returned SanityEØSBegrunnelse rows by apiNavn to the enabled EØSStandardbegrunnelse set; drop
+      unknown or feature-disabled names, log missing enum rows, then toMap with later duplicate keys replacing earlier values.
+    with:
+      rows:
+        ref: $steps.eosFetch.result.rows
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+      handler: fun hentEØSBegrunnelser
+      lines:
+        start: 54
+        end: 78
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+      handler: fun hentSanityEØSBegrunnelser
+      lines:
+        start: 41
+        end: 79
+    result:
+      converted:
+        type: Map<EØSStandardbegrunnelse,SanityEØSBegrunnelse>
+        semantics: Source conversion result, cache populated only on normal return
+  else: []
+  merge: next sibling after selected branch; END terminates root
+- id: eosMerge
+  kind: ACTION
+  action: COMPUTE
+  target: Select cached value if hit else normal source conversion; no unavailable branch result read outside guard
+  with:
+    value:
+      transform: cacheHitElseSourceReturn
+      args:
+      - ref: $steps.eosCache.result.hit
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+        handler: fun hentSanityEØSBegrunnelser
+        lines:
+          start: 41
+          end: 79
+      inputType: Boolean plus available branch-specific cached/converted Map
+      outputType: Map<EØSStandardbegrunnelse,SanityEØSBegrunnelse>
+      failure: Failure branch never reaches merge
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityService.kt
+    handler: fun hentSanityEØSBegrunnelser
+    lines:
+      start: 41
+      end: 79
+  result:
+    map:
+      type: Map<EØSStandardbegrunnelse,SanityEØSBegrunnelse>
+      semantics: Selected EØS Sanity map; grouped by the following eosGroup step
+- id: eosGroup
+  kind: ACTION
+  action: COMPUTE
+  target: 'Group source enum entries by VedtakBegrunnelseType, flatMap each: missing Sanity item ->[]; associatedconditions
+    empty ->one id/name/vilkårnull; else one per condition with same id/name; output id ClassName$enumName (semantic
+    enum id, no DBrowid)'
+  with:
+    map:
+      ref: $steps.eosMerge.result.map
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+    handler: fun eøsBegrunnelseTilRestVedtakBegrunnelseTilknyttetVilkår
+    lines:
+      start: 387
+      end: 410
+  result:
+    groups:
+      type: Map<VedtakBegrunnelseType,List<RestVedtakBegrunnelseTilknyttetVilkår>>
+      semantics: Ordered source mapping; empty groups possible
+- id: combineMaps
+  kind: ACTION
+  action: COMPUTE
+  target: 'Kotlin Map.plus: standard groups +EEA groups; RHS EØS list REPLACES value for duplicate VedtakBegrunnelseType
+    key, no concatenation'
+  with:
+    left:
+      ref: $steps.standardGroup.result.groups
+    right:
+      ref: $steps.eosGroup.result.groups
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt
+    handler: fun hentVilkårsbegrunnelser
+    lines:
+      start: 63
+      end: 66
+  result:
+    payload:
+      type: Map<VedtakBegrunnelseType,List<RestVedtakBegrunnelseTilknyttetVilkår>>
+      semantics: Actual synchronous payload
+- id: returnSuccess
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return grouped reason choices after standard then EEA fetch/mapping
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition:
+    - effectRef:
+        definitionRef: op.http.vilkar-controller.hent-tekster-for-vilkarsbegrunnelser
+        effectId: standardSanityGet
+        iterations: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+        handler: fun hentBegrunnelser
+        lines:
+          start: 30
+          end: 54
+      state: RETAINED
+      when: Producing source step actually sent this request and received a successful response before this END
+      reason: Confirmed remote/cache effects retained; source declares no compensation.
+    - effectRef:
+        definitionRef: op.http.vilkar-controller.hent-tekster-for-vilkarsbegrunnelser
+        effectId: standardSanityGet
+        iterations: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+        handler: fun hentBegrunnelser
+        lines:
+          start: 30
+          end: 54
+      state: UNKNOWN
+      when: Request sent but timeout/exception prevents confirming remote outcome before this END
+      reason: Do not infer remote absence; earlier independently confirmed instances remain retained.
+    - effectRef:
+        definitionRef: op.http.vilkar-controller.hent-tekster-for-vilkarsbegrunnelser
+        effectId: standardSanityGet
+        iterations: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+        handler: fun hentBegrunnelser
+        lines:
+          start: 30
+          end: 54
+      state: NOT_EXECUTED
+      when: Producing path not reached or source cache/guard avoided sending this request
+      reason: Zero reached enclosing iterations produce no quantified effect instance.
+    - effectRef:
+        definitionRef: op.http.vilkar-controller.hent-tekster-for-vilkarsbegrunnelser
+        effectId: eosSanityGet
+        iterations: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+        handler: fun hentEØSBegrunnelser
+        lines:
+          start: 54
+          end: 78
+      state: RETAINED
+      when: Producing source step actually sent this request and received a successful response before this END
+      reason: Confirmed remote/cache effects retained; source declares no compensation.
+    - effectRef:
+        definitionRef: op.http.vilkar-controller.hent-tekster-for-vilkarsbegrunnelser
+        effectId: eosSanityGet
+        iterations: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+        handler: fun hentEØSBegrunnelser
+        lines:
+          start: 54
+          end: 78
+      state: UNKNOWN
+      when: Request sent but timeout/exception prevents confirming remote outcome before this END
+      reason: Do not infer remote absence; earlier independently confirmed instances remain retained.
+    - effectRef:
+        definitionRef: op.http.vilkar-controller.hent-tekster-for-vilkarsbegrunnelser
+        effectId: eosSanityGet
+        iterations: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/sanity/SanityKlient.kt
+        handler: fun hentEØSBegrunnelser
+        lines:
+          start: 54
+          end: 78
+      state: NOT_EXECUTED
+      when: Producing path not reached or source cache/guard avoided sending this request
+      reason: Zero reached enclosing iterations produce no quantified effect instance.
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-C-VilkårController.yaml
+  nextAction: Independent external review of source-traced definition; bounded wire/runtime UNKNOWN retained. Stage1
+    internal checks only, no stage2 performed.
+unresolved:
+- id: WIRE_WRAPPER
+  question: External Ressurs source/serializer absent; complete wrapper fields and payload wire pointer UNKNOWN
+  blocking: true
+  scope: JSON binding/complete wire output contract
+  next: Provide pinned kontrakter declaration or response evidence
+  evidenceBoundary: Source proves success(payload), not full wire layout
+  status: OPEN
+- id: RUNTIME_FRAMEWORK
+  question: Security/binding, dependency and transaction runtime semantics are version-dependent; build metadata
+    missing
+  blocking: false
+  scope: Repository source logic only; no reproducible runtime claim
+  next: Provide pinned runtime/build metadata
+  evidenceBoundary: Annotations and actual repository code traced; library implementations absent
+  status: OPEN
+failureBoundary:
+  sourceCatch: >-
+    Endpoint has no local catch. Each SanityKlient method builds its URI before entering kallEksternTjeneste; only
+    exceptions from the wrapped HTTP callback enter the shared catch, which rethrows RessursException and
+    HttpClientErrorException unchanged and converts other callback exceptions to IntegrasjonException. Standard Rest DTO
+    conversion follows the wrapper; EØS Rest DTO conversion is inside the wrapped callback. Both remain within their
+    annotated client-method retry boundary, whose activation is unresolved.
+  advice: JWT ->401; role->403; Feil/FunksjonellFeil use their httpStatus (default200); generic Exception->500;
+    RessursException retains own status/body; remote forbidden->403
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: class ApiExceptionHandler
+    lines:
+      start: 34
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: open class Feil
+    lines:
+      start: 10
+      end: 27
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+    handler: kallEksternTjeneste and handleException
+    lines:
+      start: 18
+      end: 136
+  effectPolicy: 'This route and the two Sanity service lookups contain no local writes or explicit transaction. The
+    standard lookup completes before the EØS lookup begins; either lookup may return from cache without a GET. If a
+    standard GET completes and the EØS lookup fails, no success response is returned and the completed standard GET
+    remains a prior external effect; an issued request with timeout has UNKNOWN outcome. Cache values are available only
+    after normal service return; proxy cache behavior is unresolved.'
+internalCorrections:
+- id: formalBindings20261023
+  changes:
+  - ASCII logical input ids with actual Unicode wire names/pointers preserved
+  - Literal loop prose replaced with declared source collection results/typed transforms
+  - Full producing-effect nested iteration selectors
+  - Post-PDL returned-active-FNR hit explicitly branches before active-actor/new-actor fallback
+  - Raised guard failures preserve structured failure envelopes
+  verification: stage-1-check.py and stage-1-contract-check.py; bounded static checks plus source comparison, not
+    runtime certification
+- id: quantifiedEffects20261023
+  description: Explicit reached-instance loop quantification and source branch conditional END effect disposition;
+    actual collected values bound to declared results.

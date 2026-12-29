@@ -1,0 +1,685 @@
+dslVersion: 0.2.2
+kind: Endpoint
+id: op.http.saksstatistikk-controller.hent-sak-dvh
+method: GET
+routes:
+- /api/saksstatistikk/sak/{fagsakId}
+purpose: Build and return raw SakDVH from current records, without publishing or storing a statistics message
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkController.kt
+  handler: SaksstatistikkController.hentSakDvh
+  lines: &id001
+    start: 40
+    end: 48
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring controller with azuread protection
+  unresolved:
+  - RUNTIME
+inputs:
+- id: fagsakId
+  location: PATH
+  name: fagsakId
+  type: Long
+  required: true
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation:
+  - rule: Path binding; no positivity annotation. Missing loaded record throws Feil/FunksjonellFeil as mapper source.
+    evidence: &id002
+    - &id004
+      path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkController.kt
+      handler: SaksstatistikkController
+      lines: *id001
+  semantics: Exact local case ID
+  evidence: *id002
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread security context; exact transport version-dependent
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: ProtectedWithClaims azuread; source interceptor VEILEDER or SYSTEM
+    evidence:
+    - *id004
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: WebConfig
+      lines:
+        start: 17
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: RolletilgangInterceptor
+      lines:
+        start: 19
+        end: 31
+  semantics: Identity/role context; no token value
+  evidence: *id002
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal handler response
+  semantics: 200; matching advice may also use200 for failures
+  evidence: *id002
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type:
+    kotlin: SakDVH
+    externalDeclaration: Unavailable; full field/nullability/wire aliases UNKNOWN
+    sourceConstructor: &id005
+      path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkService.kt
+      handler: SaksstatistikkService
+      lines:
+        start: 128
+        end: 188
+  nullable: false
+  availableWhen: Normal response and serialization
+  semantics: Raw DTO directly at root, no Ressurs success wrapper. Source constructs UUID/time/version and IDs;
+    exact external property wire mapping unverified
+  evidence: *id002
+- id: fagsakId
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: String
+  nullable: false
+  availableWhen: Normal response and serialization
+  semantics: Source constructor sakId=request caseId.toString() after existence resolution
+  evidence: &id007
+  - *id005
+flow:
+- id: boundary
+  kind: ACTION
+  action: READ
+  target: Bind inputs and validate azuread; nonexcluded role interceptor minimum VEILEDER/SYSTEM; no additional
+    ownership/operation-role check unless subsequent flow says so
+  with: {}
+  evidence: &flowid005
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkController.kt
+    handler: SaksstatistikkController
+    lines:
+      start: 40
+      end: 48
+  sourceTraceRef: reviews/stage-1-shared-access.yaml
+  runtime: Authentication/binding/interceptor relative order UNKNOWN
+- id: mapBoundary
+  kind: ACTION
+  action: SYNC_CALL
+  target: Execute SaksstatistikkService.mapTilSakDvh(fagsakId), including controller non-null assertion, inside
+    the actual controller try; the expanded source steps below preserve source order.
+  with:
+    fagsakId:
+      ref: $endpoint.inputs.fagsakId
+  evidence: &flowid001
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkService.kt
+    handler: SaksstatistikkService
+    lines:
+      start: 128
+      end: 188
+  sourceTraceRef: reviews/stage-1-shared-statistics.yaml
+  sourceOrderIsAuthoritative: true
+  result:
+    dto:
+      type: SakDVH
+      nullable: false
+      from:
+        ref: $steps.nonnull.result.dto
+      availableWhen: The mapper and controller non-null assertion completed normally.
+  flow:
+  - id: activeTreatment
+    kind: ACTION
+    action: READ
+    target: Query active treatment for case
+    with:
+      fagsakId:
+        ref: $endpoint.inputs.fagsakId
+    evidence: *flowid001
+    result:
+      treatment:
+        type: Behandling?
+        nullable: true
+        semantics: The active treatment returned by finnAktivForFagsak, null when no active treatment exists.
+      fagsak:
+        type: Fagsak?
+        nullable: true
+        semantics: activeTreatment?.fagsak; unavailable as a nonnull value when treatment is null.
+  - id: active
+    kind: DECISION
+    condition:
+      ne:
+      - ref: $steps.activeTreatment.result.treatment
+      - literal: null
+    then:
+    - id: basis
+      kind: ACTION
+      action: READ
+      target: 'Use activeTreatment.fagsak; active person basis?.søkerOgBarn ?: []'
+      with:
+        treatment:
+          ref: $steps.activeTreatment.result.treatment
+      evidence: *flowid001
+      result:
+        persons:
+          type: Set<Person>
+          nullable: false
+          semantics: 'hentAktiv(treatment.id)?.søkerOgBarn ?: emptySet(); an empty set is a normal source value.'
+    - id: participants
+      kind: LOOP
+      over:
+        ref: $steps.basis.result.persons
+      item: person
+      index: index
+      mode: SEQUENTIAL
+      evaluation: Source collection evaluated at this point; no implicit parallelism
+      body:
+      - id: participant
+        kind: ACTION
+        action: COMPUTE
+        target: If applicant compute country via domestic/foreign PDL; convert actorId.toLong and construct actorDVH
+        with:
+          person:
+            ref: $loop.participants.item
+        evidence: *flowid001
+        sourceTraceRef: reviews/stage-1-shared-statistics.yaml
+        externalEffects:
+        - id: participantCountry
+          target: PDL foreign-address GraphQL lookup
+          action: Conditional applicant-country lookup; domestic-address path returns NO without this request
+          when: Current participant is applicant and domestic addresses empty
+          evidence: *flowid001
+        result:
+          actor:
+            type: AktørDVH
+            nullable: false
+            semantics: Constructed for this person from person.aktør.aktørId.toLong() and person.type.name.
+          applicantCountry:
+            type: String?
+            nullable: true
+            semantics: 'Only produced for SØKER: domestic-address check gives NO, otherwise foreign-address lookup;
+              null for nonapplicant.'
+      onEmpty:
+        flow: []
+        meaning: No persons; collected actors and applicant countries are empty. landkodeSøker remains UNKNOWN_LANDCODE.
+      exit:
+        normal: Exhaust collection then next sibling
+        early: Only explicitly modeled break/return
+      onItemFailure:
+        handling: PROPAGATE
+        remaining: Not executed after failing item
+        completed: Propagate first item exception; later items not executed; already completed effects follow actual
+          transaction/remote boundaries
+      evidence: &flowid002
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkService.kt
+        handler: SaksstatistikkService.mapTilSakDvh
+        lines:
+          start: 128
+          end: 163
+      collect:
+        name: participantResults
+        value:
+          actor:
+            ref: $steps.participant.result.actor
+          applicantCountry:
+            ref: $steps.participant.result.applicantCountry
+        ordering: Source søkerOgBarn encounter order; retain each actor and nullable applicant-only country result in that order.
+        failure: A failing item propagates; prior completed reads remain and later items are not evaluated.
+    else:
+    - id: caseFallback
+      kind: ACTION
+      action: SYNC_CALL
+      target: Load case by ID or FunksjonellFeil; call the simple PDL person-info query, then call the separate
+        foreign-address query only when the returned domestic-address list is empty; construct one applicant actor
+      with:
+        fagsakId:
+          ref: $endpoint.inputs.fagsakId
+      evidence: *flowid002
+      sourceTraceRef: reviews/stage-1-shared-statistics.yaml
+      externalEffects:
+      - id: fallbackApplicantInfo
+        target: PDL/graphql ENKEL person-info query
+        action: Applicant person-info read; shortCache may satisfy the call without a remote request
+        when: No active treatment, case lookup succeeded, and person-info cache misses
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+          handler: hentPersoninfoEnkel
+          lines:
+            start: 67
+            end: 77
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+          handler: hentPerson
+          lines:
+            start: 46
+            end: 76
+      - id: fallbackApplicantForeignAddress
+        target: PDL/graphql bostedsadresse-utenlandsk
+        action: Foreign-address read; called only after simple person-info reports no domestic addresses
+        when: No active treatment, case lookup succeeded, person-info reports no domestic addresses
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+          handler: hentLandkodeAlpha2UtenlandskBostedsadresse
+          lines:
+            start: 100
+            end: 114
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+          handler: hentUtenlandskBostedsadresse
+          lines:
+            start: 175
+            end: 193
+      result:
+        fagsak:
+          type: Fagsak
+          nullable: false
+          semantics: fagsakService.hentPåFagsakId; missing record throws FunksjonellFeil before PDL lookup.
+        actors:
+          type: List<AktørDVH>
+          nullable: false
+          semantics: One SØKER actor built from loaded case actor ID.
+        applicantCountry:
+          type: String
+          nullable: false
+          semantics: 'hentLandkode(fagsak.aktør): ENKEL person-info read; return NO if domestic addresses exist;
+            otherwise make a separate foreign-address PDL read and map its code (null/empty -> ZZ, XUK -> ZZ,
+            3-character codes -> alpha2, other lengths returned as-is).'
+    merge: Next sibling when selected branch completes normally
+    evidence: *flowid002
+  - id: caseConstruct
+    kind: ACTION
+    action: COMPUTE
+    target: Construct SakDVH now/UUID/case+actors/country; lazy Maven version resource/property (missing property
+      only->2)
+    with:
+      fagsak:
+        bindings:
+        - when: &flowid003
+            ne:
+            - ref: $steps.activeTreatment.result.treatment
+            - literal: null
+          from:
+            ref: $steps.activeTreatment.result.fagsak
+        - when: &flowid004
+            eq:
+            - ref: $steps.activeTreatment.result.treatment
+            - literal: null
+          from:
+            ref: $steps.caseFallback.result.fagsak
+      actors:
+        bindings:
+        - when: *flowid003
+          from:
+            transform: project_actor_values
+            args:
+            - ref: $steps.participants.result.participantResults
+            inputType: List<{actor:AktørDVH,applicantCountry:String?}>
+            outputType: List<AktørDVH>
+            semantics: Select each collected actor in original søkerOgBarn encounter order; this exposes the source map result list.
+            failure: No additional source failure beyond the already completed collection and declared value projection.
+            evidence: *flowid002
+        - when: *flowid004
+          from:
+            ref: $steps.caseFallback.result.actors
+      applicantCountry:
+        bindings:
+        - when: *flowid003
+          from:
+            transform: last_non_null_applicant_country_or_default
+            args:
+            - ref: $steps.participants.result.participantResults
+            - literal: UNKNOWN_LANDCODE
+            inputType: List<{actor:AktørDVH,applicantCountry:String?}>
+            outputType: String
+            semantics: Source initializes landkodeSøker to UNKNOWN_LANDKODE and overwrites it for each SØKER in encounter order; trailing nonapplicants do not clear the last applicant value.
+            failure: Pure projection over already collected source results; no additional request or fallback beyond the source initial value.
+            evidence: *flowid002
+        - when: *flowid004
+          from:
+            ref: $steps.caseFallback.result.applicantCountry
+      fagsakId:
+        ref: $endpoint.inputs.fagsakId
+    evidence: *flowid001
+    result:
+      dto:
+        type: SakDVH
+        nullable: false
+        semantics: Source SakDVH constructor result with two ZonedDateTime.now calls, LocalDate.now, UUID.randomUUID,
+          selected case/actor/country values and Maven version fallback only for null.
+  - id: nonnull
+    kind: ACTION
+    action: COMPUTE
+    target: Assert mapper result !!; null would throw, normal body always constructs DTO
+    with:
+      dto:
+        ref: $steps.caseConstruct.result.dto
+    evidence: *flowid005
+    failure: Controller catch(Exception) logs then rethrows SAME exception; Error from deeper source is not caught
+      here
+    result:
+      dto:
+        type: SakDVH
+        nullable: false
+        semantics: Kotlin !! returns the mapper DTO; a null result throws inside the controller try.
+  onFailure:
+  - when:
+      predicate: Exception escapes any mapper or non-null assertion step in the controller try; Error is not caught
+      args: []
+      evidence: &flowid006
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkController.kt
+        handler: SaksstatistikkController.hentSakDvh try/catch
+        lines:
+          start: 41
+          end: 47
+    handling: SOURCE_CATCH
+    handlerEvidence: *flowid006
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: The catch calls logger.warn with the source message and same Exception, then rethrows that same
+          Exception; no fallback result.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: mapBoundary
+        reason: Original Exception from the source try is logged and rethrown unchanged if logger.warn completes.
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: participantCountry
+          iterations:
+          - loopId: participants
+            index:
+              ref: $quantifiers.i0
+        sourceStep: participant
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: participants
+            domain: REACHED_ITERATIONS
+        state: NOT_EXECUTED
+        when:
+          predicate: This iteration did not reach or did not require the foreign-address lookup
+          args: []
+          evidence: *flowid002
+        reason: Conditional or prior-failure path; no request is inferred.
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: participantCountry
+          iterations:
+          - loopId: participants
+            index:
+              ref: $quantifiers.i0
+        sourceStep: participant
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: participants
+            domain: REACHED_ITERATIONS
+        state: RETAINED
+        when:
+          predicate: The foreign-address lookup returned normally before the caught failure
+          args: []
+          evidence: *flowid002
+        reason: A completed remote read is not undone by a later mapper exception.
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: participantCountry
+          iterations:
+          - loopId: participants
+            index:
+              ref: $quantifiers.i0
+        sourceStep: participant
+        quantification:
+          forEach:
+          - variable: i0
+            loopId: participants
+            domain: REACHED_ITERATIONS
+        state: UNKNOWN
+        when:
+          predicate: The foreign-address request was issued but its result was not confirmed before the caught failure
+          args: []
+          evidence: *flowid002
+        reason: Do not infer response or compensation on timeout/current failure.
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: fallbackApplicantInfo
+          iterations: []
+        sourceStep: caseFallback
+        state: NOT_EXECUTED
+        when:
+          predicate: The no-active-treatment branch or person-info cache-miss request was not reached
+          args: []
+          evidence: *flowid002
+        reason: Active-treatment or prior-failure path; no PDL request is inferred.
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: fallbackApplicantInfo
+          iterations: []
+        sourceStep: caseFallback
+        state: RETAINED
+        when:
+          predicate: The ENKEL person-info request returned normally before the caught failure
+          args: []
+          evidence: *flowid002
+        reason: A completed remote read is not undone by a later mapper exception.
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: fallbackApplicantInfo
+          iterations: []
+        sourceStep: caseFallback
+        state: UNKNOWN
+        when:
+          predicate: The ENKEL person-info request was issued but its result was not confirmed before the caught failure
+          args: []
+          evidence: *flowid002
+        reason: Do not infer response or compensation on timeout/current failure.
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: fallbackApplicantForeignAddress
+          iterations: []
+        sourceStep: caseFallback
+        state: NOT_EXECUTED
+        when:
+          predicate: Fallback was not reached, the ENKEL person-info request failed first, or domestic addresses were present
+          args: []
+          evidence: *flowid002
+        reason: The source condition was false or a prior failure stopped execution before this request.
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: fallbackApplicantForeignAddress
+          iterations: []
+        sourceStep: caseFallback
+        state: RETAINED
+        when:
+          predicate: The foreign-address request returned normally before the caught failure
+          args: []
+          evidence: *flowid002
+        reason: A completed remote read is not undone by a later mapper exception.
+      - effectRef:
+          definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+          effectId: fallbackApplicantForeignAddress
+          iterations: []
+        sourceStep: caseFallback
+        state: UNKNOWN
+        when:
+          predicate: The foreign-address request was issued but its result was not confirmed before the caught failure
+          args: []
+          evidence: *flowid002
+        reason: Do not infer response or compensation on timeout/current failure.
+    control:
+      kind: PROPAGATE_FAILURE
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Raw SakDVH returned
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: &flowid007 []
+    failures: *flowid007
+    effectDisposition:
+    - effectRef: &flowid008
+        definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+        effectId: participantCountry
+        iterations:
+        - loopId: participants
+          index:
+            ref: $quantifiers.i0
+      sourceStep: participant
+      evidence: *flowid001
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: &flowid009
+        forEach:
+        - variable: i0
+          loopId: participants
+          domain: REACHED_ITERATIONS
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step participant; original producing
+          condition remains authoritative; effect-producing operation was not reached/issued
+        args: *flowid007
+        evidence: *flowid001
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *flowid008
+      sourceStep: participant
+      evidence: *flowid001
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: *flowid009
+      state: RETAINED
+      when:
+        predicate: Within this execution and selected iteration, producing step participant; original producing
+          condition remains authoritative; actual described remote effect acknowledged according to this source
+          client; mere HTTP transport success does not establish a different business effect
+        args: *flowid007
+        evidence: *flowid001
+      reason: Local transaction exit does not reverse confirmed remote operation
+    - effectRef: &flowid010
+        definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+        effectId: fallbackApplicantInfo
+        iterations: *flowid007
+      sourceStep: caseFallback
+      evidence: *flowid001
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: NOT_EXECUTED
+      when:
+        predicate: The fallback branch or person-info cache-miss request was not reached; a cache hit also means no remote request
+        args: *flowid007
+        evidence: *flowid001
+      reason: Conditional branch or shortCache hit; no remote request is inferred.
+    - effectRef: *flowid010
+      sourceStep: caseFallback
+      evidence: *flowid001
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: RETAINED
+      when:
+        predicate: The ENKEL person-info cache-miss request was issued on the fallback branch and returned normally
+        args: *flowid007
+        evidence: *flowid001
+      reason: Completed PDL read is retained; the source performs no compensation.
+    - effectRef:
+        definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+        effectId: fallbackApplicantForeignAddress
+        iterations: *flowid007
+      sourceStep: caseFallback
+      evidence: *flowid001
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: NOT_EXECUTED
+      when:
+        predicate: Fallback was not reached or the ENKEL person-info query found domestic addresses
+        args: *flowid007
+        evidence: *flowid001
+      reason: Conditional branch or prior failure; no foreign-address request is inferred.
+    - effectRef:
+        definitionRef: op.http.saksstatistikk-controller.hent-sak-dvh
+        effectId: fallbackApplicantForeignAddress
+        iterations: *flowid007
+      sourceStep: caseFallback
+      evidence: *flowid001
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      state: RETAINED
+      when:
+        predicate: The foreign-address request was reached after the ENKEL query returned no domestic addresses and returned normally
+        args: *flowid007
+        evidence: *flowid001
+      reason: Completed PDL read is retained; the source performs no compensation.
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-D02-saksstatistikk.yaml
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Visible source chains and per-batch control/output/effect checks completed; runtime/wire issues retained,
+      not complete semantic clearance
+unresolved:
+- id: WIRE
+  question: External wrapper/DTO declaration or pinned serializer behavior unavailable
+  evidenceBoundary: Source constructor and return type visible, external libraries/build metadata absent
+  blocking: true
+  scope: Downstream JSON binding and complete wire field/null omission
+  next: Pinned contract source or actual wire evidence
+  status: OPEN
+- id: RUNTIME
+  question: Framework binding/proxy/cache/exception/serialization version-specific behavior unavailable
+  evidenceBoundary: All necessary repository-visible code traced; no build metadata
+  blocking: false
+  scope: Source facts only; no exact runtime guarantee
+  next: Pinned runtime/dependency evidence
+  status: OPEN
+failureBoundary:
+  source: >-
+    The controller try catches Exception from mapTilSakDvh through the non-null assertion, logs it with
+    logger.warn("Feil ved henting av sakstatistikk sak", e), and rethrows the same Exception; it does not recover.
+    Error is not caught. Escaping failures reach exception advice: generic RuntimeException 500 and
+    Feil/FunksjonellFeil default 200 error envelope, with matched subtypes preserving specific status.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 38
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 10
+      end: 25
+transaction:
+  scope: No controller or mapper @Transactional; no source save/publish/async in this GET. Repository read contexts
+    and cache runtime remain bounded UNKNOWN
+  evidence:
+  - *id004
+  - *id005
+objectIdentity:
+  target: fagsakId
+  ownershipValidation: No explicit per-person or object ownership validation in these handlers beyond azuread/minimum
+    role
+  producedRecords: []
+  ephemeralOutput: New UUID and current time per mapping; not persisted by this GET

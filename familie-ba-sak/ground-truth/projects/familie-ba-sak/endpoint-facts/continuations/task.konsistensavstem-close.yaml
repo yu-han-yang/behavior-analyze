@@ -1,0 +1,1145 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: task.konsistensavstem-close
+purpose: Wait while any stored chunk is unsent, skip finished Batch, otherwise optionally send close then mark Batch
+  FERDIG.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragAvsluttTask.kt
+  handler: KonsistensavstemMotOppdragAvsluttTask
+  lines: &id001
+    start: 18
+    end: 64
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: External AsyncTaskStep dispatcher
+  durability: PERSISTED_TASK
+  executionId: Task.id; per-attempt ID unavailable
+  correlation:
+  - Task.id
+  - DTO transaksjonsId
+  - DTO batchId if present
+  - DTO chunkNr if present
+  activation: Independent processing engine, exact commit/start/retry rules UNKNOWN
+inputs:
+- id: task
+  type: Task(payload KonsistensavstemmingAvsluttTaskDTO batchId/transaksjonsId/avstemmingsdato/sendTilØkonomi)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: objectMapper.readValue persisted payload
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragAvsluttTask.kt
+      handler: KonsistensavstemMotOppdragAvsluttTask
+      lines: *id001
+  semantics: Persisted DTO input; no request-local variables/transaction inherited
+  evidence: *id002
+outputs: &id015 []
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: Decode finish DTO
+  with:
+    task:
+      ref: $continuation.inputs.task
+  evidence: &id003
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragAvsluttTask.kt
+    handler: KonsistensavstemMotOppdragAvsluttTask
+    lines:
+      start: 30
+      end: 34
+  result:
+    dto:
+      type: KonsistensavstemmingAvsluttTaskDTO
+      nullable: false
+      semantics: batchId Long, transaksjonsId UUID, avstemmingsdato LocalDateTime, sendTilØkonomi Boolean source
+        constructor default true; missing-field serializer behavior remains KONS_RUNTIME
+  onFailure:
+  - when: Actual exception/error from decode
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: NOT_EVALUATED
+        code: null
+        meaning: Current source operation failed before normal return; no source catch/compensation.
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: decode
+        exception: Actual propagated source/library exception
+        reason: Failure in decode; preserve previous remote close and actual committed marker effects according
+          to reachability
+        propagation: No source catch; independent engine handling remains KONS_RUNTIME
+        evidence: *id003
+      effectDisposition:
+      - effectRef: &id006
+          definitionRef: task.konsistensavstem-close
+          effectId: sendCloseExternal
+          iterations: &id004 []
+          executionId: UNKNOWN
+        sourceStep: sendClose
+        evidence: &id005
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+          handler: ØkonomiKlient
+          lines:
+            start: 99
+            end: 172
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: EksternTjenesteKaller
+          lines:
+            start: 33
+            end: 49
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id004
+          evidence: *id005
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id006
+        sourceStep: sendClose
+        evidence: *id005
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: RETAINED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; actual described remote effect acknowledged according to this source
+            client; mere HTTP transport success does not establish a different business effect
+          args: *id004
+          evidence: *id005
+        reason: Local transaction exit does not reverse confirmed remote operation
+      - effectRef: *id006
+        sourceStep: sendClose
+        evidence: *id005
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+            including timeout/current failure
+          args: *id004
+          evidence: *id005
+        reason: Do not infer remote nonapplication or compensation
+      - effectRef: &id008
+          definitionRef: task.konsistensavstem-close
+          effectId: batchFinished
+          iterations: *id004
+          executionId: UNKNOWN
+        sourceStep: markBatch
+        evidence: &id007
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+          handler: BatchService
+          lines:
+            start: 23
+            end: 27
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step markBatch; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id004
+          evidence: *id007
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id008
+        sourceStep: markBatch
+        evidence: *id007
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step markBatch; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id004
+          evidence: *id007
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+    control:
+      kind: PROPAGATE_FAILURE
+- id: chunks
+  kind: ACTION
+  action: READ
+  target: dataChunkRepository.findByTransaksjonsId
+  with:
+    transaksjonsId:
+      ref: $steps.decode.result.dto.transaksjonsId
+  evidence: &id009
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/DataChunkRepository.kt
+    handler: DataChunkRepository
+    lines:
+      start: 11
+      end: 13
+  result:
+    chunks:
+      type: List<DataChunk>
+      semantics: All stored matching transactionId; no expectedcount or locking
+  onFailure:
+  - when: Actual exception/error from chunks
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: NOT_EVALUATED
+        code: null
+        meaning: Current source operation failed before normal return; no source catch/compensation.
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: chunks
+        exception: Actual propagated source/library exception
+        reason: Failure in chunks; preserve previous remote close and actual committed marker effects according
+          to reachability
+        propagation: No source catch; independent engine handling remains KONS_RUNTIME
+        evidence: *id009
+      effectDisposition:
+      - effectRef: &id012
+          definitionRef: task.konsistensavstem-close
+          effectId: sendCloseExternal
+          iterations: &id010 []
+          executionId: UNKNOWN
+        sourceStep: sendClose
+        evidence: &id011
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+          handler: ØkonomiKlient
+          lines:
+            start: 99
+            end: 172
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: EksternTjenesteKaller
+          lines:
+            start: 33
+            end: 49
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id010
+          evidence: *id011
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id012
+        sourceStep: sendClose
+        evidence: *id011
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: RETAINED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; actual described remote effect acknowledged according to this source
+            client; mere HTTP transport success does not establish a different business effect
+          args: *id010
+          evidence: *id011
+        reason: Local transaction exit does not reverse confirmed remote operation
+      - effectRef: *id012
+        sourceStep: sendClose
+        evidence: *id011
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+            including timeout/current failure
+          args: *id010
+          evidence: *id011
+        reason: Do not infer remote nonapplication or compensation
+      - effectRef: &id014
+          definitionRef: task.konsistensavstem-close
+          effectId: batchFinished
+          iterations: *id010
+          executionId: UNKNOWN
+        sourceStep: markBatch
+        evidence: &id013
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+          handler: BatchService
+          lines:
+            start: 23
+            end: 27
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step markBatch; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id010
+          evidence: *id013
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id014
+        sourceStep: markBatch
+        evidence: *id013
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step markBatch; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id010
+          evidence: *id013
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+    control:
+      kind: PROPAGATE_FAILURE
+- id: unsent
+  kind: DECISION
+  condition:
+    predicate: chunks.any(!erSendt), short-circuit first true; empty=false
+    args:
+    - ref: $steps.chunks.result.chunks
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragAvsluttTask.kt
+      handler: KonsistensavstemMotOppdragAvsluttTask
+      lines:
+        start: 34
+        end: 40
+  then:
+  - id: requeue
+    kind: END
+    result:
+      http: &id027
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: 'NOT_EVALUATED'
+        meaning: 'Source requests deferral at now+15m; business completion is not evaluated and task-engine outcome is unknown.'
+      background:
+        status: 'UNKNOWN'
+        continuationRefs: *id015
+      failures:
+      - kind: TECHNICAL
+        step: requeue
+        reason: Some chunk not marked sent
+        exception: RekjørSenereException
+        propagation: No source catch; independent task engine policy
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragAvsluttTask.kt
+          handler: KonsistensavstemMotOppdragAvsluttTask.doTask
+          lines:
+            start: 34
+            end: 40
+      effectDisposition:
+      - effectRef: &id017
+          definitionRef: task.konsistensavstem-close
+          effectId: sendCloseExternal
+          iterations: *id015
+          executionId: UNKNOWN
+        sourceStep: sendClose
+        evidence: &id016
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+          handler: ØkonomiKlient
+          lines:
+            start: 99
+            end: 172
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: EksternTjenesteKaller
+          lines:
+            start: 33
+            end: 49
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: 'An unsent chunk triggers the throw before batch-status lookup, sendClose, or markBatch.'
+          args: *id015
+          evidence: *id016
+        reason: 'The source throws before either closing the remote batch or writing its finished status.'
+      - effectRef: &id019
+          definitionRef: task.konsistensavstem-close
+          effectId: batchFinished
+          iterations: *id015
+          executionId: UNKNOWN
+        sourceStep: markBatch
+        evidence: &id018
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+          handler: BatchService
+          lines:
+            start: 23
+            end: 27
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: 'The unsent-chunk throw exits before markBatch.'
+          args: *id015
+          evidence: *id018
+        reason: 'No finished-status persistence is attempted on the requeue path.'
+    raise:
+      type: RekjørSenereException
+      evidence:
+      - &id020
+        path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragAvsluttTask.kt
+        handler: doTask
+        lines:
+          start: 30
+          end: 57
+    requestedTrigger: LocalDateTime.now().plusMinutes(15)
+    retryBoundary: TaskStepBeskrivelse maxAntallFeil10; engine handles exception, actual retries/backoff unknown
+    evidence:
+    - *id020
+  else: *id015
+  merge: Next sibling on normal branch completion
+- id: batch
+  kind: ACTION
+  action: READ
+  target: batchRepository.getReferenceById(batchId); read status
+  with:
+    batchId:
+      ref: $steps.decode.result.dto.batchId
+  evidence: &id021
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+    handler: AvstemmingService
+    lines:
+      start: 43
+      end: 46
+  result:
+    batch:
+      type: Batch
+      nullable: false
+      semantics: Repository reference may fail upon materialization; no source lock on getReferenceById
+  onFailure:
+  - when: Actual exception/error from batch
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: NOT_EVALUATED
+        code: null
+        meaning: Current source operation failed before normal return; no source catch/compensation.
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: batch
+        exception: Actual propagated source/library exception
+        reason: Failure in batch; preserve previous remote close and actual committed marker effects according to
+          reachability
+        propagation: No source catch; independent engine handling remains KONS_RUNTIME
+        evidence: *id021
+      effectDisposition:
+      - effectRef: &id024
+          definitionRef: task.konsistensavstem-close
+          effectId: sendCloseExternal
+          iterations: &id022 []
+          executionId: UNKNOWN
+        sourceStep: sendClose
+        evidence: &id023
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+          handler: ØkonomiKlient
+          lines:
+            start: 99
+            end: 172
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: EksternTjenesteKaller
+          lines:
+            start: 33
+            end: 49
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id022
+          evidence: *id023
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id024
+        sourceStep: sendClose
+        evidence: *id023
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: RETAINED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; actual described remote effect acknowledged according to this source
+            client; mere HTTP transport success does not establish a different business effect
+          args: *id022
+          evidence: *id023
+        reason: Local transaction exit does not reverse confirmed remote operation
+      - effectRef: *id024
+        sourceStep: sendClose
+        evidence: *id023
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+            including timeout/current failure
+          args: *id022
+          evidence: *id023
+        reason: Do not infer remote nonapplication or compensation
+      - effectRef: &id026
+          definitionRef: task.konsistensavstem-close
+          effectId: batchFinished
+          iterations: *id022
+          executionId: UNKNOWN
+        sourceStep: markBatch
+        evidence: &id025
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+          handler: BatchService
+          lines:
+            start: 23
+            end: 27
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step markBatch; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id022
+          evidence: *id025
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id026
+        sourceStep: markBatch
+        evidence: *id025
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step markBatch; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id022
+          evidence: *id025
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+    control:
+      kind: PROPAGATE_FAILURE
+- id: batchFinished
+  kind: DECISION
+  condition:
+    predicate: Batch.status==FERDIG (checked AFTER unsent chunks)
+    args:
+    - ref: $steps.batch.result.batch.status
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragAvsluttTask.kt
+      handler: KonsistensavstemMotOppdragAvsluttTask
+      lines:
+        start: 42
+        end: 45
+  then:
+  - id: skipFinishedLog
+    kind: ACTION
+    action: COMPUTE
+    target: logger.info alreadyfinished before source return; loggingfailure propagates
+    with: {}
+    evidence: &id035
+    - *id020
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/dto/KonsistensavstemmingTaskDTO.kt
+      handler: closeDTO
+      lines:
+        start: 22
+        end: 27
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+      handler: batchguard
+      lines:
+        start: 43
+        end: 46
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+      handler: closedelegate
+      lines:
+        start: 91
+        end: 95
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+      handler: closeclient
+      lines:
+        start: 150
+        end: 172
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+      handler: wrapper
+      lines:
+        start: 35
+        end: 49
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+      handler: wrapperexceptionmapping
+      lines:
+        start: 82
+        end: 136
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+      handler: statusbyID
+      lines:
+        start: 23
+        end: 27
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/Batch.kt
+      handler: entitycallback
+      lines:
+        start: 16
+        end: 32
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+      handler: writecallback
+      lines:
+        start: 18
+        end: 33
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/DataChunkRepository.kt
+      handler: transactionid query
+      lines:
+        start: 9
+        end: 14
+  - id: skip
+    kind: END
+    result:
+      http: *id027
+      business:
+        status: NO_OP
+        meaning: Batch already finished; workerbody returned, engine task completion/persistence notobserved
+      background: &id041
+        status: NOT_APPLICABLE
+        continuationRefs: *id015
+      failures: *id015
+      effectDisposition:
+      - effectRef: *id017
+        sourceStep: sendClose
+        evidence: *id016
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: 'All chunks are sent and the later batch-status read returns FERDIG; the task returns before sendClose.'
+          args: *id015
+          evidence: *id016
+        reason: 'The already-finished branch exits before the remote close request.'
+      - effectRef: *id019
+        sourceStep: markBatch
+        evidence: *id018
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: 'The already-FERDIG branch returns before markBatch.'
+          args: *id015
+          evidence: *id018
+        reason: 'The normal status write is skipped for an already-finished batch.'
+  else: *id015
+  merge: Next sibling on normal branch completion
+- id: sendEnabled
+  kind: DECISION
+  condition:
+    eq:
+    - ref: $steps.decode.result.dto.sendTilØkonomi
+    - literal: true
+  then:
+  - id: sendClose
+    kind: ACTION
+    action: SYNC_CALL
+    target: ØkonomiKlient POST /v2/konsistensavstemming?sendStartmelding=false&sendAvsluttmelding=true&transaksjonsId=<UUID>
+    with:
+      transaksjonsId:
+        ref: $steps.decode.result.dto.transaksjonsId
+      avstemmingstidspunkt:
+        ref: $steps.decode.result.dto.avstemmingsdato
+      fagsystem:
+        literal: BA
+      perioderForBehandlinger:
+        literal: []
+    evidence: &id029
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+      handler: ØkonomiKlient
+      lines:
+        start: 150
+        end: 172
+    externalEffects:
+    - id: sendCloseExternal
+      target: Familie-oppdrag/Økonomi reconciliation session SLUTT
+      action: POST
+      when: sendTilØkonomi=true and source stage guard passed
+      confirmation: kallEksternTjenesteRessurs checks getDataOrThrow; remote application semantics unknown. Timeout
+        may leave applied stage.
+      evidence: *id016
+    retry: No @Retryable on these methods; simulation method retry annotation does not apply
+    failure: Source wrapper preserves RessursException/HttpClientErrorException; otherwise IntegrasjonException;
+      no local compensation
+    onFailure:
+    - when: Actual exception/error from sendClose
+      handling: PROPAGATE
+      handlerEvidence: []
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: NOT_EVALUATED
+          code: null
+          meaning: Current source operation failed before normal return; no source catch/compensation.
+        background:
+          status: FAILED
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: sendClose
+          exception: Actual propagated source/library exception
+          reason: Failure in sendClose; preserve previous remote close and actual committed marker effects according
+            to reachability
+          propagation: No source catch; independent engine handling remains KONS_RUNTIME
+          evidence: *id029
+        effectDisposition:
+        - effectRef: &id032
+            definitionRef: task.konsistensavstem-close
+            effectId: sendCloseExternal
+            iterations: &id030 []
+            executionId: UNKNOWN
+          sourceStep: sendClose
+          evidence: &id031
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+            handler: ØkonomiKlient
+            lines:
+              start: 99
+              end: 172
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+            handler: EksternTjenesteKaller
+            lines:
+              start: 33
+              end: 49
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step sendClose; original producing
+              condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id030
+            evidence: *id031
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id032
+          sourceStep: sendClose
+          evidence: *id031
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: RETAINED
+          when:
+            predicate: Within this execution and selected iteration, producing step sendClose; original producing
+              condition remains authoritative; actual described remote effect acknowledged according to this source
+              client; mere HTTP transport success does not establish a different business effect
+            args: *id030
+            evidence: *id031
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id032
+          sourceStep: sendClose
+          evidence: *id031
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step sendClose; original producing
+              condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+              including timeout/current failure
+            args: *id030
+            evidence: *id031
+          reason: Do not infer remote nonapplication or compensation
+        - effectRef: &id034
+            definitionRef: task.konsistensavstem-close
+            effectId: batchFinished
+            iterations: *id030
+            executionId: UNKNOWN
+          sourceStep: markBatch
+          evidence: &id033
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+            handler: BatchService
+            lines:
+              start: 23
+              end: 27
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step markBatch; original producing
+              condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id030
+            evidence: *id033
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id034
+          sourceStep: markBatch
+          evidence: *id033
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step markBatch; original producing
+              condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id030
+            evidence: *id033
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+      control:
+        kind: PROPAGATE_FAILURE
+    flow:
+    - id: closeServiceLog
+      kind: ACTION
+      action: COMPUTE
+      target: AvstemmingService.logger.info beforeclient
+      with: {}
+      evidence: *id035
+    - id: closeUri
+      kind: ACTION
+      action: COMPUTE
+      target: Build v2URI sendStartmelding=false/sendAvsluttmelding=true/transaksjonsId; constructorrequest BA/avstemmingdate/emptyperiods
+      with: {}
+      evidence: *id035
+    - id: closePreLog
+      kind: ACTION
+      action: COMPUTE
+      target: loggEksternKall before try; loggerfailure preventsPOST
+      with: {}
+      evidence: *id035
+    - id: closeRequest
+      kind: ACTION
+      action: SYNC_CALL
+      target: postForEntity ->Ressurs.getDataOrThrow; no inferred empty-data acceptance
+      with: {}
+      evidence: *id035
+      result:
+        value:
+          type: String
+    - id: closeSuccessLog
+      kind: ACTION
+      action: COMPUTE
+      target: Successlogger .also inside wrappertry; if loggerthrows afterack handleException wraps, batchmarker
+        skipped while remote acknowledgedretain
+      with: {}
+      evidence: *id035
+  else:
+  - id: dryRunCloseLog
+    kind: ACTION
+    action: COMPUTE
+    target: logger.info dryrun; no clientinvocation; markBatch still executes
+    with: {}
+    evidence: *id035
+  merge: Next sibling on normal branch completion
+- id: markBatch
+  kind: ACTION
+  action: WRITE
+  target: 'BatchService.lagreNyStatus(id,FERDIG): getReference, set status, saveAndFlush; Batch @EntityListeners
+    registers PreUpdate write-role guard >= SAKSBEHANDLER; callback activation and actual flush/commit remain KONS_RUNTIME'
+  with:
+    batchId:
+      ref: $steps.decode.result.dto.batchId
+    status:
+      literal: FERDIG
+  evidence: *id018
+  localEffects:
+  - id: batchFinished
+    target: Batch DTO.batchId
+    action: UPDATE status=FERDIG
+    when: Remote close returned OR dry-run
+    phase: PENDING_COMMIT
+    evidence: *id018
+  sourceEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/Batch.kt
+    handler: Batch callback registration
+    lines:
+      start: 16
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+    handler: kontrollerSkrivetilgang
+    lines:
+      start: 19
+      end: 34
+  onFailure:
+  - when: Actual exception/error from markBatch
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: NOT_EVALUATED
+        code: null
+        meaning: Current source operation failed before normal return; no source catch/compensation.
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: markBatch
+        exception: Actual propagated source/library exception
+        reason: Failure in markBatch; preserve previous remote close and actual committed marker effects according
+          to reachability
+        propagation: No source catch; independent engine handling remains KONS_RUNTIME
+        evidence: *id018
+      effectDisposition:
+      - effectRef: &id038
+          definitionRef: task.konsistensavstem-close
+          effectId: sendCloseExternal
+          iterations: &id036 []
+          executionId: UNKNOWN
+        sourceStep: sendClose
+        evidence: &id037
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+          handler: ØkonomiKlient
+          lines:
+            start: 99
+            end: 172
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: EksternTjenesteKaller
+          lines:
+            start: 33
+            end: 49
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id036
+          evidence: *id037
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id038
+        sourceStep: sendClose
+        evidence: *id037
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: RETAINED
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; actual described remote effect acknowledged according to this source
+            client; mere HTTP transport success does not establish a different business effect
+          args: *id036
+          evidence: *id037
+        reason: Local transaction exit does not reverse confirmed remote operation
+      - effectRef: *id038
+        sourceStep: sendClose
+        evidence: *id037
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step sendClose; original producing
+            condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+            including timeout/current failure
+          args: *id036
+          evidence: *id037
+        reason: Do not infer remote nonapplication or compensation
+      - effectRef: &id040
+          definitionRef: task.konsistensavstem-close
+          effectId: batchFinished
+          iterations: *id036
+          executionId: UNKNOWN
+        sourceStep: markBatch
+        evidence: &id039
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+          handler: BatchService
+          lines:
+            start: 23
+            end: 27
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step markBatch; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id036
+          evidence: *id039
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id040
+        sourceStep: markBatch
+        evidence: *id039
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step markBatch; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id036
+          evidence: *id039
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+    control:
+      kind: PROPAGATE_FAILURE
+  flow:
+  - id: markBatchRef
+    kind: ACTION
+    action: READ
+    target: Get secondreferencebyId, no lock; materializationunknown
+    with: {}
+    evidence: *id035
+    result:
+      batch:
+        type: Batch
+  - id: markBatchAssign
+    kind: ACTION
+    action: WRITE
+    target: batch.status=FERDIG before save/callback, objectdirty even later failure
+    with:
+      batch:
+        ref: $steps.markBatchRef.result.batch
+    evidence: *id035
+  - id: markBatchSave
+    kind: ACTION
+    action: WRITE
+    target: batchRepository.saveAndFlush; actualentitycallbacks mayexecute; no @Transactional on this overload
+    with:
+      batch:
+        ref: $steps.markBatchRef.result.batch
+    evidence: *id035
+    flow:
+    - id: batchCallbackInvoked
+      kind: DECISION
+      condition:
+        predicate: ActualregisteredPreUpdate/PrePersist callback invoked by persistence runtime
+        args: []
+        evidence: *id035
+      then:
+      - id: batchWriteRole
+        kind: ACTION
+        action: COMPUTE
+        target: highestrole SYSTEM else groupspriority; niveau>=SAKSBEHANDLER else actual RolleTilgangskontrollFeil;
+          callbackafterassignment, not entrypreflight
+        with: {}
+        evidence: *id035
+      else: []
+      merge: Normal branch return joins next sibling; no implicit root END.
+      evidence: *id035
+- id: done
+  kind: END
+  result:
+    http: *id027
+    business:
+      status: SUCCESS
+      meaning: Batch marked finished; dry-run had no remote calls; workerbody returned, engine task completion/persistence
+        notobserved
+    background: *id041
+    failures: *id015
+    effectDisposition:
+    - effectRef: *id017
+      sourceStep: sendClose
+      evidence: *id016
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: NOT_EXECUTED
+      when:
+        predicate: 'sendTilØkonomi is false; dry-run logging runs and the remote client call is skipped.'
+        args: *id015
+        evidence: *id016
+      reason: 'The dry-run path reaches local marking without sending a remote close.'
+    - effectRef: *id017
+      sourceStep: sendClose
+      evidence: *id016
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: RETAINED
+      when:
+        predicate: 'sendTilØkonomi is true and the remote close client returns normally before markBatch.'
+        args: *id015
+        evidence: *id016
+      reason: 'The acknowledged remote close remains effective across the later local marker.'
+    - effectRef: *id019
+      sourceStep: markBatch
+      evidence: *id018
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: UNKNOWN
+      when:
+        predicate: 'markBatch is reached and saveAndFlush returns; the task transaction/commit outcome is not established.'
+        args: *id015
+        evidence: *id018
+      reason: 'A returned flush does not prove the owning transaction committed.'
+continuations: *id015
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: KONS_RUNTIME
+  question: Processing engine execution/retry/transaction proxies and external response serialization not pinned
+  evidenceBoundary: All repository-visible task bodies, services, queries and remote adapters traced
+  blocking: false
+  scope: No exactly-once delivery or runtime commit assertions; task description max-errors not a fully traced retry
+    algorithm
+  next: Pinned processing/runtime/remote contract evidence
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+transaction:
+  scope: No task/method @Transactional on this route through BatchService.lagreNyStatus(id,status); other BatchService
+    method's annotation does not apply
+  failure: Remote close may remain if marker save fails; no reset/compensation
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+    handler: BatchService
+    lines:
+      start: 8
+      end: 27
+executionBoundary:
+  root: One task doTask execution
+  http: Independent from already returned scheduling HTTP
+  transaction: Only explicit source TRANSACTION nodes establish local boundaries; external processing framework
+    outer context UNKNOWN

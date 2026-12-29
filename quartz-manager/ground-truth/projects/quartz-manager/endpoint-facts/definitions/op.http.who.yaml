@@ -1,0 +1,164 @@
+dslVersion: 0.2.8
+profile: qm-source-v1
+kind: Endpoint
+id: op.http.who
+method: GET
+routes:
+  - /quartz-manager/auth/whoami
+scope: SUPPORT
+entry: HANDLER
+purpose: 返回当前认证主体，OpenAPI 隐藏。
+source:
+  path: src/quartz-manager-starter-security/src/main/java/it/fabioformosa/quartzmanager/api/security/controllers/UserController.java
+  handler: it.fabioformosa.quartzmanager.api.security.controllers.UserController#getLoggedUser
+  lines:
+    start: 17
+    end: 31
+  baselineRef: source-manifest.yaml
+  treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+availability:
+  sourceSet: MAIN
+  conditions:
+    - Web Showcase 默认装配，管理 API 和安全模块生效
+  evidence:
+    - boot
+    - modules
+    - paths
+    - who
+inputs:
+  - id: Authorization
+    type: BearerHeader
+    location: HEADER
+    name: Authorization
+    required: false
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 服务要求认证，可由其他启用的载体提供。本版固定用 Authorization 头，凭据来自受信夹具。
+    validation:
+      - 默认 Bearer 头，当前主体已认证
+    evidence:
+      - chain
+      - headerDefault
+      - bearer
+      - auth
+    requiredForProfile: true
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    nullable: false
+    evidence:
+      - who
+  - id: principal
+    location: RESPONSE_BODY
+    pointer: ''
+    type: Object
+    semantics: 默认链为 UserDetails，不记录敏感字段。
+    evidence:
+      - who
+      - auth
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+flow:
+  - id: authenticated
+    kind: DECISION
+    condition:
+      predicate: principalAccepted
+      args:
+        - ref: $endpoint.inputs.Authorization
+      evidence:
+        - chain
+        - auth
+        - bearer
+        - loginChoice
+    then: []
+    else:
+      - id: denied
+        kind: END
+        result:
+          http:
+            status: 401
+            bodyPresent: UNKNOWN
+          business:
+            status: NOT_EVALUATED
+            meaning: 默认过滤链拒绝未认证请求，不进入业务处理器
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: TECHNICAL
+              step: denied
+              reason: 默认过滤链拒绝未认证请求，不进入业务处理器
+              evidence:
+                - chain
+                - loginChoice
+                - emUnauthorized
+          effectDisposition: []
+        evidence:
+          - chain
+          - loginChoice
+          - emUnauthorized
+  - id: context
+    kind: DECISION
+    condition:
+      predicate: hasAuthentication
+      args: []
+      evidence:
+        - who
+    then:
+      - id: present
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: SUCCESS
+            meaning: 返回 principal
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          effectDisposition: []
+        evidence:
+          - who
+    else:
+      - id: missing
+        kind: END
+        result:
+          http:
+            status: 404
+            bodyPresent: false
+          business:
+            status: BUSINESS_FAILURE
+            meaning: 仅控制器内认证为空分支；匿名通常已被链拒绝。
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: BUSINESS
+              step: missing
+              reason: 仅控制器内认证为空分支；匿名通常已被链拒绝。
+              evidence:
+                - who
+                - whoTest
+          effectDisposition: []
+        evidence:
+          - who
+          - whoTest
+exceptions: []
+effects: []
+continuations: []
+tests:
+  - whoTest
+unresolved: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null

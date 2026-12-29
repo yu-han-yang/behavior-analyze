@@ -1,0 +1,101 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: IN_PROGRESS
+releaseStatus: ANNOTATOR_A_V7_DRAFT_PENDING_INDEPENDENT_REVIEW
+behavior:
+  id: gt.familie-ba-sak.journal-decision-letter
+  projectRef: familie-ba-sak
+  name: Journalføre vedtaksbrev
+  goal: Journalføre vedtaksbrev og opprette kildebestemte distribusjonsoppgaver.
+  effectScope: LOCAL_STATE
+  triggers:
+  - operationRef: op.task-handler.journalfor-vedtaksbrev-task.do-task
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#doTask
+  scenarios:
+  - id: source-proven-main
+    kind: MAIN
+    stateBindings:
+      state1:
+        aggregateRef: Task
+        instanceRef: manualRecipientDistributionTask
+        stateDimension: lifecycle
+      state2:
+        aggregateRef: Task
+        instanceRef: applicantDistributionTask
+        stateDimension: lifecycle
+    initialState: &id001
+      state1: NON_EXISTENT
+      state2: NON_EXISTENT
+    steps:
+    - id: transition-1
+      kind: TRANSITION
+      stateRef: state1
+      stateMutationRef: sm-distribute-letter-to-manual-recipient-task-created
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+    - id: transition-2
+      kind: TRANSITION
+      stateRef: state2
+      stateMutationRef: sm-distribute-letter-to-applicant-task-created
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+    - id: interaction-1
+      kind: INTERACTION
+      interactionRef: oi-familie-integrasjoner-journal-journalf-rdokument
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt#journalførDokument
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt#journalførDokument
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#journalførVedtaksbrev
+    - id: interaction-2
+      kind: CREATE_TASK
+      interactionRef: oi-familie-prosessering-task-queue-distribuertilvergetasktask
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+    - id: interaction-3
+      kind: CREATE_TASK
+      interactionRef: oi-familie-prosessering-task-queue-distribuertils-kertasktask
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+    finalState:
+      state1: PERSISTED
+      state2: PERSISTED
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+  branchCoverage:
+  - id: source-proven-main
+    condition: Kildebevist hovedgren
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: taskRepository.save(distribuerTilSøkerTask)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:124
+    expectedInitialState: *id001
+    effectRefs:
+      stateMutationRefs:
+      - sm-distribute-letter-to-manual-recipient-task-created
+      - sm-distribute-letter-to-applicant-task-created
+      interactionRefs:
+      - oi-familie-integrasjoner-journal-journalf-rdokument
+      - oi-familie-prosessering-task-queue-distribuertilvergetasktask
+      - oi-familie-prosessering-task-queue-distribuertils-kertasktask
+    disposition: SCENARIO
+    scenarioRefs:
+    - source-proven-main
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#doTask
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

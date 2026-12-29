@@ -1,0 +1,166 @@
+sourceFactCardFormat:
+  version: "2.0"
+  purpose: >-
+    A typed, source-reviewable intermediate model for execution paths, aggregate state,
+    real boundary calls, transaction/loop semantics, and Behavior scenario partitions.
+    It is a calibration artifact only and can never be promoted by field completeness alone.
+
+  document:
+    artifactKind: SOURCE_FACT_CARD_CALIBRATION_SET_V2
+    releaseGate: NOT_GROUND_TRUTH
+    requiredFields:
+      - schemaVersion
+      - artifactKind
+      - projectRef
+      - sourceRevision
+      - releaseGate
+      - status
+      - verification
+      - operationRoots
+      - executionNodes
+      - executionEdges
+      - branchConditions
+      - aggregateCatalog
+      - aggregateReads
+      - aggregateWrites
+      - interactions
+      - transactionSegments
+      - loops
+      - behaviorTargets
+      - scenarioPartitions
+      - unresolved
+    statusEnum: [SOURCE_VERIFIED, PARTIALLY_VERIFIED]
+    rules:
+      - SOURCE_VERIFIED requires an explicit SOURCE_TRACE_REVIEW proof and closed branch alternatives.
+      - PARTIALLY_VERIFIED records warnings; strict validation rejects all unresolved items.
+      - V2 is not Ground Truth and does not authorize V8 generation.
+
+  operationRoot:
+    requiredFields: [operationRef, kind, sourceSymbol, sourceLocation, inputBindings, frameworkLifecycle, triggerCondition, entryNodeRef]
+    kindEnum: [HTTP, EVENT_CONSUMER, TASK_DO, TASK_COMPLETION, SCHEDULER]
+    taskCompletionRequiredFields: [predecessorOperationRef, activationCondition, doTaskCommitRequirement, retryRelation]
+
+  executionNode:
+    requiredFields: [id, kind, sourceSymbol, sourceLocation, callKind, transactionSegmentRef, loopRef, branchRef, inputs, outputs]
+    kindEnum: [READ, VALIDATE, COMPUTE, MUTATION, INTERACTION, TASK_ENQUEUE, EVENT_PUBLISH, RETURN, THROW, CATCH, COMMIT_BOUNDARY, ASYNC_BOUNDARY]
+    callKindEnum: [ROOT, LOCAL_CALL, SERVICE_CALL, REPOSITORY_CALL, REMOTE_CALL, FRAMEWORK_CALLBACK, OPERATION_RETURN, EXCEPTION_TERMINAL, TRANSACTION, ASYNC_HANDOFF]
+    terminalRule: >-
+      A synchronous path may end only at persistence, a real remote boundary, a task/event
+      async boundary, an operation-level return, or an exception terminal. A SERVICE_CALL,
+      LOCAL_CALL, or Step method is never a terminal merely because a card stops describing it.
+
+  executionEdge:
+    requiredFields: [id, from, to, kind, conditionRef, sourceLocation, valueBindings]
+    kindEnum: [SYNC, ASYNC, SUCCESS, FAILURE, BRANCH, LOOP]
+
+  branchCondition:
+    requiredFields: [id, operationRootRef, expression, sourceLocation, alternatives, exhaustiveness, mutuallyExclusive, affectedNodes]
+    alternativeRequiredFields: [id, kind, condition, nodeRefs, disposition, scenarioRefs, exclusionReason]
+    alternativeKindEnum: [IF, ELSE, WHEN, NULL, NON_NULL, EMPTY, NON_EMPTY, TRY, CATCH, EARLY_RETURN, FEATURE_ENABLED, FEATURE_DISABLED, LOOP_ZERO, LOOP_ONE, LOOP_MANY]
+    dispositionEnum: [SCENARIO, EXCLUDED]
+    exhaustivenessEnum: [SOURCE_EXHAUSTIVE, PARTIAL]
+    rules:
+      - Every alternative has Scenario coverage or a source-backed exclusion decision.
+      - Branches, alternatives, and their affected nodes stay within one operation root.
+
+  aggregateCatalog:
+    requiredFields: [aggregateRef, identityExpression, identityEvidence, businessRole, stateDimensions, domainValues, dynamicValueDimensions, persistenceMechanism]
+    businessRoleEnum: [CORE, SUPPORTING]
+    persistenceMechanismEnum: [REPOSITORY_SAVE, REPOSITORY_DELETE, DIRTY_CHECKING, COLLECTION_ADD, COLLECTION_REMOVE, COLLECTION_CLEAR, TASK_PERSIST, EVENT_APPEND, JPA_ENTITY, NONE_EXTERNAL_ONLY]
+    rules:
+      - Identity is an instance expression, never just an aggregate type.
+      - Finite enum state belongs in domainValues; dates, text, reasons, identifiers, and derived values belong in dynamicValueDimensions.
+
+  aggregateRead:
+    requiredFields: [id, aggregateRef, instanceRef, stateDimension, queryOrExpression, possibleValues, sourceLocation, producesPreStateFor]
+
+  aggregateWrite:
+    requiredFields: [id, aggregateRef, instanceRef, stateDimension, mechanism, oldValue, newValue, valueFlow, conditionRef, transactionSegmentRef, sourceLocation, nodeRef]
+    mechanismEnum: [REPOSITORY_SAVE, REPOSITORY_DELETE, DIRTY_CHECKING, COLLECTION_ADD, COLLECTION_REMOVE, COLLECTION_CLEAR, TASK_PERSIST, EVENT_APPEND]
+    dynamicValueRule: >-
+      A write to a dynamicValueDimension uses valueFlow and null oldValue/newValue; CURRENT_*,
+      REQUESTED_*, SOURCE_*, DERIVED_*, and *_OR_* are forbidden state values.
+
+  interaction:
+    requiredFields:
+      - id
+      - callerServiceRef
+      - callerOperationRefs
+      - callerComponentRef
+      - localClientComponentRef
+      - targetServiceRef
+      - targetIdentityEvidence
+      - transport
+      - operation
+      - requestBindings
+      - correlationBindings
+      - responseBindings
+      - successObservation
+      - failureModes
+      - recoveryBehavior
+      - transactionSegmentRef
+      - sourceLocation
+      - nodeRef
+    transportEnum: [HTTP, KAFKA, TASK, GRPC, DATABASE, IN_PROCESS]
+    operationRequiredFields: [kind, name]
+    operationKindEnum: [HTTP_ENDPOINT, TOPIC, TASK_TYPE, EVENT_TYPE, RPC, DATABASE_OPERATION]
+    atomicityRule: >-
+      One record denotes exactly one endpoint, topic, task type, event type, RPC, or database
+      operation. POST and recovery GET are separate Interactions linked by recoveryBehavior.
+
+  transactionSegment:
+    requiredFields: [id, kind, entryNode, exitNode, includedNodes, commitPoint, rollbackScope, nonRollbackableEffects, evidence]
+    kindEnum: [DATABASE_TRANSACTION, NO_TRANSACTION, REMOTE_BOUNDARY, ASYNC_TRANSACTION]
+    rules:
+      - Every Mutation and Interaction node is covered by exactly its declared segment.
+      - Remote success followed by local rollback is represented as PARTIAL_FAILURE with the remote effect listed.
+      - TASK_DO and TASK_COMPLETION are distinct transactions.
+
+  loop:
+    requiredFields: [id, operationRootRef, collectionExpression, itemIdentity, sourceLocation, zeroItemPath, perItemEntry, perItemExit, itemBranchRefs, completedItemEffects, failurePositions, continuationAfterLoop]
+    failurePositionEnum: [BEFORE_FIRST, FIRST_ITEM, MIDDLE_ITEM, LAST_ITEM, AFTER_ALL]
+
+  behaviorTarget:
+    requiredFields: [id, goal, operationRootRefs, observationBoundary, includedAggregateRefs, includedInteractionRefs, synchronousContinuationRefs, exclusionBoundary]
+    observationBoundaryEnum: [PERSISTENCE, REMOTE_BOUNDARY, ASYNC_BOUNDARY, BUSINESS_RETURN, EXCEPTION_TERMINAL]
+
+  scenarioPartition:
+    requiredFields:
+      - id
+      - behaviorTargetRef
+      - operationRootRef
+      - pathConditionRefs
+      - orderedNodeRefs
+      - stateBindings
+      - initialState
+      - transitions
+      - finalState
+      - interactionRefs
+      - transactionSegmentRefs
+      - loopBindings
+      - outcome
+      - commitDisposition
+      - partialEffects
+      - equivalenceSignature
+      - mergedPathVariants
+      - evidence
+    outcomeEnum: [SUCCESS, BUSINESS_FAILURE, TECHNICAL_FAILURE, RECOVERED, PARTIAL_FAILURE, NO_OP]
+    commitDispositionEnum: [COMMITTED, FULL_ROLLBACK, PARTIAL_COMMIT, NO_LOCAL_CHANGE, ASYNC_ACCEPTED]
+    transitionRequiredFields: [stateRef, aggregateWriteRef, from, to]
+    rules:
+      - initialState equals the first transition from-value for every stateRef; dynamic dimensions use the write valueFlow expressions as transition endpoints.
+      - Adjacent transitions for one stateRef are continuous and the final to-value equals finalState.
+      - A stateRef binds one aggregateRef, instanceRef, and stateDimension for the whole Scenario.
+      - Merged paths are legal only when aggregate writes, interactions, order, transaction/commit result, outcome, and partial effects are identical.
+      - New and old instances, recovery, task creation, remote calls, loop progress, and returned business results are signature material.
+
+  verification:
+    requiredFields: [method, reviewedEvidence, closedAlternativeRefs, reviewerConclusion]
+    methodEnum: [SOURCE_TRACE_REVIEW]
+    strictRule: unresolved is an error in strict mode; warnings are errors with --fail-on-warnings.
+
+  promotionGate:
+    rules:
+      - Passing V2 validates the calibration model, not a Ground Truth batch.
+      - The next permitted artifact is calibration-v2, followed by independent source review.
+      - Full V8 generation remains prohibited until that later review succeeds.

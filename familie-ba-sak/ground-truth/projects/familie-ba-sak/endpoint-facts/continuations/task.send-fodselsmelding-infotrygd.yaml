@@ -1,0 +1,264 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: task.send-fodselsmelding-infotrygd
+purpose: Send one feed POST per original child identifier in source order
+source: &id007
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/SendFødselsmeldingTilInfotrygdTask.kt
+  handler: doTask
+  lines: &id001
+    start: 25
+    end: 31
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Processing library dispatch and task commit/selection runtime UNKNOWN
+  correlation: Task identity+execution attempt; payload fields as declared
+executionBoundary:
+  root: One worker doTask invocation
+  http: Independent of scheduling HTTP
+  transaction: No doTask annotation unless explicitly specified; engine outer transaction UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task; JSON DTO named in decode
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: &id002 []
+  semantics: task
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendFødselsmeldingTilInfotrygdTask.kt
+    handler: SendFødselsmeldingTilInfotrygdTask
+    lines: *id001
+outputs: *id002
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: readValue<InfotrygdFødselhendelsesFeedTaskDto>(task.payload)
+  with:
+    payload:
+      ref: $continuation.inputs.task.payload
+  evidence: &id006
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendFødselsmeldingTilInfotrygdTask.kt
+    handler: doTask
+    lines: *id001
+  result:
+    children:
+      type: List<String>
+      source: dto.fnrBarn
+- id: children
+  kind: LOOP
+  over:
+    ref: $steps.decode.result.children
+  item: child
+  index: index
+  mode: SEQUENTIAL
+  evaluation: Source collection evaluated at this point; no implicit parallelism
+  body:
+  - id: post
+    kind: ACTION
+    action: SYNC_CALL
+    target: InfotrygdFeedClient public method ->private self-call sendFeedTilInfotrygd; POST Ressurs<String> discarded;
+      catch Exception logs then rethrows
+    with:
+      fnrBarn:
+        ref: $loop.children.item
+    evidence: &id003
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt
+      handler: sendFødselhendelsesFeedTilInfotrygd
+      lines:
+        start: 27
+        end: 37
+    externalEffects:
+    - id: feedPost
+      target: FAMILIE_BA_INFOTRYGD_FEED_API_URL/barnetrygd/v1/feed/foedselsmelding
+      action: POST child feed
+      when:
+        predicate: Source step reached
+        args: *id002
+        evidence: *id003
+      evidence: *id003
+    retry: Private @Retryable(IOException,3,5000ms) self-invocation does not establish standard proxy advice; actual
+      aspects unavailable
+    onFailure:
+    - when:
+        predicate: Stop remaining children; earlier acknowledged effects retained, failing timeout effect UNKNOWN;
+          worker re-execution can resend earlier children
+        args: *id002
+        evidence: *id003
+      handling: PROPAGATE
+      handlerEvidence: *id003
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Stop remaining children; earlier acknowledged effects retained, failing timeout effect UNKNOWN;
+            worker re-execution can resend earlier children
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: *id002
+        failures:
+        - kind: TECHNICAL
+          step: post
+          exception: Exception
+          reason: Stop remaining children; earlier acknowledged effects retained, failing timeout effect UNKNOWN;
+            worker re-execution can resend earlier children
+          propagation: PROPAGATE
+          evidence: *id003
+        effectDisposition:
+        - effectRef: &id004
+            definitionRef: task.send-fodselsmelding-infotrygd
+            effectId: feedPost
+            iterations:
+            - loopId: children
+              index:
+                ref: $quantifiers.i0
+            executionId: UNKNOWN
+          sourceStep: post
+          evidence: *id003
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          quantification: &id005
+            forEach:
+            - variable: i0
+              loopId: children
+              domain: REACHED_ITERATIONS
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step post; original producing condition
+              remains authoritative; effect-producing operation was not reached/issued
+            args: *id002
+            evidence: *id003
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id004
+          sourceStep: post
+          evidence: *id003
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          quantification: *id005
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: RETAINED
+          when:
+            predicate: Within this execution and selected iteration, producing step post; original producing condition
+              remains authoritative; actual described remote effect acknowledged according to this source client;
+              mere HTTP transport success does not establish a different business effect
+            args: *id002
+            evidence: *id003
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id004
+          sourceStep: post
+          evidence: *id003
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          quantification: *id005
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step post; original producing condition
+              remains authoritative; request may have been issued but its described effect is unconfirmed, including
+              timeout/current failure
+            args: *id002
+            evidence: *id003
+          reason: Do not infer remote nonapplication or compensation
+      control:
+        kind: PROPAGATE_FAILURE
+  onEmpty:
+    flow: *id002
+    meaning: Empty children ->zero POSTs, normal return
+  exit:
+    normal: Exhaust collection then next sibling
+    early: Only explicitly modeled break/return
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not executed after failing item
+    completed: Propagate first item exception; later items not executed; already completed effects follow actual
+      transaction/remote boundaries
+  evidence: *id006
+- id: done
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      code: null
+      meaning: All source child POST calls returned; raw business status uninspected
+    background:
+      status: COMPLETED
+      continuationRefs: *id002
+    failures: *id002
+    effectDisposition:
+    - quantification:
+        forEach:
+        - variable: iChild
+          loopId: children
+          domain: COMPLETED_ITERATIONS
+      effectRef:
+        definitionRef: task.send-fodselsmelding-infotrygd
+        effectId: feedPost
+        iterations:
+        - loopId: children
+          index:
+            ref: $quantifiers.iChild
+        executionId: UNKNOWN
+      reason: Remote request acknowledgment; not undone by local worker failure
+      state: RETAINED
+      when:
+        predicate: This child POST returned normally; source raw response business status uninspected
+        args: *id002
+        evidence: &id008
+        - *id007
+      evidence: *id008
+      executionUnresolved: TASK_RUNTIME
+continuations: *id002
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-D16-birth-workers.yaml
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Visible source chains and per-batch control/output/effect checks completed; runtime/wire issues retained,
+      not complete semantic clearance
+unresolved:
+- id: TASK_RUNTIME
+  question: 'Pinned task processing dependency/advice unavailable: worker context, engine transaction/retry/completion
+    persistence unknown'
+  evidenceBoundary: Source task declarations and reachable local implementation
+  blocking: false
+  scope: Do not infer HTTP completion, remote deduplication or precise engine retry
+  next: Provide pinned processing source/runtime configuration
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+scheduleConstructor:
+  fields: JSON fnrBarn unchanged incl duplicates; properties personIdenterBarn=List.toString; optional MDC callId
+    else generated only in nonempty branch; constructor no explicit dedup
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendFødselsmeldingTilInfotrygdTask.kt
+    handler: opprettTask
+    lines:
+      start: 38
+      end: 56

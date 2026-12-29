@@ -1,0 +1,93 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: IN_PROGRESS
+releaseStatus: ANNOTATOR_A_V7_DRAFT_PENDING_INDEPENDENT_REVIEW
+behavior:
+  id: gt.familie-ba-sak.enqueue-post-oppdrag-follow-up
+  projectRef: familie-ba-sak
+  name: Opprette oppfølging etter Oppdrag
+  goal: Ved onCompletion opprette både status- og Bisys-oppfølging som separate tasks.
+  effectScope: LOCAL_STATE
+  triggers:
+  - operationRef: op.task-completion.iverksett-mot-oppdrag-task.on-completion
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+  scenarios:
+  - id: source-proven-main
+    kind: MAIN
+    stateBindings:
+      state1:
+        aggregateRef: Task
+        instanceRef: statusFromOppdragTask
+        stateDimension: lifecycle
+      state2:
+        aggregateRef: Task
+        instanceRef: sendBisysTask
+        stateDimension: lifecycle
+    initialState: &id001
+      state1: NON_EXISTENT
+      state2: NON_EXISTENT
+    steps:
+    - id: transition-1
+      kind: TRANSITION
+      stateRef: state1
+      stateMutationRef: sm-status-from-oppdrag-task-created
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+    - id: transition-2
+      kind: TRANSITION
+      stateRef: state2
+      stateMutationRef: sm-send-bisys-task-created
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+    - id: interaction-1
+      kind: CREATE_TASK
+      interactionRef: oi-familie-prosessering-task-queue-statusfraoppdragtask
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+    - id: interaction-2
+      kind: CREATE_TASK
+      interactionRef: oi-familie-prosessering-task-queue-sendmeldingtilbisystask
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+    finalState:
+      state1: PERSISTED
+      state2: PERSISTED
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+  branchCoverage:
+  - id: source-proven-main
+    condition: Kildebevist hovedgren
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: taskRepository.save(statusFraOppdragTask)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt:60
+    expectedInitialState: *id001
+    effectRefs:
+      stateMutationRefs:
+      - sm-status-from-oppdrag-task-created
+      - sm-send-bisys-task-created
+      interactionRefs:
+      - oi-familie-prosessering-task-queue-statusfraoppdragtask
+      - oi-familie-prosessering-task-queue-sendmeldingtilbisystask
+    disposition: SCENARIO
+    scenarioRefs:
+    - source-proven-main
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+  - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

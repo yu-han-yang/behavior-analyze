@@ -1,0 +1,175 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_V6_DRAFT_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.place-treatment-on-hold
+  projectRef: familie-ba-sak
+  name: Place an active treatment on hold
+  goal: Create an active hold record, move an active treatment from UTREDES to SATT_PÅ_VENT, and extend eligible open task deadlines.
+  triggers:
+  - operationRef: op.http.sett-pa-vent-controller.sett-behandling-pa-vent
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+  scenarios:
+  - id: hold-treatment-and-extend-eligible-tasks
+    kind: MAIN
+    stateBindings: &id001
+      treatment:
+        aggregateRef: Behandling
+        instanceRef: treatmentByPathId
+        stateDimension: status
+      hold:
+        aggregateRef: SettPåVent
+        instanceRef: newTreatmentHold
+        stateDimension: activeLifecycle
+    initialState:
+      treatment: UTREDES
+      hold: NON_EXISTENT
+    steps:
+    - &id002
+      id: persist-active-hold
+      kind: TRANSITION
+      stateRef: hold
+      stateMutationRef: sm.treatment-hold.new.persist-active
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+    - &id003
+      id: mark-treatment-on-hold
+      kind: TRANSITION
+      stateRef: treatment
+      stateMutationRef: sm.treatment.status.place-on-hold
+      from: UTREDES
+      to: SATT_PÅ_VENT
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+    - id: extend-open-task-deadline
+      kind: INTERACTION
+      interactionRef: oi.familie-integrasjoner.update-task-deadline-for-hold
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+    finalState:
+      treatment: SATT_PÅ_VENT
+      hold: ACTIVE
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+  - id: hold-treatment-without-eligible-task
+    kind: ALTERNATIVE
+    stateBindings: *id001
+    initialState:
+      treatment: UTREDES
+      hold: NON_EXISTENT
+    steps:
+    - *id002
+    - *id003
+    finalState:
+      treatment: SATT_PÅ_VENT
+      hold: ACTIVE
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+  - id: reject-invalid-hold-request
+    kind: FAILURE
+    stateBindings: *id001
+    initialState:
+      treatment: UTREDES
+      hold: NON_EXISTENT
+    steps:
+    - id: validate-hold-preconditions
+      kind: VALIDATE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent
+    finalState:
+      treatment: UTREDES
+      hold: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent
+  branchCoverage:
+  - id: valid-active-treatment-with-eligible-task
+    condition: No active hold exists, treatment is active in UTREDES, deadline is valid, and an open task has an id and deadline
+    sourceCondition:
+      kind: ELSE
+      expression: else -> {
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt:268
+    expectedInitialState:
+      treatment: UTREDES
+      hold: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm.treatment-hold.new.persist-active
+      - sm.treatment.status.place-on-hold
+      interactionRefs:
+      - oi.familie-integrasjoner.update-task-deadline-for-hold
+    disposition: SCENARIO
+    scenarioRefs:
+    - hold-treatment-and-extend-eligible-tasks
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+  - id: no-eligible-task-to-update
+    condition: Every local task is missing remotely, lacks a deadline, is closed, or the local task list is empty
+    sourceCondition:
+      kind: PREDICATE
+      expression: gammelOppgave.id == null
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt:261
+    expectedInitialState:
+      treatment: UTREDES
+      hold: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm.treatment-hold.new.persist-active
+      - sm.treatment.status.place-on-hold
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - hold-treatment-without-eligible-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+  - id: hold-precondition-rejected
+    condition: An active hold exists, deadline is in the past, treatment is not UTREDES, or treatment is inactive
+    sourceCondition:
+      kind: PREDICATE
+      expression: if (gammelSettPåVent != null)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt:14
+    expectedInitialState:
+      treatment: UTREDES
+      hold: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-invalid-hold-request
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

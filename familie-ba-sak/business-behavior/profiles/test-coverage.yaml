@@ -1,0 +1,90 @@
+profile: test-coverage
+aspectKey: testing
+content:
+  fixtures:
+    - id: fixture.treatment-under-investigation
+      name: 可暂停调查处理
+      aggregateStates: {agg.behandling: UTREDES}
+      identityBindings: {behandlingId: same across treatment pause record and work item}
+      creationMode: DIRECT
+      evidenceRefs: [ev.pause.test]
+    - id: fixture.pending-decision
+      name: 待审批决定
+      aggregateStates: {agg.behandling: FATTER_VEDTAK, agg.approval: PROPOSED, agg.vedtak: DRAFT}
+      identityBindings: {behandlingId: same across approval treatment and decision}
+      creationMode: DIRECT
+      evidenceRefs: [ev.decision.test]
+    - id: fixture.reconciliation-batch
+      name: 待运行对账批次
+      aggregateStates: {agg.reconciliation-batch: LEDIG, agg.reconciliation-chunk: PENDING}
+      identityBindings: {transaksjonsId: same across start data and finish tasks}
+      creationMode: DIRECT
+      evidenceRefs: [ev.reconciliation.test]
+    - id: fixture.incoming-journal
+      name: 待归档来文
+      aggregateStates: {agg.external-journalpost: ANY, agg.external-work-item: OPEN}
+      identityBindings: {journalpostId: request and local link, oppgaveId: request and external task}
+      creationMode: DIRECT
+      evidenceRefs: [ev.journal.test]
+  testCases:
+    - id: test.pause-and-resume
+      name: 暂停与恢复状态迁移
+      subjectRefs: [B03, B04, tr.behandling.pause, tr.behandling.resume]
+      fixtureRefs: [fixture.treatment-under-investigation]
+      steps: [pause a UTREDES treatment with future deadline, assert SATT_PÅ_VENT, resume it, assert UTREDES and inactive pause]
+      oracle: treatment state pause active flag and updated work-item deadline
+      evidenceRefs: [ev.pause.test]
+    - id: test.decision-branches
+      name: 决定批准与驳回分支
+      subjectRefs: [B06, tr.behandling.approve, tr.behandling.reject]
+      fixtureRefs: [fixture.pending-decision]
+      steps: [approve and assert implementation step, reject and assert return to submit step]
+      oracle: next step treatment state approval result and decision draft lifecycle
+      evidenceRefs: [ev.decision.test]
+    - id: test.incoming-journal
+      name: 来文关联与校验
+      subjectRefs: [B09, tr.journal-link.create]
+      fixtureRefs: [fixture.incoming-journal]
+      steps: [archive valid journal request, assert links, exercise missing received date and cross-case validation]
+      oracle: local links external calls and functional errors
+      evidenceRefs: [ev.journal.test]
+    - id: test.reconciliation-chunks
+      name: 对账数据块状态
+      subjectRefs: [B10, tr.chunk.send, tr.batch.finish-from-claimed]
+      fixtureRefs: [fixture.reconciliation-batch]
+      steps: [create chunk tasks, send data chunks, rerun handlers, finish after all chunks are sent]
+      oracle: task counts erSendt flags and final batch status
+      evidenceRefs: [ev.reconciliation.test]
+  coverageClaims:
+    - id: coverage.pause-transitions
+      name: 暂停迁移与失败判别覆盖
+      testCaseRefs: [test.pause-and-resume]
+      subjectRefs: [B03, B04]
+      dimension: STATE_TRANSITION
+      status: COVERED
+      sourceDiscriminator: SettPåVentServiceTest
+      evidenceRefs: [ev.pause.test]
+    - id: coverage.decision-outcomes
+      name: 审批主要结果覆盖
+      testCaseRefs: [test.decision-branches]
+      subjectRefs: [B06]
+      dimension: OUTCOME_ASSERTED
+      status: COVERED
+      sourceDiscriminator: BeslutteVedtakTest
+      evidenceRefs: [ev.decision.test]
+    - id: coverage.journal-required-flow
+      name: 来文本地关联路径覆盖
+      testCaseRefs: [test.incoming-journal]
+      subjectRefs: [B09]
+      dimension: REQUIRED_FLOW
+      status: PARTIAL
+      sourceDiscriminator: external partial failure ordering is not fully asserted
+      evidenceRefs: [ev.journal.test]
+    - id: coverage.reconciliation-state
+      name: 对账数据块状态覆盖
+      testCaseRefs: [test.reconciliation-chunks]
+      subjectRefs: [B10]
+      dimension: STATE_TRANSITION
+      status: COVERED
+      sourceDiscriminator: KonsistensavstemmingTest
+      evidenceRefs: [ev.reconciliation.test]

@@ -1,0 +1,66 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: IN_PROGRESS
+releaseStatus: ANNOTATOR_A_V7_DRAFT_PENDING_INDEPENDENT_REVIEW
+behavior:
+  id: gt.familie-ba-sak.finalize-treatment
+  projectRef: familie-ba-sak
+  name: Ferdigstille behandling
+  goal: Flytte en iverksettende behandling til AVSLUTTET og oppdatere tilhørende fagsak.
+  effectScope: LOCAL_STATE
+  triggers:
+  - operationRef: op.task-handler.ferdigstill-behandling-task.do-task
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+  scenarios:
+  - id: source-proven-main
+    kind: MAIN
+    stateBindings:
+      state1:
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: status
+    initialState: &id001
+      state1: IVERKSETTER_VEDTAK
+    steps:
+    - id: transition-1
+      kind: TRANSITION
+      stateRef: state1
+      stateMutationRef: sm-treatment-finalized
+      from: IVERKSETTER_VEDTAK
+      to: AVSLUTTET
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterStatusPåBehandling
+    finalState:
+      state1: AVSLUTTET
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+  branchCoverage:
+  - id: source-proven-main
+    condition: Kildebevist hovedgren
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: behandlingService.oppdaterStatusPåBehandling(behandlingId = behandling.id, status = BehandlingStatus.AVSLUTTET)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt:60
+    expectedInitialState: *id001
+    effectRefs:
+      stateMutationRefs:
+      - sm-treatment-finalized
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - source-proven-main
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

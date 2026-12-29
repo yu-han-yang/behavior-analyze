@@ -1,0 +1,767 @@
+dslVersion: 0.2.0
+kind: Endpoint
+id: op.http.behandling-steg-controller.valider-behandlingsresultat
+method: GET
+routes:
+- /api/behandlinger/{behandlingId}/steg/behandlingsresultat/valider
+purpose: Run result prevalidation only and return true; no genericstep treatmentaccess/status/progression call
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+  handler: BehandlingStegController.validerBehandlingsresultat
+  lines:
+    start: 81
+    end: 103
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: behandlingId
+  location: PATH
+  name: behandlingId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: behandlingId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+    handler: validerBehandlingsresultat
+    lines:
+      start: 81
+      end: 103
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+      handler: validerBehandlingsresultat
+      lines:
+        start: 81
+        end: 103
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+    handler: validerBehandlingsresultat
+    lines:
+      start: 81
+      end: 103
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+    handler: validerBehandlingsresultat
+    lines:
+      start: 81
+      end: 103
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Ressurs<Boolean>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Run result prevalidation only and return true; no genericstep treatmentaccess/status/progression call
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+    handler: validerBehandlingsresultat
+    lines:
+      start: 81
+      end: 103
+- id: valid
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: Boolean
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Actual payload true; failures throw, no false response branch
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+    handler: validerBehandlingsresultat
+    lines:
+      start: 81
+      end: 103
+flow:
+- id: entry
+  kind: ACTION
+  action: READ
+  target: azuread validation and body/path binding; role interceptor accepts SYSTEM or >=VEILEDER, rejects UKJENT
+    with sendError403 before handler
+  with: {}
+  evidence:
+  - &id001
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+    handler: validerBehandlingsresultat
+    lines:
+      start: 81
+      end: 103
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: preHandle
+    lines:
+      start: 17
+      end: 31
+  details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+    UNKNOWN
+- id: roleContext
+  kind: ACTION
+  action: READ
+  target: 'SikkerhetContext.hentHøyesteRolletilgangForInnloggetBruker: NAVident missing/context failure -> VL; VL
+    -> SYSTEM; else groups BESLUTTER, SAKSBEHANDLER, VEILEDER, UKJENT in order'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: hentHøyesteRolletilgangForInnloggetBruker
+    lines:
+      start: 71
+      end: 82
+- id: roleDenied
+  kind: DECISION
+  condition:
+    predicate: highestRole.nivå < VEILEDER.nivå
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: verifiserHarTilgangTilHandling
+      lines:
+        start: 33
+        end: 43
+  then:
+  - id: roleFailure
+    kind: END
+    result:
+      http:
+        status: 403
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Minimum VEILEDER not met
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Minimum VEILEDER not met
+        step: roleFailure
+        exception: RolleTilgangskontrollFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: verifiserHarTilgangTilHandling
+          lines:
+            start: 33
+            end: 43
+      effectDisposition: []
+    raise:
+      type: RolleTilgangskontrollFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: verifiserHarTilgangTilHandling
+        lines:
+          start: 33
+          end: 43
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: treatmentCreated
+  kind: ACTION
+  action: READ
+  target: Load the required treatment by the path id; a missing treatment fails before validation-step lookup.
+  with:
+    id:
+      ref: $endpoint.inputs.behandlingId
+  evidence:
+  - *id001
+  result:
+    treatment:
+      type: Behandling
+  
+- id: resultStep
+  kind: ACTION
+  action: SYNC_CALL
+  target: stegService.hentBehandlingSteg selects the first configured step of type BEHANDLINGSRESULTAT from the injected step list; the controller then casts the nullable value to BehandlingsresultatSteg. A missing or wrong-type step fails before preValiderSteg; the step is not selected from the loaded treatment.
+  with:
+    stepType:
+      literal: BEHANDLINGSRESULTAT
+  evidence:
+  - *id001
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: StegService.hentBehandlingSteg
+    lines:
+      start: 563
+      end: 565
+  result:
+    step:
+      type: BehandlingsresultatSteg
+      nullable: false
+      semantics: First configured matching step after controller cast.
+- id: preAutomaticSkip
+  kind: DECISION
+  condition:
+    predicate: '!treatment.erSatsendring() &&treatment.skalBehandlesAutomatisk'
+    args:
+    - ref: $steps.treatmentCreated.result.treatment
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+      handler: preValiderSteg
+      lines:
+        start: 57
+        end: 102
+  then:
+  - id: preSkip
+    kind: ACTION
+    action: COMPUTE
+    target: Return from prevalidator; actual execute body may still run later in caller
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+      handler: preValiderSteg
+      lines:
+        start: 57
+        end: 102
+  else:
+  - id: prePersons
+    kind: ACTION
+    action: READ
+    target: Required active basis applicant/children; source applicant selection
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+      handler: preValiderSteg
+      lines:
+        start: 57
+        end: 102
+    result:
+      persons:
+        type: List<PersonEnkel>
+  - id: preChildValidationRequired
+    kind: DECISION
+    condition:
+      predicate: type!=TEKNISK_ENDRING &&type!=MIGRERING_FRA_INFOTRYGD_OPPHØRT
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+        handler: preValiderSteg
+        lines:
+          start: 57
+          end: 102
+    then:
+    - id: preAssessment
+      kind: ACTION
+      action: READ
+      target: VilkårService.hentVilkårsvurderingThrows active required ?:Feil
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+        handler: preValiderSteg
+        lines:
+          start: 57
+          end: 102
+    - id: preChildConditions
+      kind: ACTION
+      action: COMPUTE
+      target: 'validerBarnasVilkår sequential eachchild then all matching-conditionrows: fulfilled&&FOMnull error;
+        FOMbeforebirth error regardlessresult; UNDER18 FOM>birth+18 &&!explicitrejection error. Collect all errormessages
+        then throwFunksjonellFeil; nullFOM skipotherchecks; no requiredcondition-presence guard here.'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+        handler: validerBarnasVilkår
+        lines:
+          start: 349
+          end: 377
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: preAward
+    kind: ACTION
+    action: READ
+    target: BeregningService.hentTilkjentYtelseForBehandling ->repository.findByBehandling nonnullable; absentrecord
+      exception dependsSpringData
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+      handler: preValiderSteg
+      lines:
+        start: 57
+        end: 102
+    result:
+      award:
+        type: TilkjentYtelse
+  - id: preSats
+    kind: DECISION
+    condition:
+      predicate: treatment.erSatsendring()
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+        handler: preValiderSteg
+        lines:
+          start: 57
+          end: 102
+    then:
+    - id: prePriorSats
+      kind: ACTION
+      action: READ
+      target: Previousdecided required ?:Funks; readpriorgrants; groupcurrent/prior byactor/type andouterjoin timelines;
+        newonly/prioronly ->Feil, changedpercent/type ->Feil; forces.perioder() forlazyerrors; amount changes allowed
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+        handler: validerSatsendring
+        lines:
+          start: 201
+          end: 217
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+        handler: validerAtSatsendringKunOppdatererSatsPåEksisterendePerioder
+        lines:
+          start: 60
+          end: 85
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: preAmountTimeline
+    kind: ACTION
+    action: COMPUTE
+    target: Award.tilTidslinjeMedAndeler ->periodsegments; persegment applicantgrants then eachchildgrants; librarytimeline
+      overlap/serialization details bounded by pinneddependency absent
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+      handler: validerAtTilkjentYtelseHarFornuftigePerioderOgBeløp
+      lines:
+        start: 141
+        end: 163
+    result:
+      segments:
+        type: List<LocalDateSegment<List<AndelTilkjentYtelse>>>
+  - id: preAmounts
+    kind: LOOP
+    over:
+      ref: $steps.preAmountTimeline.result.segments
+    item: item
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: preMaxAmount
+      kind: ACTION
+      action: COMPUTE
+      target: Forapplicant+children validate count <= caseBARN_ENSLIG?2:child1:2; maxamount caseBARN_ENSLIG=maxordinary+maxextended,
+        elsechildmaxordinary, applicantmaxextended+maxsmallchild; ratesfromSatsService fullstaticlist, missingrequiredtype->error,
+        unsupportedpersonType->Feil; sum.kalkulertUtbetalingsbeløp>max ->UtbetalingsikkerhetFeil. Empty persongrants
+        valid, no minamount/percentage assertion here.
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+        handler: TilkjentYtelseValidering
+        lines:
+          start: 1
+          end: 299
+    onEmpty:
+      flow: []
+      meaning: No items evaluated; continue to next sibling
+    exit:
+      normal: After last item, continue
+      early: No source break unless explicit body control
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: Not evaluated
+      completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+      handler: TilkjentYtelseValidering
+      lines:
+        start: 1
+        end: 299
+  - id: preLinkedChanges
+    kind: ACTION
+    action: READ
+    target: 'AndelerTilkjentYtelseOgEndreteUtbetalingerService.finnEndreteUtbetalingerMedAndeler...: pair overlap
+      .periode filledvalidator maythrow before catch; mapperiod/reason validators eachcatchFunks->copy(andeler=[]),
+      otherspropagate'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+      handler: preValiderSteg
+      lines:
+        start: 57
+        end: 102
+    sourceTrace:
+      evidenceId: SHARED_PAYMENT_RESPONSE
+      status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+      owner: domain_endpoints
+      notAnIndependentEndpointDefinition: true
+      scope:
+      - finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+      - finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+      - mapTilUtbetalingsperioder
+      - called source validators/timeline transformations
+      orderedFacts:
+      - order: 1
+        action: Both public @Transactional methods read grants for behandlingId and change rows by behandlingId,
+          then construct in-memory combinator
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: fun finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+          lines:
+            start: 22
+            end: 29
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: private fun lagKombinator
+          lines:
+            start: 47
+            end: 52
+      - order: 2
+        action: Per grant/per change pairing filters overlaps with left-to-right short circuit actor equality ->
+          change fom nonnull -> change tom nonnull -> change.periode overlaps grant period
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: private fun overlapper
+          lines:
+            start: 86
+            end: 95
+        failure: change.periode invokes validerUtfyltEndring BEFORE downstream catch wrappers. Thus even FunksjonellFeil
+          may escape during pairing.
+      - order: 3
+        action: Change-list method maps each paired change through period validator then reason validator, each
+          within utenAndelerVedValideringsfeil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: fun finnEndreteUtbetalingerMedAndelerTilkjentYtelse
+          lines:
+            start: 27
+            end: 50
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: private fun EndretUtbetalingAndelMedAndelerTilkjentYtelse.utenAndelerVedValideringsfeil
+          lines:
+            start: 161
+            end: 169
+        branches:
+          validatorReturns: same wrapper
+          FunksjonellFeil: copy(andeler=emptyList()) only; persisted record/links not changed
+          otherException: Uncaught, abort current read and no partial response
+        sequence: Second callback runs even if first cleared links; active vilkår repository argument evaluated
+          before reason validator's possible early null-reason return
+      - order: 4
+        action: mapTilUtbetalingsperioder groups by actor/type, maps grant periods to month timelines, combines
+          all timelines, filters null/empty contents, maps each resulting interval
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+          handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+          lines:
+            start: 74
+            end: 97
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Opphørsperiode.kt
+          handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.tilKombinert
+          lines:
+            start: 83
+            end: 100
+      - order: 5
+        action: Period output contains converted first/last dates, grant types, sum of calculated monthly amounts,
+          count of distinct actors found among children, and details
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+          handler: fun List<AndelTilkjentYtelseMedEndreteUtbetalinger>.mapTilUtbetalingsperioder
+          lines:
+            start: 74
+            end: 97
+        details: Each grant actor must match a source applicant/child; first match used; missing -> IllegalStateException
+          abort. erPåvirketAvEndring=isNotEmpty; endringsårsak=singleOrNull()?.årsak (multiple ->null); RestPerson
+          mapper invoked
+        detailEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt
+          handler: fun Collection<AndelTilkjentYtelseMedEndreteUtbetalinger>.lagUtbetalingsperiodeDetaljer
+          lines:
+            start: 107
+            end: 123
+      validation:
+        filled:
+          rules:
+          - 'Required fields short-circuit: person, prosent, fom, tom, årsak, søknadstidspunkt, begrunnelse nonnull/nonempty'
+          - fom <= tom
+          - DELT_BOSTED -> agreement date nonnull
+          failure: FunksjonellFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+            handler: fun validerUtfyltEndring
+            lines:
+              start: 88
+              end: 120
+        period:
+          rules:
+          - Run filled validation
+          - Filter same actor grants and get min stønadFom/max stønadTom
+          - Missing extent OR requested fom before min OR requested tom after max -> FunksjonellFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: fun validerPeriodeInnenforTilkjentytelse
+            lines:
+              start: 59
+              end: 84
+        reason:
+          'null': Early return from validator only
+          DELT_BOSTED: Missing assessment/person -> [] then containment fails; applicant aggregates fulfilled DELT_BOSTED
+            assessments across persons, groups and merges overlapping intervals; child requires exactly one matching
+            person-result (single failure not caught as FunksjonellFeil). Convert dates, skip missing fom/reversed
+            range; merge adjacent month ranges; requested full change period must fit any merged range.
+          ETTERBETALING_3ÅR: prosent !=0 -> FunksjonellFeil; else tom after request/fallback treatment-created/fallback
+            today minus3years YearMonth ->FunksjonellFeil
+          ALLEREDE_UTBETALT: tom after current YearMonth ->FunksjonellFeil
+          ENDRE_MOTTAKER: fom before current YearMonth ->FunksjonellFeil; then tom same-or-before current YearMonth
+            ->FunksjonellFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: fun validerÅrsak(
+            lines:
+              start: 90
+              end: 121
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: private fun validerEndreMottaker
+            lines:
+              start: 126
+              end: 138
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: private fun validerEtterbetaling3År
+            lines:
+              start: 144
+              end: 168
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: internal fun validerDeltBosted
+            lines:
+              start: 166
+              end: 194
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: fun finnDeltBostedPerioder
+            lines:
+              start: 307
+              end: 354
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+            handler: fun finnTilOgMedDato
+            lines:
+              start: 378
+              end: 397
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+            handler: fun hentGyldigEtterbetalingFom
+            lines:
+              start: 41
+              end: 44
+      timeline:
+        empty: No timelines -> fraOgMed null -> empty time range -> empty mapped/folded periods -> empty payment
+          result
+        first: Construct first period from first timepoint with content
+        middle: Adjacent equal-content timepoints extend previous period; changed/nonadjacent content starts a new
+          period
+        last: Last period retained by fold; no extra flush required
+        validation: perioder caches sorted intervals and rejects start>end, invalid infinite middle endpoints, and
+          overlapping adjacent intervals with TidslinjeFeilException (IllegalStateException)
+        failure: Uncaught arithmetic/date/timeline/person-matching errors abort mapping. No partial payload response.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/tidsrom/Tidsrom.kt
+          handler: 'fun <T : Tidsenhet> Iterable<Tidslinje<*, T>>.tidsrom'
+          lines:
+            start: 46
+            end: 51
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeFraTidspunkt.kt
+          handler: 'fun <T : Tidsenhet, I> Iterable<Tidspunkt<T>>.tidslinjeFraTidspunkt'
+          lines:
+            start: 13
+            end: 27
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/Tidslinje.kt
+          handler: protected open fun valider
+          lines:
+            start: 31
+            end: 78
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/komposisjon/TidslinjeKombinator.kt
+          handler: 'fun <I, R, T : Tidsenhet> Collection<Tidslinje<I, T>>.kombiner'
+          lines:
+            start: 66
+            end: 75
+      effects:
+        localPersistence: NONE in these method bodies and source helper chain; wrapper copy and DTO mutation are
+          in memory
+        external: NONE in grant/change repository and pure timeline/validation chain; RestPerson mapper inspected
+          by root
+        transaction: Injected public methods have default @Transactional; reads may join caller or own transaction
+          depending actual proxy. Caught FunksjonellFeil here does not itself represent DB delete or compensation;
+          no blanket rollback inference.
+      handoff: Root incorporates these facts into endpoint response flows; no separate Endpoint/CALL/Behavior generated.
+      externalReview:
+        status: NOT_REQUESTED
+        evidence: null
+    result:
+      changes:
+        type: List<EndretUtbetalingAndelMedAndelerTilkjentYtelse>
+    evidenceRef: reviews/stage-1-shared-payment-response.yaml
+  - id: preAllFilled
+    kind: ACTION
+    action: COMPUTE
+    target: runCatching entire foreach validerUtfyltEndring catches Throwable and rethrows fixedFunksjonellFeil;
+      then anywrapper.andeler.empty ->FunksjonellFeil
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: EndretUtbetalingAndelValidering
+      lines:
+        start: 1
+        end: 397
+  - id: preSharedResidence
+    kind: ACTION
+    action: COMPUTE
+    target: Filter DELT_BOSTED, then eachwrapper linked toanyextendedgrant; require another DIFFERENT-ID DELT_BOSTED
+      change containing wholeperiod elseFunks. Despite functionname source DOESNOTcompareprosent or actor; do not
+      claim samepercentage validation.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: validerAtDetFinnesDeltBostedEndringerMedSammeProsentForUtvidedeEndringer
+      lines:
+        start: 210
+        end: 235
+  - id: prePeriodReason
+    kind: ACTION
+    action: COMPUTE
+    target: For eachchange validate fullfields +rangewithin sameactor grantmin/max; then source reason validators
+      with activeassessment query. DeltBosted containment, ETTERBETALING_3ÅR percent0/cutoff, ALLEREDE_UTBETALT
+      tom<=month, ENDRE_MOTTAKER fom>=month &&tom>month. No catch at this finalprestage.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt
+      handler: EndretUtbetalingAndelValidering
+      lines:
+        start: 1
+        end: 397
+    evidenceRef: reviews/stage-1-shared-payment-response.yaml
+  - id: preMigrationDate
+    kind: DECISION
+    condition:
+      predicate: cause==ENDRE_MIGRERINGSDATO
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+        handler: preValiderSteg
+        lines:
+          start: 57
+          end: 102
+    then:
+    - id: preAlreadyClosed
+      kind: DECISION
+      condition:
+        predicate: status==AVSLUTTET
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+          handler: preValiderSteg
+          lines:
+            start: 57
+            end: 102
+      then:
+      - id: preClosedSkip
+        kind: ACTION
+        action: COMPUTE
+        target: Return frommigrationfinancialguard only
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+          handler: preValiderSteg
+          lines:
+            start: 57
+            end: 102
+      else:
+      - id: preMigrationChanges
+        kind: ACTION
+        action: COMPUTE
+        target: BeregningService comparecurrent vs previousimplemented paymenttimelines; priorgrant minFOM ?:TIDENES_ENDE.YearMonth.
+          Force periods; if any trueperiod whose TOM>=priorMinFOM ->FunksjonellFeil (not FOMstrictafter). Previousnone/empty
+          mayretaininfinitefallback.
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSteg.kt
+          handler: validerIngenEndringIUtbetalingEtterMigreringsdatoenTilForrigeIverksatteBehandling
+          lines:
+            start: 184
+            end: 200
+        evidenceRef: reviews/stage-1-shared-simulation.yaml
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: ok
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return true after actual prevalidator normalreturn (automatic nonrate branch skips checks)
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition: []
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-A-final.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-A-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: External Ressurs/DTO declaration, JSON wrapper fields and exact wire serialization, framework binding/proxy/cache
+    ordering depend on missing pinned dependencies.
+  evidenceBoundary: Repository sources and call sites traced; build metadata/dependency sources unavailable
+  blocking: true
+  scope: Downstream JSON field binding and runtime library guarantees
+  allowed: Source-declared request/response types and explicit repository control flow
+  forbidden: Assume /data or dependency fields; infer transaction activation from annotation alone
+  next: Supply pinned dependencies or actual wire/proxy configuration evidence
+  status: OPEN
+failureBoundary:
+  mapping: JwtTokenUnauthorizedException401; RolleTilgangskontrollFeil403; Feil/FunksjonellFeil use their httpStatus
+    (default200); RessursException passes remote status/body; Forbidden403; uncaught generic Exception500
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 1
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 1
+      end: 99
+evidenceRefs:
+- reviews/stage-1-shared-payment-response.yaml
+- reviews/stage-1-shared-simulation.yaml
+authorization: Globalazuread+roleinterceptor and explicitVEILEDER role; this GETdoes NOT invoke TilgangService.validerTilgangTilBehandling
+  nor genericrunner, despitecontrollercomment.

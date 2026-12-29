@@ -1,0 +1,33 @@
+profile: resilience
+aspectKey: resilience
+content:
+  retryPolicies:
+    - id: retry.payment-status
+      name: 支付状态任务重试
+      maxAttempts: 100
+      backoff: PT1M during first hour then PT15M for LAGT_PÅ_KØ
+      retryOn: [queued payment status, retryable task exceptions]
+      exhaustedOutcomeRef: outcome.implementation.manual
+      idempotencyPolicyRef: idempotency.payment-command
+      evidenceRefs: [ev.payment-status.task, ev.payment-status.step]
+    - id: retry.reconciliation-finish
+      name: 对账结束任务重试
+      maxAttempts: 10
+      backoff: PT15M while unsent chunks remain
+      retryOn: [DataChunk erSendt is false]
+      exhaustedOutcomeRef: outcome.reconciliation.pending
+      evidenceRefs: [ev.reconciliation.finish-task]
+    - id: retry.standard-task-three
+      name: 常规外部效果任务重试
+      maxAttempts: 3
+      backoff: processering default backoff
+      retryOn: [technical task failure]
+      evidenceRefs: [ev.payment.task, ev.letter-journal.task, ev.finish.task]
+  fallbacks:
+    - id: fallback.journal-already-completed
+      name: 来文已完成恢复
+      triggerConditions: 外部更新或完成失败后，重新查询来文状态为 FERDIGSTILT。
+      actionRef: op.external.oppgave.complete
+      resultSemantics: 将外部来文视为已成功完成，并补做关联工作任务完成。
+      degradedOutcomeRef: outcome.journal.recovered
+      evidenceRefs: [ev.journal.service]

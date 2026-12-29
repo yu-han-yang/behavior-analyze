@@ -1,0 +1,134 @@
+behavior:
+  id: B11
+  name: 执行自动费率变更
+  goal: 对持续案件建立唯一费率运行，判定是否可自动处理，并记录已接受、已完成或被开放处理阻塞的终态。
+  trigger: op.task.rate-change
+  services: [svc.familie-ba-sak]
+  aggregates: [agg.fagsak, agg.rate-run, agg.behandling]
+  initialState: {agg.fagsak: LØPENDE}
+
+  chain:
+    - id: start-rate-run
+      transition:
+        ref: tr.rate-run.start
+        aggregate: agg.rate-run
+        from: ABSENT
+        to: STARTED
+        operation: op.task.rate-change
+        effect: 为案件和费率时点创建唯一运行记录。
+      evidence: [ev.rate.service, ev.rate.entity, ev.rate.schema]
+    - require:
+        condition: 案件处于 LØPENDE，并满足该费率时点的自动处理条件。
+        aggregate: agg.fagsak
+        invariant: inv.fagsak.rate-change-running
+      evidence: [ev.rate.service]
+    - action:
+        description: 必要时按功能开关将可兼容的开放处理置于机器等待，并创建自动费率变更处理。
+      evidence: [ev.rate.service, ev.config, ev.rate.test]
+    - createTask:
+        operation: op.task.implement-payment
+        interaction: ix.ba-task-payment
+        purpose: 自动处理完成前置步骤后排队后续决定执行链。
+      evidence: [ev.rate.service]
+    - id: complete-rate-run
+      transition:
+        ref: tr.rate-run.complete
+        aggregate: agg.rate-run
+        from: STARTED
+        to: COMPLETED
+        operation: op.task.rate-change
+        effect: 下游执行已接受后记录 ferdigTidspunkt。
+      evidence: [ev.rate.service]
+    - return: outcome.rate-change.accepted
+      evidence: [ev.rate.service]
+
+  alternatives:
+    - id: already-up-to-date
+      name: 案件已按目标费率更新
+      when: 最新处理已经反映目标费率时点，无需创建新处理。
+      chain:
+        - transition:
+            ref: tr.rate-run.start
+            aggregate: agg.rate-run
+            from: ABSENT
+            to: STARTED
+            operation: op.task.rate-change
+            effect: 建立本次唯一运行记录。
+          evidence: [ev.rate.service]
+        - id: complete-noop-rate-run
+          transition:
+            ref: tr.rate-run.complete
+            aggregate: agg.rate-run
+            from: STARTED
+            to: COMPLETED
+            operation: op.task.rate-change
+            effect: 不创建处理，直接记录完成时间。
+          evidence: [ev.rate.service]
+        - return: outcome.rate-change.noop
+          evidence: [ev.rate.service]
+
+    - id: open-treatment-blocks
+      name: 开放处理阻塞自动费率变更
+      when: 存在不允许机器暂停或不能兼容费率变更的开放处理。
+      chain:
+        - transition:
+            ref: tr.rate-run.start
+            aggregate: agg.rate-run
+            from: ABSENT
+            to: STARTED
+            operation: op.task.rate-change
+            effect: 建立本次唯一运行记录。
+          evidence: [ev.rate.service]
+        - id: evaluate-open-treatment
+          require:
+            condition: 开放处理必须满足机器暂停开关与兼容性规则。
+            aggregate: agg.behandling
+          evidence: [ev.rate.service, ev.config, ev.rate.test]
+        - transition:
+            ref: tr.rate-run.block
+            aggregate: agg.rate-run
+            from: STARTED
+            to: BLOCKED
+            operation: op.task.rate-change
+            effect: 保存具体 SatskjøringFeiltype，不创建新费率处理。
+          evidence: [ev.rate.service, ev.rate.entity]
+        - return: outcome.rate-change.blocked
+          evidence: [ev.rate.service]
+
+  outcomes:
+    - id: outcome.rate-change.accepted
+      kind: ACCEPTED
+      paths: [main]
+      result: 自动费率处理已创建并交给后续决定执行链。
+      observable: Satskjøring 有 ferdigTidspunkt，新处理及任务可查询。
+      finalState: {agg.fagsak: LØPENDE, agg.rate-run: COMPLETED}
+      evidence: [ev.rate.service, ev.rate.test]
+    - id: outcome.rate-change.noop
+      kind: SUCCESS
+      paths: [already-up-to-date]
+      result: 案件无需变更，运行记录正常完成。
+      observable: Satskjøring 已完成且没有新增处理。
+      finalState: {agg.fagsak: LØPENDE, agg.rate-run: COMPLETED}
+      evidence: [ev.rate.service]
+    - id: outcome.rate-change.blocked
+      kind: BUSINESS_FAILURE
+      paths: [open-treatment-blocks]
+      result: 自动费率变更未创建新处理，阻塞原因已持久化。
+      observable: Satskjøring.feiltype 指明开放处理或开关阻塞原因。
+      finalState: {agg.fagsak: LØPENDE, agg.rate-run: BLOCKED}
+      failure:
+        failingStep: evaluate-open-treatment
+        discriminator: AutovedtakSatsendringService stores SatskjøringFeiltype
+        condition: 开放处理不能安全进入机器等待。
+        violatedRule: 费率变更不能与不兼容的活动处理并行执行。
+      evidence: [ev.rate.service, ev.rate.test]
+
+  bindings:
+    - id: binding.rate-case-period
+      from: trigger.task.payload.fagsakId+satsTidspunkt
+      to: start-rate-run.aggregate.fagsakId+satsTidspunkt
+      meaning: 运行唯一性、资格判断和自动处理使用同一案件与费率时点。
+      evidence: [ev.rate.task, ev.rate.service, ev.rate.schema]
+  invariants: [inv.fagsak.rate-change-running, inv.rate-run.unique-case-period]
+  evidence: [ev.rate.task, ev.rate.service, ev.rate.entity, ev.rate.test]
+  confidence: HIGH

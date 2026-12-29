@@ -1,0 +1,384 @@
+dslVersion: 0.2.0
+kind: Endpoint
+id: op.http.test-verktoy-controller.utfor-satsendring-pa-fagsak
+method: GET
+routes:
+- /internal/test-satsendring/{fagsakId}
+- /testverktoy/test-satsendring/{fagsakId}
+purpose: In preprod/dev, unconditionally persist active-source-month rate task and Satskjøring for supplied case;
+  other profiles no-op success.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+  handler: TestVerktøyController.utførSatsendringPåFagsak
+  lines: &id001
+    start: 64
+    end: 73
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions: &id010 []
+  unresolved:
+  - DEPENDENCY_RUNTIME
+  - RESPONSE_WIRE
+  - WORKER_TRACE
+inputs:
+- id: case
+  location: PATH
+  name: fagsakId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt
+      handler: TestVerktøyController.utførSatsendringPåFagsak
+      lines: *id001
+  semantics: No endpoint case access/existence/eligibility check before task save
+  evidence: *id002
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal response
+  semantics: 200 both enabled/disabled
+  evidence: *id002
+- id: body
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Ressurs<String>
+  nullable: false
+  availableWhen: Normal response
+  semantics: Text echoes requested case only; no task/created treatment ID
+  evidence: *id002
+flow:
+- id: environment
+  kind: ACTION
+  action: COMPUTE
+  target: EnvService activeProfiles.any equals named profile; erDev=dev || postgres || dev-postgres-preprod; each
+    OR/any left-to-right short circuit
+  with: &id004 {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/EnvService.kt
+    handler: EnvService
+    lines:
+      start: 9
+      end: 15
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/miljø/EnvironmentConfig.kt
+    handler: EnvironmentConfig
+    lines:
+      start: 5
+      end: 5
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/miljø/Profil.kt
+    handler: Profil
+    lines:
+      start: 3
+      end: 10
+  result:
+    preprod: &id003
+      type: Boolean
+      nullable: false
+    dev: *id003
+    prod: *id003
+- id: enabledEnvironment
+  kind: DECISION
+  condition:
+    any:
+    - ref: $steps.environment.result.preprod
+    - ref: $steps.environment.result.dev
+  then:
+  - id: activeMonth
+    kind: ACTION
+    action: COMPUTE
+    target: StartSatsendring.hentAktivSatsendringstidspunkt -> fixed YearMonth.of(2023,7)
+    with: *id004
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+      handler: StartSatsendring
+      lines:
+        start: 165
+        end: 176
+    result:
+      month:
+        type: YearMonth literal2023-07
+        nullable: false
+  - id: oneTransaction
+    kind: TRANSACTION
+    manager: UNKNOWN default transaction manager
+    propagation: REQUIRES_NEW
+    scope: One case Satskjøring+task save via cross-bean OpprettTaskService; caller loop earlier invocations independent
+    begin: Cross-bean annotated public method; interception requires configured proxy
+    commit: Normal return follows transaction completion or participation in existing transaction; commit can fail
+    rollback: Spring default runtime exception/Error rollback; checked exceptions/configuration and task-store participation
+      require pinned dependencies; caught exceptions do not automatically erase already committed remote effects
+    body:
+    - id: oneInsertRecord
+      kind: ACTION
+      action: WRITE
+      target: satskjøringRepository.save(Satskjøring(fagsakId,satsTidspunkt)); fagsakId unique, no existence/access/eligibility
+        precheck here
+      with:
+        fagsakId: &id006
+          ref: $endpoint.inputs.case
+        satsTidspunkt: &id007
+          ref: $steps.activeMonth.result.month
+      evidence: &id005
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+        handler: OpprettTaskService
+        lines:
+          start: 118
+          end: 119
+      result:
+        record:
+          type: Satskjøring
+          nullable: false
+      localEffects:
+      - id: oneSatsRecord
+        target: Satskjøring
+        action: INSERT
+        when: Every unconditionally scheduled case invocation
+        evidence: *id005
+        phase: PENDING_COMMIT
+    - id: oneNewCallId
+      kind: ACTION
+      action: COMPUTE
+      target: Generate IdUtils.generateId, save original MDC callId, override callback; finally restore original
+        or remove absent key even failure
+      with: *id004
+      evidence: &id009
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+        handler: OpprettTaskService
+        lines:
+          start: 160
+          end: 172
+      result:
+        callId:
+          type: String
+          nullable: false
+        originalMdc:
+          type: String or absent
+          nullable: false
+    - id: oneConstructTask
+      kind: ACTION
+      action: COMPUTE
+      target: Task(type=satsendring,payload JSON SatsendringTaskDto(fagsakId,satsTidspunkt),properties fagsakId.toString);
+        task constructor captures callback MDC context
+      with:
+        fagsakId: *id006
+        satsTidspunkt: *id007
+        callId:
+          ref: $steps.oneNewCallId.result.callId
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+        handler: OpprettTaskService
+        lines:
+          start: 121
+          end: 128
+      result:
+        task:
+          type: Task<SatsendringTaskDto>
+          nullable: false
+    - id: oneSaveTask
+      kind: ASYNC_SCHEDULE
+      continuationRef: task.satsendring
+      with:
+        task:
+          ref: $steps.oneConstructTask.result.task
+      mechanism: TaskRepositoryWrapper.save -> TaskService.save
+      durability: PERSISTED_TASK
+      schedulePoint: Task save accepted; not actual worker completion
+      activation: Processing library after actual persistence/commit/eligibility, runtime UNKNOWN
+      evidence: &id008
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+        handler: OpprettTaskService
+        lines:
+          start: 120
+          end: 130
+      localEffects:
+      - id: oneSaveTaskRow
+        target: Task store
+        action: SAVE
+        when: Constructed task then save reached
+        evidence: *id008
+        phase: PENDING_COMMIT_OR_UNKNOWN
+      asyncEffects:
+      - id: oneSaveTaskJob
+        target: task.satsendring
+        action: SCHEDULE
+        when: Actual task commit + processing engine dispatch
+        evidence: *id008
+    - id: oneRestoreMdc
+      kind: ACTION
+      action: COMPUTE
+      target: Source finally restores original MDC including task save failure; cleanup not optional post-success
+        step
+      with:
+        original:
+          ref: $steps.oneNewCallId.result.originalMdc
+      evidence: *id009
+      execution: FINALLY callback boundary
+    evidence: &id019
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+      handler: OpprettTaskService
+      lines:
+        start: 117
+        end: 131
+  else:
+  - id: disabledSuccess
+    kind: END
+    result:
+      http: &id017
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        code: null
+        meaning: Ressurs.success literal Endepunktet gjør ingenting i prod.; no scheduled work
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: *id010
+      failures: *id010
+      effectDisposition: &id018
+      - effectRef: &id011
+          definitionRef: op.http.test-verktoy-controller.utfor-satsendring-pa-fagsak
+          effectId: oneSatsRecord
+          iterations: *id010
+        sourceStep: oneInsertRecord
+        evidence: *id005
+        sourceTransactionContext: &id012
+        - id: oneTransaction
+          propagation: REQUIRES_NEW
+          scope: One case Satskjøring+task save via cross-bean OpprettTaskService; caller loop earlier invocations
+            independent
+          commit: Normal return follows transaction completion or participation in existing transaction; commit
+            can fail
+          rollback: Spring default runtime exception/Error rollback; checked exceptions/configuration and task-store
+            participation require pinned dependencies; caught exceptions do not automatically erase already committed
+            remote effects
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step oneInsertRecord; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id010
+          evidence: *id005
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id011
+        sourceStep: oneInsertRecord
+        evidence: *id005
+        sourceTransactionContext: *id012
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step oneInsertRecord; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id010
+          evidence: *id005
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+      - effectRef: &id013
+          definitionRef: op.http.test-verktoy-controller.utfor-satsendring-pa-fagsak
+          effectId: oneSaveTaskRow
+          iterations: *id010
+        sourceStep: oneSaveTask
+        evidence: *id008
+        sourceTransactionContext: *id012
+        state: NOT_EXECUTED
+        when: &id014
+          predicate: Within this execution and selected iteration, producing step oneSaveTask; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id010
+          evidence: *id008
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id013
+        sourceStep: oneSaveTask
+        evidence: *id008
+        sourceTransactionContext: *id012
+        state: UNKNOWN
+        when: &id016
+          predicate: Within this execution and selected iteration, producing step oneSaveTask; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id010
+          evidence: *id008
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+      - effectRef: &id015
+          definitionRef: op.http.test-verktoy-controller.utfor-satsendring-pa-fagsak
+          effectId: oneSaveTaskJob
+          iterations: *id010
+        sourceStep: oneSaveTask
+        evidence: *id008
+        sourceTransactionContext: *id012
+        state: NOT_EXECUTED
+        when: *id014
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id015
+        sourceStep: oneSaveTask
+        evidence: *id008
+        sourceTransactionContext: *id012
+        state: UNKNOWN
+        when: *id016
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+  merge: Enabled flow then continues to response, disabled END terminates
+  evidence: *id002
+- id: success
+  kind: END
+  result:
+    http: *id017
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Enabled source message after save, task not completed
+    background:
+      status: SCHEDULED
+      continuationRefs: *id010
+    failures: *id010
+    effectDisposition: *id018
+continuations:
+- id: task.satsendring
+  definitionRef: endpoint-facts/continuations/task.satsendring.yaml
+  with: *id004
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-TestVerktoy-sats.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: RESPONSE_WIRE
+  question: External Ressurs DTO field declarations and serializer absent
+  evidenceBoundary: Source Ressurs.success payload observed
+  blocking: true
+  scope: Cannot bind string payload to invented /data pointer
+  next: Resolve pinned contract DTO
+  status: OPEN
+transaction:
+  scope: Conditional cross-bean REQUIRES_NEW one case; no outer HTTP annotation
+  rollback: Sats record+task intended one transaction, actual TaskService participation UNKNOWN; source MDC finally
+    regardless failure
+  evidence: *id019

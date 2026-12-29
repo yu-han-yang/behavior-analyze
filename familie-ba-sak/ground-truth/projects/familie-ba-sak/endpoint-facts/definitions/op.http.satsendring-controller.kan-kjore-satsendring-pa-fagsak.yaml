@@ -1,0 +1,878 @@
+dslVersion: 0.2.3
+kind: Endpoint
+id: op.http.satsendring-controller.kan-kjore-satsendring-pa-fagsak
+method: GET
+routes:
+- /api/satsendring/{fagsakId}/kan-kjore-satsendring
+purpose: Check whether latest decided treatment contains old rates; only rate test, no scheduling and no satskjøring duplication
+  check.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+  handler: SatsendringController.kanKjøreSatsendringPåFagsak
+  lines: &id001
+    start: 65
+    end: 67
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - azuread + interceptor
+  unresolved:
+  - SATS_WIRE
+  - SATS_RUNTIME
+inputs:
+- id: case
+  location: PATH
+  name: fagsakId
+  type: Long
+  required: true
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation:
+  - rule: Long binding; no explicit existence/ownership guard
+    evidence: &id002
+    - &id083
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+      handler: SatsendringController.kanKjøreSatsendringPåFagsak
+      lines: *id001
+  semantics: Case for latest-treatment/rate query
+  evidence: *id002
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: ProtectedWithClaims + role interceptor
+    evidence: *id002
+  semantics: No request principal captured into coroutine
+  evidence: *id002
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal
+  semantics: '200'
+  evidence: *id002
+- id: body
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Ressurs<Boolean>
+  nullable: false
+  availableWhen: Normal and serialization
+  semantics: Payload is !erFagsakOppdatertMedSisteSatser; true doesn't prove all other manual execution guards
+  evidence: *id002
+- id: eligibility
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: Boolean
+  nullable: false
+  availableWhen: Normal; wire pointer unresolved
+  semantics: Actual success payload; no object ID/version
+  evidence: *id002
+flow:
+- id: stage2Request
+  kind: ACTION
+  action: SYNC_CALL
+  target: Actual intercepted handler synchronous source execution; collector creates no extra runtime call/catch/transaction/thread
+  with:
+    case: &id063
+      ref: $endpoint.inputs.case
+    authorization:
+      ref: $endpoint.inputs.authorization
+  flow:
+  - id: security
+    kind: ACTION
+    action: READ
+    target: >-
+      Class-level @ProtectedWithClaims(azuread) is present; the shared access review confirms its known
+      JwtTokenUnauthorizedException response mapping to 401, while annotation/interceptor runtime order remains
+      unknown. Reuse the shared WebConfig RolletilgangInterceptor call: this route is not excluded; it resolves minimum
+      VEILEDER and only UKJENT logs and sends HTTP 403 before stopping the handler. The controller has no additional
+      role or case-ownership guard.
+    with: &id004 {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+      handler: SatsendringController class protection and kanKjøreSatsendringPåFagsak
+      lines:
+        start: 28
+        end: 67
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: addInterceptors
+      lines:
+        start: 16
+        end: 23
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: preHandle
+      lines:
+        start: 17
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+      handler: hentRolletilgangFraSikkerhetscontext
+      lines:
+        start: 49
+        end: 68
+    sourceTraceRef: reviews/stage-1-shared-access.yaml
+    result:
+      role:
+        type: BehandlerRolle
+        nullable: false
+        semantics: Sufficient roles resolve to SYSTEM or requested VEILEDER; insufficient role resolves to UKJENT.
+  - id: securityDenied
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.security.result.role
+      - literal: UKJENT
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: preHandle
+      lines:
+        start: 17
+        end: 25
+    then:
+    - id: securityDenyResponse
+      kind: ACTION
+      action: SYNC_CALL
+      target: logger.info for the denied principal, then response.sendError(403, "Bruker har ikke tilgang"); interceptor returns false and handler does not run
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: preHandle
+        lines:
+          start: 21
+          end: 24
+    - id: boundary_reject
+      kind: END
+      result:
+        http:
+          status: 403
+          bodyPresent: UNKNOWN
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Shared interceptor rejects UKJENT before the handler; no eligibility read is invoked.
+        background: &id014
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        effectDisposition: &id005 []
+    else: []
+    merge: On the non-denied path continue to the shared interceptor superclass gate; UKJENT rejection ends this root.
+  - id: boundary_superPreHandle
+    kind: ACTION
+    action: READ
+    target: Call HandlerInterceptor.super.preHandle only after the shared role check accepts; its dependency implementation is not pinned here.
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: preHandle
+      lines:
+        start: 17
+        end: 20
+    result:
+      allowed:
+        type: Boolean
+        nullable: false
+        semantics: Actual superclass gate result; runtime implementation remains UNKNOWN.
+  - id: boundary_superGate
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.boundary_superPreHandle.result.allowed
+      - literal: true
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: preHandle
+      lines:
+        start: 17
+        end: 20
+    then: []
+    else:
+    - id: boundary_superStopped
+      kind: END
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Framework superclass gate returned false; no source-defined sendError or handler invocation.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        effectDisposition: []
+    merge: Accepted superclass result continues to the next source sibling; false terminates the root. The true empty branch performs no extra business action.
+  - id: eligibilityLatest
+    kind: ACTION
+    action: READ
+    target: SatsendringService calls BehandlingHentOgPersisterService.hentSisteBehandlingSomErVedtatt(fagsakId); repository
+      rows are filtered !erHenlagt && status AVSLUTTET, then maxByOrNull activated time
+    with:
+      fagsakId: *id063
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+      handler: BehandlingHentOgPersisterService
+      lines:
+        start: 80
+        end: 95
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+      handler: Behandling
+      lines:
+        start: 172
+        end: 176
+    result:
+      latest:
+        type: Behandling?
+        nullable: true
+  - id: eligibilityNoTreatment
+    kind: DECISION
+    condition:
+      eq:
+      - &id065
+        ref: $steps.eligibilityLatest.result.latest
+      - &id017
+        literal: null
+    then:
+    - id: eligibilityTrueWithoutTreatment
+      kind: ACTION
+      action: COMPUTE
+      target: updated=true; short-circuit || skips andeler and rate checks
+      with: *id004
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+        handler: SatsendringService
+        lines:
+          start: 25
+          end: 28
+      result: &id072
+        updated:
+          type: Boolean
+          value: true
+          semantics: No latest decided treatment short-circuits the rate check.
+    else:
+    - id: eligibilityReadTx
+      kind: TRANSACTION
+      manager: UNKNOWN default
+      propagation: REQUIRED declared default, cross-bean proxy activation UNKNOWN
+      scope: finnAndelerTilkjentYtelseMedEndreteUtbetalinger only
+      begin: Service proxy entry
+      commit: Normal read return; no source writes
+      rollback: Configured rules if database/getter computation fails
+      evidence:
+      - &id084
+        path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+        lines:
+          start: 21
+          end: 24
+      body:
+      - id: eligibilityReadAndeler
+        kind: ACTION
+        action: READ
+        target: AndelRepository.finnAndelerTilkjentYtelseForBehandling; EndretUtbetalingAndelRepository.findByBehandlingId,
+          in this order
+        with:
+          behandling: *id065
+          behandlingId:
+            transform: property.id
+            args:
+            - *id065
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+              handler: nullable latest confirmed before share helper argument
+              lines:
+                start: 25
+                end: 27
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+          lines:
+            start: 47
+            end: 51
+        result:
+          andeler:
+            type: List<AndelTilkjentYtelse>
+          changes:
+            type: List<EndretUtbetalingAndel>
+      - id: eligibilityDecorate
+        kind: LOOP
+        over:
+          ref: $steps.eligibilityReadAndeler.result.andeler
+        item: andel
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: eligibilityChanges
+          kind: LOOP
+          over:
+            ref: $steps.eligibilityReadAndeler.result.changes
+          item: change
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: eligibilityOverlap
+            kind: DECISION
+            condition:
+              predicate: andel.actor==change.person?.actor && change.fom!=null && change.tom!=null, short-circuit left-to-right
+              args: *id005
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                lines:
+                  start: 86
+                  end: 93
+            then:
+            - id: eligibilityOverlapMissingFields
+              kind: DECISION
+              condition:
+                predicate: 'change.manglerObligatoriskFelt(): person==null OR prosent==null OR fom==null OR tom==null OR årsak==null
+                  OR søknadstidspunkt==null OR begrunnelse==null OR begrunnelse.isEmpty(); short-circuit in source order'
+                args: *id005
+                evidence: &id066
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                  handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                  lines:
+                    start: 82
+                    end: 116
+              then:
+              - id: eligibilityOverlapMissingFailure
+                kind: END
+                result:
+                  http: &id067
+                    status: 200
+                    bodyPresent: true
+                  business:
+                    status: BUSINESS_FAILURE
+                    code: null
+                    meaning: Incomplete change while constructing .periode
+                  background: *id014
+                  failures:
+                  - kind: BUSINESS
+                    reason: Incomplete change while constructing .periode
+                    step: eligibilityOverlapMissingFailure
+                    exception: FunksjonellFeil
+                    propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback rules
+                      then advice if HTTP
+                    evidence: *id066
+                  effectDisposition: *id005
+                  raise: &id068
+                    exception: FunksjonellFeil
+                    evidence: *id066
+              else: *id005
+              merge: Next sibling on selected branch normal completion
+            - id: eligibilityOverlapReversed
+              kind: DECISION
+              condition:
+                predicate: change.fom > change.tom
+                args: *id005
+                evidence: *id066
+              then:
+              - id: eligibilityOverlapDateFailure
+                kind: END
+                result:
+                  http: *id067
+                  business:
+                    status: BUSINESS_FAILURE
+                    code: null
+                    meaning: Change from month later than to month
+                  background: *id014
+                  failures:
+                  - kind: BUSINESS
+                    reason: Change from month later than to month
+                    step: eligibilityOverlapDateFailure
+                    exception: FunksjonellFeil
+                    propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback rules
+                      then advice if HTTP
+                    evidence: *id066
+                  effectDisposition: *id005
+                  raise: *id068
+              else: *id005
+              merge: Next sibling on selected branch normal completion
+            - id: eligibilityOverlapMissingAgreement
+              kind: DECISION
+              condition:
+                predicate: change.årsak==DELT_BOSTED && change.avtaletidspunktDeltBosted==null
+                args: *id005
+                evidence: *id066
+              then:
+              - id: eligibilityOverlapAgreementFailure
+                kind: END
+                result:
+                  http: *id067
+                  business:
+                    status: BUSINESS_FAILURE
+                    code: null
+                    meaning: Shared-residence change has no agreement date
+                  background: *id014
+                  failures:
+                  - kind: BUSINESS
+                    reason: Shared-residence change has no agreement date
+                    step: eligibilityOverlapAgreementFailure
+                    exception: FunksjonellFeil
+                    propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback rules
+                      then advice if HTTP
+                    evidence: *id066
+                  effectDisposition: *id005
+                  raise: *id068
+              else: *id005
+              merge: Next sibling on selected branch normal completion
+            - id: eligibilityOverlapIntervals
+              kind: DECISION
+              condition:
+                predicate: 'MånedPeriode intervals overlap inclusive: change contains andel.fom OR change contains andel.tom
+                  OR andel contains change.fom OR andel contains change.tom; left-to-right'
+                args: *id005
+                evidence: *id066
+              then:
+              - id: eligibilityIncludeChange
+                kind: ACTION
+                action: COMPUTE
+                target: Include in andel's change collection
+                with: *id004
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                  handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                  lines:
+                    start: 66
+                    end: 73
+                result:
+                  included:
+                    type: Boolean
+                    value: true
+                    semantics: This step is reached only when actor, non-null date and inclusive period-overlap checks succeeded.
+              else: *id005
+              merge: Next sibling on selected branch normal completion
+            else: *id005
+            merge: Next sibling on normal branch completion
+            validationEscape: .periode getter failures escape this method; no utenAndelerVedValideringsfeil wrapper exists
+              on finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+          onEmpty:
+            flow: *id005
+            meaning: Decorated andel with empty changes
+          exit:
+            normal: Exhaust source changed-payment query order and continue to construct the wrapper
+            early: None unless the body raises and propagates
+          onItemFailure:
+            handling: PROPAGATE
+            completed: Matching-change list prefix is only in memory; no local write or remote request has occurred
+            remaining: Not executed
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: lagAndelMedEndringer filters the source query list through overlapper
+            lines:
+              start: 66
+              end: 73
+          collect:
+            matching:
+              type: List<EndretUtbetalingAndel>
+              value:
+                ref: $loop.eligibilityChanges.item
+              when:
+                eq:
+                - ref: $steps.eligibilityIncludeChange.result.included
+                - {literal: true}
+              ordering: Source changed-payment query order
+              failedItem: A reached malformed matching period throws before the helper returns; no list is returned
+          result:
+            matching:
+              type: List<EndretUtbetalingAndel>
+              nullable: false
+              collectionBinding: Source-order overlapping changes for the current share
+        - id: eligibilityBuildAndel
+          kind: ACTION
+          action: COMPUTE
+          target: Construct AndelTilkjentYtelseMedEndreteUtbetalinger(original Andel, collected matching changes)
+          with:
+            andel:
+              ref: $loop.eligibilityDecorate.item
+            changes:
+              ref: $steps.eligibilityChanges.result.matching
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: lagAndelMedEndringer wrapper constructor
+            lines:
+              start: 66
+              end: 73
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: AndelTilkjentYtelseMedEndreteUtbetalinger delegated properties
+            lines:
+              start: 96
+              end: 108
+          result:
+            decorated:
+              type: AndelTilkjentYtelseMedEndreteUtbetalinger
+              nullable: false
+              semantics: Wrapper delegates rate/type/end/proportion properties to original share and retains collected matching changes.
+        onEmpty: &id077
+          flow: *id005
+          meaning: No source Andel rows -> empty decorated list and no change-period getter evaluation
+        exit: &id069
+          normal: Exhaust source Andel query order then return the collected wrapper list
+          early: None unless a source validation error propagates
+        onItemFailure: &id070
+          handling: PROPAGATE
+          completed: Earlier wrapper values exist only in memory and are not returned after failure; no local writes or remote requests occur
+          remaining: Not executed
+          localPersistence: No writes in this loop
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+          lines:
+            start: 58
+            end: 73
+        collect:
+          decorated: &id071
+            value:
+              ref: $steps.eligibilityBuildAndel.result.decorated
+            when: Each original Andel completes its change scan and wrapper construction normally
+            ordering: Original andeler query order
+            failedItem: Change scan/wrapper failure propagates; no partial list is returned
+        result:
+          decorated:
+            type: List<AndelTilkjentYtelseMedEndreteUtbetalinger>
+            nullable: false
+            collectionBinding: *id071
+      result:
+        decorated:
+          type: List<AndelTilkjentYtelseMedEndreteUtbetalinger>
+          nullable: false
+          binding: $steps.eligibilityDecorate.result.decorated is returned only after the helper transaction completes normally
+          evidence: *id084
+    - id: eligibilityRateTypes
+      kind: LOOP
+      over:
+        literal:
+        - ORBA
+        - SMA
+        - TILLEGG_ORBA
+        - UTVIDET_BARNETRYGD
+      item: satsType
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: eligibilityLatestRate
+        kind: ACTION
+        action: COMPUTE
+        target: SatsService.finnSisteSatsFor(type); it selects max gyldigTom from the fixed table filtered by
+          SatsTidspunkt.senesteSatsTidspunkt (LocalDate.MAX default), with later tom overridden to MAX
+        with:
+          satsType: &id073
+            ref: $loop.eligibilityRateTypes.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/SatsService.kt
+          handler: SatsService
+          lines:
+            start: 26
+            end: 85
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/Sats.kt
+          handler: Sats
+          lines:
+            start: 13
+            end: 27
+        - &id074
+          path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+          handler: AndelTilkjentYtelse
+          lines:
+            start: 261
+            end: 265
+        rates: Default latest July2023 ORBA1310 SMA696 TILLEGG_ORBA1766 UTVIDET2516; no online latest-rate lookup
+        result:
+          sats:
+            type: Sats
+      - id: eligibilityCandidates
+        kind: ACTION
+        action: COMPUTE
+        target: 'Eager filters in order: tom>=latest rate fom month; benefit type matches; prosent!=BigDecimal.ZERO. Empty
+          ->all true'
+        with:
+          decorated:
+            ref: $steps.eligibilityReadTx.result.decorated
+          currentRate:
+            ref: $steps.eligibilityLatestRate.result.sats
+          satsType: *id073
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+          handler: SatsendringUtil
+          lines:
+            start: 15
+            end: 29
+        result:
+          candidates:
+            type: List<AndelTilkjentYtelseMedEndreteUtbetalinger>
+            nullable: false
+      - id: eligibilityRateAndeler
+        kind: LOOP
+        over:
+          ref: $steps.eligibilityCandidates.result.candidates
+        item: andel
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: eligibilityAnyLatest
+          kind: ACTION
+          action: COMPUTE
+          target: 'Source any over satstype.tilYtelseType().hentSatsTyper() in source order: compare this share.sats to
+            SatsService.finnSisteSatsFor(each mapped type).beløp; stop at first equal amount; empty=false'
+          with:
+            andel:
+              ref: $loop.eligibilityRateAndeler.item
+            satsType: *id073
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+            handler: SatsendringUtil
+            lines:
+              start: 26
+              end: 29
+          - *id074
+          result:
+            matches:
+              type: Boolean
+              nullable: false
+              semantics: True when the current share rate equals a source-mapped latest amount for the selected benefit type.
+        - id: eligibilityRateMatches
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.eligibilityAnyLatest.result.matches
+            - {literal: true}
+          then: *id005
+          else:
+          - id: eligibilityFalseAndBreak
+            kind: ACTION
+            action: COMPUTE
+            target: First false share result stops the current rate type all scan
+            with: *id004
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+              handler: SatsendringUtil
+              lines:
+                start: 10
+                end: 29
+            control:
+              kind: BREAK
+              target: eligibilityRateAndeler
+          merge: Next sibling on normal branch completion
+        onEmpty: *id077
+        exit: *id069
+        onItemFailure: *id070
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+          handler: SatsendringUtil
+          lines:
+            start: 23
+            end: 29
+        collect:
+          matches:
+            type: List<Boolean>
+            value:
+              ref: $steps.eligibilityAnyLatest.result.matches
+            when: Each reached candidate completed the source comparison normally
+            ordering: Source candidate-list order
+            failedItem: A comparison/getter failure propagates; no list is returned
+        result:
+          matches:
+            type: List<Boolean>
+            nullable: false
+            collectionBinding: Source-order results for reached candidates, including false before the early break
+      - id: eligibilityRateTypeMatches
+        kind: ACTION
+        action: COMPUTE
+        target: Kotlin all over the inner candidate results; empty candidates yields true
+        with:
+          matches:
+            ref: $steps.eligibilityRateAndeler.result.matches
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+          handler: SatsendringUtil.erOppdatertFor candidate .all
+          lines:
+            start: 23
+            end: 29
+        result:
+          matches:
+            type: Boolean
+            nullable: false
+      - id: eligibilityRateTypeMismatch
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.eligibilityRateTypeMatches.result.matches
+          - {literal: false}
+        then:
+        - id: eligibilityFalseAndBreakRateTypes
+          kind: ACTION
+          action: COMPUTE
+          target: The source outer all stops after the first rate type returns false
+          with: *id004
+          evidence: &id078
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+            handler: SatsendringUtil.erOppdatertMedSisteSatser all
+            lines:
+              start: 10
+              end: 13
+          control:
+            kind: BREAK
+            target: eligibilityRateTypes
+        else: *id005
+        merge: Continue to the next type only when this type's candidate all is true
+      onEmpty:
+        flow: *id005
+        meaning: No rate types after filter -> true (current enum has four)
+      exit:
+        normal: Every source rate type completed; the later outer all reduces collected per-type Booleans
+        early: First false per-type result is collected, then breaks the outer rateTypes loop
+      onItemFailure: *id070
+      evidence: *id078
+      collect:
+        matches:
+          type: List<Boolean>
+          value:
+            ref: $steps.eligibilityRateTypeMatches.result.matches
+          when: Each reached rate type completed its candidate reduction normally
+          ordering: SatsType.values() order after FINN_SVAL is filtered out
+          failedItem: A latest-rate/filter/comparison failure propagates; no list is returned
+      result:
+        matches:
+          type: List<Boolean>
+          nullable: false
+          collectionBinding: Source-order per-type all results, including false before early break
+    - id: eligibilityAllRateTypes
+      kind: ACTION
+      action: COMPUTE
+      target: Kotlin all over the collected per-type Boolean results; an empty list is true
+      with:
+        matches:
+          ref: $steps.eligibilityRateTypes.result.matches
+      evidence: *id078
+      result:
+        updated:
+          type: Boolean
+          nullable: false
+          semantics: Exact source all result across ORBA, SMA, TILLEGG_ORBA and UTVIDET_BARNETRYGD
+    merge: Next sibling on normal branch completion
+    result:
+      updated:
+        type: Boolean
+        nullable: false
+        bindings:
+        - when:
+            eq:
+            - *id065
+            - *id017
+          from:
+            ref: $steps.eligibilityTrueWithoutTreatment.result.updated
+        - when:
+            ne:
+            - *id065
+            - *id017
+          from:
+            ref: $steps.eligibilityAllRateTypes.result.updated
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+          handler: SatsendringService.erFagsakOppdatertMedSisteSatser nullable latest-treatment short-circuit and return
+          lines:
+            start: 21
+            end: 29
+  - id: negate
+    kind: ACTION
+    action: COMPUTE
+    target: Return !updated from StartSatsendring.kanGjennomføreSatsendringManuelt
+    with:
+      updated: &id079
+        ref: $steps.eligibilityNoTreatment.result.updated
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+      handler: StartSatsendring
+      lines: &id080
+        start: 137
+        end: 138
+    result:
+      eligibility:
+        type: Boolean
+        from:
+          transform: BooleanNot
+          args:
+          - *id079
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/StartSatsendring.kt
+            handler: actual manual predicate negation
+            lines: *id080
+  - id: eligibilityBody
+    kind: ACTION
+    action: COMPUTE
+    target: Ressurs.success actual source data/message
+    with:
+      data:
+        ref: $steps.negate.result.eligibility
+    result:
+      body:
+        type: Ressurs
+    evidence: *id002
+  - id: eligibilityResponse
+    kind: ACTION
+    action: COMPUTE
+    target: ResponseEntity.ok(Ressurs.success body) source one-argument constructor
+    with:
+      body:
+        ref: $steps.eligibilityBody.result.body
+    result:
+      response:
+        type: ResponseEntity
+    evidence: *id002
+  - id: response
+    kind: END
+    result:
+      http: *id067
+      business:
+        status: SUCCESS
+        code: null
+        meaning: Return Ressurs.success(Boolean); missing treatment ->false, no task created
+      background: *id014
+      failures: *id005
+      effectDisposition: *id005
+      return:
+        value:
+          ref: $steps.eligibilityResponse.result.response
+        evidence: *id002
+  evidence: *id002
+continuations: *id005
+transaction:
+  scope: Read helper retrieval @Transactional on cross-bean service, no writes
+  evidence:
+  - *id083
+  - *id084
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-1.yaml#/records/50
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-29'
+    evidence: reviews/stage-2-batch-1.yaml#/records/50
+    scope: Current controller, shared role interceptor, service/repository read, transaction helper, source filters, short-circuit aggregation and failure mapping checked; wire/framework/transaction-runtime limits retained; no external clearance
+unresolved:
+- id: SATS_WIRE
+  question: Serialized JSON property layout for the declared Ressurs<Boolean> response is not established
+  evidenceBoundary: Controller return type and Ressurs.success(Boolean) construction are source-confirmed; serializer/dependency wire mapping is not
+  blocking: true
+  scope: Downstream payload JSON binding
+  next: Pin the active serializer/dependency version or an authoritative wire contract
+  status: OPEN
+- id: SATS_RUNTIME
+  question: Framework activation/order for @ProtectedWithClaims and super.preHandle, transactional proxy/manager behavior, default isolation and consistency across treatment/share/payment reads are not established
+  evidenceBoundary: Current route/interceptor/controller/service source is traced; dependency versions and deployed/runtime configuration are not established
+  blocking: false
+  scope: Do not assume authentication/interceptor runtime order, superclass gate outcome, transaction proxy activation or a stable cross-read database snapshot; this handler is synchronous and has no coroutine path
+  next: Resolve from pinned dependency/runtime configuration and database transaction settings
+  status: OPEN

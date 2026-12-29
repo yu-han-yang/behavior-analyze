@@ -1,0 +1,157 @@
+evidenceId: SHARED_NORMAL_CALCULATION
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+entry: BeregningService.oppdaterBehandlingMedBeregning and genererTilkjentYtelseFraVilkårsvurdering
+evidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+  handler: fun oppdaterBehandlingMedBeregning
+  lines:
+    start: 160
+    end: 217
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseUtils.kt
+  handler: fun beregnTilkjentYtelse
+  lines:
+    start: 31
+    end: 117
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseUtils.kt
+  handler: fun oppdaterTilkjentYtelseMedEndretUtbetalingAndeler
+  lines:
+    start: 123
+    end: 204
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseUtils.kt
+  handler: fun slåSammenPerioderSomIkkeSkulleHaVærtSplittet
+  lines:
+    start: 206
+    end: 242
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseUtils.kt
+  handler: fun MånedPeriode.perioderMedOgUtenOverlapp
+  lines:
+    start: 251
+    end: 296
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/OrdinærBarnetrygdUtil.kt
+  handler: internal fun beregnAndeler
+  lines:
+    start: 25
+    end: 123
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/UtvidetBarnetrygdUtil.kt
+  handler: internal fun beregnTilkjentYtelseUtvidet
+  lines:
+    start: 21
+    end: 83
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/UtvidetBarnetrygdGenerator.kt
+  handler: fun lagUtvidetBarnetrygdAndeler
+  lines:
+    start: 23
+    end: 67
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingForskyvningUtils.kt
+  handler: fun Collection<VilkårResultat>.tilForskjøvetTidslinjeForOppfyltVilkår
+  lines:
+    start: 71
+    end: 118
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingForskyvningUtils.kt
+  handler: fun Iterable<VilkårResultat>.alleOrdinæreVilkårErOppfylt
+  lines:
+    start: 150
+    end: 159
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/SmåbarnstilleggBarnetrygdGenerator.kt
+  handler: fun lagSmåbarnstilleggAndeler
+  lines:
+    start: 22
+    end: 72
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/SmåbarnstilleggUtils.kt
+  handler: fun lagTidslinjeForPerioderMedBarnSomGirRettTilSmåbarnstillegg
+  lines:
+    start: 210
+    end: 291
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/SmåbarnstilleggService.kt
+  handler: fun hentOgLagrePerioderMedOvergangsstønadForBehandling
+  lines:
+    start: 34
+    end: 117
+- path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/ef/EfSakRestClient.kt
+  handler: fun hentPerioderMedFullOvergangsstønad
+  lines:
+    start: 22
+    end: 31
+order:
+- Read changed-payment linkage wrappers (shared-payment-response evidence); automatic retainall; manual withnew
+  retain matchingid ORnonempty linkedshares; manual withoutnew retain onlynonempty links. Helper pre-catch validation
+  can fail before any deletion.
+- 'Private genererOgLagre: bulk JPQL DELETE existing aggregate BEFORE required active assessment lookup; migrated
+  DBcascade shares and oldlinkrows. No ORM lifecycle guarantee on bulk.'
+- Construct new aggregate, partition changed rows by person?.type==SØKER (nullperson goeschildren). Compute ordinary
+  child shares; apply only child ETTERBETALING_3ÅR for extended basis; extended generation and applicant changes;
+  onlyifboth extended+childlists nonempty invoke EF/copy callback and generate supplement; then apply ALLchild changes
+  to original ordinary list; add all3lists; repository.save new aggregate; sequential injected TilkjentYtelseEndretAbonnent
+  implementations; return original saved aggregate (managed samegraph may update).
+ordinary:
+  personSelection: Assessment.personResults associate matched first basis.personer actor; missingFeil. Perperson
+    group conditiontype→onlyfulfilled→daytimeline→month shifted. If resultingpersonmapempty or missing exact basis.søker
+    key->emptychildmap; otherwise each basischild map combined with applicant presence, retains childpercentage
+    onlyboth nonnull.
+  monthShift: Both previousmonthlast and currentmonthfirst fulfilled required; else null. BOR_MED_SØKER currentfirst
+    has DELT_BOSTED or DELT_BOSTED_SKAL_IKKE_DELES ->use previouslast, elsecurrentfirst. UNDER18 cropped birth.nextmonth
+    through18birthday.prevmonth.
+  conditions: Ordinary requiredtypes via Vilkår.hentVilkårFor(personType,caseType,ORDINÆR), containsAll &&all current
+    source rows OPPFYLT. No requirement of nonempty when allowedtypeempty beyond sourcecontainsAll. Any DELT_BOSTED
+    ->50 else100; DELT_BOSTED_SKAL_IKKE_DELES does not itself set50 here.
+  rates: Source fixed SatsService table not wallclockpolicy. Filter sourceSatsTidspunkt cutoff (defaultLocalDate.MAX),
+    clamp retainedlasttom toMAX. Ordinary baseORBA combined TILLEGG_ORBA only under6 (birthmonth through6birthday.prevmonth);
+    preferaddition ifnonnull, clip beforebirthmonth. Rightpresentrate absent ->Feil. Amount=rate*percent/100 HALF_UP
+    integer (toInt, not exactoverflowguard). Require generatedperson BARN elseFeil.
+changedPayment:
+  empty: Nochanges ->source share.copy() wrappers, no persistence at pure helper.
+  nonempty: 'Partition out supplement (never modified), groupremainingbyactor. For eachshare monthrange build map
+    month→anychangesincludesmonth; emptychangeperiods returns unalteredwholeperiod. While segments: overlapped requires
+    single coveringchange at start; end=min(change.tom,next differentstatus-1 orshare.tom). Ambiguouschange cardinalitythrows.
+    applysingle overlappingchangedrow, percent!!, amount rate*percent HALF_UP; unchanged pieces copy. Then mergeactor
+    pieces sortedfom.'
+  merge: 'first() on empty list throws. Looporiginaladjacentpairs: if nextnonnull and monthendadjacent &&bothpercent0
+    &&first.endrete nonempty &&first.singleOrNull()==next.singleOrNull ->extend currentaccumulator throughnext;
+    elseemitcurrent/setnext. Last emits+break. Equality singleOrNull allows bothnull ifmulti-link original, guardedonlyfirstnonempty;
+    do not claim exactlyone link. Final append supplementunchanged; sort actor.aktivFødselsnummer single thenfom.'
+  loopFailure: fom>tom with nonemptychangeperiods ->initialmonthmapempty then lookup!! fails; plusMonths overflow
+    may fail. First/middle/last source mutations here transient newgraph untilsave, no partialresponse.
+extended:
+  selection: All assessmentconditions fulfilledUTVIDET across persons. Foreach requirefomnonnull; ifsameYearMonthfomtom
+    &&no later back2back monthboundarycondition ->FunksjonellFeil; missingfomFeil.
+  generation: Emptyextended ORemptychildshares ->[]; else firstextended.personResultat.actor required. Compute fulfilled
+    BOR_MED_SØKER shiftedtimeline; content true onlynone BARN_BOR_I_EØS_MED_ANNEN_FORELDER/BARN_BOR_I_STORBRITANNIA_MED_ANNEN_FORELDER.
+    Childshares leftjoin onlytrue; maxpercent among presentchildren; intersect fulfilledextended shifted +maxchild%+rateUTVIDET
+    ->shares. If resultingextendedempty despite nonemptyinputs ->FunksjonellFeil. Apply applicantchangedrows with
+    same splitting helper.
+supplement:
+  callbackGate: Only extendedlist.isNotEmpty &&afterpayment3yChildlist.isNotEmpty. No callbackorEFwork whenfalse.
+  basis: 'Injected SmåbarnstilleggService public@Transactional: ifSATSENDRING copy previousdecided basis rows (previousnone→[]),
+    else activeapplicantFNRsingle→EF POST configured/ekstern/perioder/full-overgangsstonad PersonIdent wrapper thengetDataOrThrow;
+    source no retry. Remote call completes BEFORE bulkdeleteexistingGRperiods, thenmap+saveAll new rows actualtreatment+applicant,dates/dataclasssource.
+    Source does not verify returnedperiod.personIdent matches applicant.'
+  previous: 'Read currentstoredperiods→activeFNRsingle conversion; read previousdecidedstoredperiods or[]; mergethosefom<=today
+    aftersort when previous.tomYearMonth==next.fom.prevmonth, no actorcheck. Currentpasttom<=today retained; futuretimeline
+    combined withprevious: currentnull->drop, oldnonnull wins contentelsecurrent; timeline segments copiedintervals.
+    This preserves old splitting, may use oldpersonIdent.'
+  generation: 'IfEFperiods or extended orchild empty->[]. Validate all extendedtype and no applicantshares inchildren.
+    Firstextended actor. Child peractor birthlookup required; crop source childtimeline birth.nextmonth through3birthdaymonth
+    inclusive. Maxchildpercent: null->null,positive->UNDER3PAY,zero->UNDER3ZERO,negative->Feil. EF day→month choosesfirstnonnull
+    day. Combine EF+extended+child: anynull->null; extended%positive &&childPAY ->100; extended%zero ORchildZERO
+    ->0; elseraiseFeil. IntersectSMA rates; amount HALF_UP; nochangedpaymentlinks on createdsupplement.'
+callbacks:
+  implementations: 'Only source TilpassDifferanseberegningEtterTilkjentYtelseService found for TilkjentYtelseEndretAbonnent:
+    @Transactional, read rates FIRST thenforeignamounts; calculatechilddiff; practicalcompare/countguard/replace/duplicates/safeFlush;
+    then every BarnasDifferanseberegningEndretAbonnent (only source applicantbenefitdifferentiator found). Typed
+    registration/order runtimeUNKNOWN, not unfinished source tracing.'
+  detailsEvidence: reviews/stage-1-shared-eos-schema-callbacks.yaml
+  difference: Childforeignamount*rate onlysamecurrency; truncate exactInt overflowthrows; difference signed, payablemax0;
+    nullforeign resetsnational. Applicant extended/supplement allocation source fullalgorithm in sharedEOS evidence.
+    No reset subscribers from normal grantcallback itself.
+  effects: After aggregate save callbacks may mutate+flush same managedgraph. Failures propagate, remaining callbacks
+    unprocessed. Previousindependent EF requests/cache/audit retained.
+twoPass: genererTilkjentYtelseFraVilkårsvurdering first private generation with emptychanges then calls samebean
+  @Transactional oppdaterBehandlingMedBeregning; self call is not independently proxied. If outercaller no transaction,
+  no method-level proxy created forprivate/self calls; source runtime repository contexts remainUNKNOWN.
+transaction: Injected public oppdater @SpringTransactional REQUIRED/default ifstandardproxy; private generator inside
+  sameboundary; EFcallback injected public separatelyannotated joins caller bydefault. No catch/compensation. Bulkdelete/newgraphsave/grantcallbacks
+  dependactualcaller; false success cannot be inferred fromflush. DB cascade V139/V162 ifmigrated; generated Id/version
+  opaque runtime.
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

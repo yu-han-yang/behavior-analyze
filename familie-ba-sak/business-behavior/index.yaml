@@ -1,0 +1,322 @@
+readableDslVersion: "1.0"
+model:
+  id: model.familie-ba-sak
+  name: familie-ba-sak
+  description: 从 src/ 恢复的挪威儿童福利案件处理业务行为模型。
+  domain: child-benefit-case-management
+  language: Chinese
+
+sourceScope:
+  root: src
+  included:
+    - src/main/kotlin
+    - src/main/resources
+    - src/test
+  excluded: []
+  entrypointKinds: [HTTP, EVENT_CONSUMER, SCHEDULED_JOB, TASK_HANDLER]
+  assumptions:
+    - 外部服务实现不在当前 src 目录内；只保留本服务源码可观察到的调用与终态。
+    - Satskjøring 的 STARTED、BLOCKED、COMPLETED 由 ferdigTidspunkt 与 feiltype 字段组合推导。
+    - Journalpost 与外部 oppgave 的状态仅使用当前源码显式读取或请求的状态，不推断远端内部流程。
+
+catalog:
+  services:
+    - id: svc.familie-ba-sak
+      name: familie-ba-sak
+      kind: OWNED
+      domain: child-benefit-case-management
+      operations:
+        - {id: op.fagsak.get-or-create, name: 获取或创建专业案件, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/fagsaker, signature: FagsakController.hentEllerOpprettFagsak}, evidenceRefs: [ev.fagsak.controller, ev.fagsak.service]}
+        - {id: op.fagsak.get, name: 获取专业案件, kind: HTTP, entrypoint: {protocol: HTTP, method: GET, path: "/api/fagsaker/{fagsakId}", signature: FagsakController.hentRestFagsak}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.fagsak.search, name: 搜索专业案件, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/fagsaker/sok, signature: FagsakController.søkFagsak}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.fagsak.update-statuses, name: 更新已过期专业案件状态, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/forvalter/oppdaterLøpendeStatusPåFagsaker, signature: ForvalterController.oppdaterLøpendeStatusPåFagsaker}, evidenceRefs: [ev.fagsak.service, ev.fagsak.scheduler]}
+        - {id: op.behandling.create, name: 创建处理, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/behandlinger, signature: BehandlingController.opprettBehandling}, evidenceRefs: [ev.behandling.controller, ev.behandling.service]}
+        - {id: op.behandling.create-or-update-event, name: 从事件创建或更新处理, kind: HTTP, entrypoint: {protocol: HTTP, method: PUT, path: /api/behandlinger, signature: BehandlingController.opprettEllerOppdaterBehandlingFraHendelse}, evidenceRefs: [ev.behandling.controller]}
+        - {id: op.behandling.get, name: 获取扩展处理视图, kind: HTTP, entrypoint: {protocol: HTTP, method: GET, path: "/api/behandlinger/{behandlingId}", signature: UtvidetBehandlingController.hentUtvidetBehandling}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.behandling.register-application, name: 登记申请, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/behandlinger/{behandlingId}/steg/registrer-søknad", signature: BehandlingStegController.registrereSøknadOgHentPersongrunnlag}, evidenceRefs: [ev.behandling.step-controller]}
+        - {id: op.behandling.evaluate-eligibility, name: 校验资格评估, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/behandlinger/{behandlingId}/steg/vilkårsvurdering", signature: BehandlingStegController.validerVilkårsvurdering}, evidenceRefs: [ev.behandling.step-controller]}
+        - {id: op.behandling.derive-result, name: 推导处理结果, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/behandlinger/{behandlingId}/steg/behandlingsresultat", signature: BehandlingStegController.utledBehandlingsresultat}, evidenceRefs: [ev.behandling.step-controller]}
+        - {id: op.behandling.assess-recovery, name: 评估追偿, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/behandlinger/{behandlingId}/steg/tilbakekreving", signature: BehandlingStegController.lagreTilbakekrevingOgGåVidereTilNesteSteg}, evidenceRefs: [ev.behandling.step-controller]}
+        - {id: op.behandling.submit-decision, name: 提交决定审批, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/behandlinger/{behandlingId}/steg/send-til-beslutter", signature: BehandlingStegController.sendTilBeslutter}, evidenceRefs: [ev.behandling.step-controller, ev.submit.service]}
+        - {id: op.behandling.decide, name: 审批并启动决定执行, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/behandlinger/{behandlingId}/steg/iverksett-vedtak", signature: BehandlingStegController.iverksettVedtak}, evidenceRefs: [ev.behandling.step-controller, ev.decision.service]}
+        - {id: op.behandling.dismiss, name: 终止处理, kind: HTTP, entrypoint: {protocol: HTTP, method: PUT, path: "/api/behandlinger/{behandlingId}/steg/henlegg", signature: BehandlingStegController.henleggBehandlingOgSendBrev}, evidenceRefs: [ev.behandling.step-controller, ev.dismiss.service]}
+        - {id: op.behandling.pause, name: 暂停处理, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/sett-på-vent/{behandlingId}", signature: SettPåVentController.settBehandlingPåVent}, evidenceRefs: [ev.pause.controller, ev.pause.service]}
+        - {id: op.behandling.update-pause, name: 更新暂停期限, kind: HTTP, entrypoint: {protocol: HTTP, method: PUT, path: "/api/sett-på-vent/{behandlingId}", signature: SettPåVentController.oppdaterSettBehandlingPåVent}, evidenceRefs: [ev.pause.controller, ev.pause.service]}
+        - {id: op.behandling.resume, name: 恢复处理, kind: HTTP, entrypoint: {protocol: HTTP, method: PUT, path: "/api/sett-på-vent/{behandlingId}/fortsettbehandling", signature: SettPåVentController.gjenopptaBehandling}, evidenceRefs: [ev.pause.controller, ev.pause.service]}
+        - {id: op.journal.get, name: 获取来文, kind: HTTP, entrypoint: {protocol: HTTP, method: GET, path: "/api/journalpost/{journalpostId}/hent", signature: JournalføringController.hentJournalpost}, evidenceRefs: [ev.journal.controller]}
+        - {id: op.journal.list-for-person, name: 查询人员来文, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/journalpost/for-bruker, signature: JournalføringController.hentJournalposterForBruker}, evidenceRefs: [ev.journal.controller]}
+        - {id: op.journal.get-document, name: 获取来文文档, kind: HTTP, entrypoint: {protocol: HTTP, method: GET, path: "/api/journalpost/{journalpostId}/hent/{dokumentInfoId}", signature: JournalføringController.hentDokument}, evidenceRefs: [ev.journal.controller]}
+        - {id: op.journal.archive, name: 归档来文并完成任务, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/journalpost/{journalpostId}/journalfør/{oppgaveId}", signature: JournalføringController.journalførV2}, evidenceRefs: [ev.journal.controller, ev.journal.service]}
+        - {id: op.work-item.search, name: 查询工作任务, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/oppgave/hent-oppgaver, signature: OppgaveController.hentOppgaver}, evidenceRefs: [ev.work-item.controller]}
+        - {id: op.work-item.assign, name: 分配工作任务, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/oppgave/{oppgaveId}/fordel", signature: OppgaveController.fordelOppgave}, evidenceRefs: [ev.work-item.controller, ev.work-item.service]}
+        - {id: op.work-item.reset-assignment, name: 撤销工作任务分配, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/oppgave/{oppgaveId}/tilbakestill", signature: OppgaveController.tilbakestillFordelingPåOppgave}, evidenceRefs: [ev.work-item.controller, ev.work-item.service]}
+        - {id: op.work-item.complete, name: 完成工作任务, kind: HTTP, entrypoint: {protocol: HTTP, method: GET, path: "/api/oppgave/{oppgaveId}/ferdigstill", signature: OppgaveController.ferdigstillOppgave}, evidenceRefs: [ev.work-item.controller, ev.work-item.service]}
+        - {id: op.work-item.complete-and-link-journal, name: 完成任务并关联来文, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/oppgave/{oppgaveId}/ferdigstillOgKnyttjournalpost", signature: OppgaveController.ferdigstillOppgaveOgKnyttJournalpostTilBehandling}, evidenceRefs: [ev.work-item.controller, ev.journal.service]}
+        - {id: op.reconciliation.run, name: 手动执行一致性对账, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/konsistensavstemming/run, signature: KonsistensavstemmingController.kjørKonsistensavstemming}, evidenceRefs: [ev.reconciliation.controller]}
+        - {id: op.reconciliation.dry-run, name: 试运行一致性对账, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/konsistensavstemming/dryrun, signature: KonsistensavstemmingController.kjørKonsistensavstemmingUtenSendingTilØkonomi}, evidenceRefs: [ev.reconciliation.controller]}
+        - {id: op.rate-change.trigger-one, name: 为一个案件触发费率变更任务, kind: HTTP, entrypoint: {protocol: HTTP, method: GET, path: "/api/satsendring/kjorsatsendring/{fagsakId}", signature: SatsendringController.utførSatsendringITaskPåFagsak}, evidenceRefs: [ev.rate.controller]}
+        - {id: op.rate-change.trigger-many, name: 批量触发费率变更任务, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/satsendring/kjorsatsendring, signature: SatsendringController.utførSatsendringITaskPåFagsaker}, evidenceRefs: [ev.rate.controller]}
+        - {id: op.rate-change.run-sync, name: 同步执行费率变更, kind: HTTP, entrypoint: {protocol: HTTP, method: PUT, path: "/api/satsendring/{fagsakId}/kjor-satsendring-synkront", signature: SatsendringController.utførSatsendringSynkrontPåFagsak}, evidenceRefs: [ev.rate.controller, ev.rate.service]}
+        - {id: op.rate-change.check, name: 检查案件能否费率变更, kind: HTTP, entrypoint: {protocol: HTTP, method: GET, path: "/api/satsendring/{fagsakId}/kan-kjore-satsendring", signature: SatsendringController.kanKjøreSatsendringPåFagsak}, evidenceRefs: [ev.rate.controller]}
+        - {id: op.eligibility.update, name: 更新资格期间, kind: HTTP, entrypoint: {protocol: HTTP, method: PUT, path: "/api/vilkaarsvurdering/{behandlingId}/{vilkaarId}", signature: VilkårController.endreVilkår}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.eligibility.create, name: 新增资格期间, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/vilkaarsvurdering/{behandlingId}", signature: VilkårController.nyttVilkår}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.eligibility.delete, name: 删除资格期间, kind: HTTP, entrypoint: {protocol: HTTP, method: DELETE, path: "/api/vilkaarsvurdering/{behandlingId}/{vilkaarId}", signature: VilkårController.slettVilkårsperiode}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.payment-adjustment.create, name: 新增调整支付份额, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/endretutbetalingandel/{behandlingId}", signature: EndretUtbetalingAndelController.lagreEndretUtbetalingAndelOgOppdaterTilkjentYtelse}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.payment-adjustment.update, name: 更新调整支付份额, kind: HTTP, entrypoint: {protocol: HTTP, method: PUT, path: "/api/endretutbetalingandel/{behandlingId}/{endretUtbetalingAndelId}", signature: EndretUtbetalingAndelController.oppdaterEndretUtbetalingAndelOgOppdaterTilkjentYtelse}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.payment-adjustment.delete, name: 删除调整支付份额, kind: HTTP, entrypoint: {protocol: HTTP, method: DELETE, path: "/api/endretutbetalingandel/{behandlingId}/{endretUtbetalingAndelId}", signature: EndretUtbetalingAndelController.fjernEndretUtbetalingAndelOgOppdaterTilkjentYtelse}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.document.send-treatment, name: 按处理发送人工信函, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/dokument/send-brev/{behandlingId}", signature: DokumentController.sendBrev}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.document.send-case, name: 按案件发送人工信函, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: "/api/dokument/fagsak/{fagsakId}/send-brev", signature: DokumentController.sendBrevPåFagsak}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.work-unit.change, name: 更改处理单位, kind: HTTP, entrypoint: {protocol: HTTP, method: PUT, path: "/api/arbeidsfordeling/{behandlingId}", signature: ArbeidsfordelingController.endreBehandlendeEnhet}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.event.ident-change, name: 处理身份变更事件, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/ident, signature: IdentController.håndterPdlHendelse}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.event.transition-benefit, name: 处理过渡津贴决定, kind: HTTP, entrypoint: {protocol: HTTP, method: POST, path: /api/overgangsstonad, signature: VedtakOmOvergangsstønadController.håndterVedtakOmOvergangsstønad}, evidenceRefs: [ev.http.entrypoints]}
+        - {id: op.task.implement-payment, name: 向经济系统执行支付决定, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: iverksettMotOppdrag, signature: IverksettMotOppdragTask.doTask}, evidenceRefs: [ev.payment.task, ev.payment.service]}
+        - {id: op.task.poll-payment-status, name: 查询支付执行状态, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: statusFraOppdrag, signature: StatusFraOppdragTask.doTask}, evidenceRefs: [ev.payment-status.task, ev.payment-status.step]}
+        - {id: op.task.journal-decision-letter, name: 归档决定信, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: journalførTilJoark, signature: JournalførVedtaksbrevTask.doTask}, evidenceRefs: [ev.letter-journal.task, ev.letter-journal.step]}
+        - {id: op.task.distribute-decision-letter, name: 分发决定信, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: distribuerDokument, signature: DistribuerDokumentTask.doTask}, evidenceRefs: [ev.letter-distribute.step]}
+        - {id: op.task.finish-treatment, name: 完成处理, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: ferdigstillBehandling, signature: FerdigstillBehandlingTask.doTask}, evidenceRefs: [ev.finish.task, ev.finish.step]}
+        - {id: op.task.reconciliation-start, name: 启动一致性对账, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: konsistensavstemMotOppdragStart, signature: KonsistensavstemMotOppdragStartTask.doTask}, evidenceRefs: [ev.reconciliation.tasks]}
+        - {id: op.task.reconciliation-data, name: 发送一致性对账数据块, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: konsistensavstemMotOppdragData, signature: KonsistensavstemMotOppdragDataTask.doTask}, evidenceRefs: [ev.reconciliation.tasks]}
+        - {id: op.task.reconciliation-finish, name: 完成一致性对账, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: konsistensavstemMotOppdragAvslutt, signature: KonsistensavstemMotOppdragAvsluttTask.doTask}, evidenceRefs: [ev.reconciliation.tasks]}
+        - {id: op.task.rate-change, name: 执行费率变更, kind: TASK_HANDLER, entrypoint: {protocol: TASK, channel: satsendring, signature: SatsendringTask.doTask}, evidenceRefs: [ev.rate.task, ev.rate.service]}
+        - {id: op.schedule.reconciliation, name: 每日触发一致性对账, kind: SCHEDULED_JOB, entrypoint: {protocol: SCHEDULE, schedule: "0 0 22 * * *", signature: KonsistensavstemmingScheduler.utførKonsistensavstemming}, evidenceRefs: [ev.reconciliation.scheduler]}
+        - {id: op.schedule.case-status, name: 定期关闭无持续支付案件, kind: SCHEDULED_JOB, entrypoint: {protocol: SCHEDULE, schedule: "${CRON_FAGSAKSTATUS_SCHEDULER}", signature: FagsakStatusScheduler.oppdaterFagsakStatuser}, evidenceRefs: [ev.fagsak.scheduler]}
+        - {id: op.schedule.rate-change, name: 工作日每十分钟触发费率变更, kind: SCHEDULED_JOB, entrypoint: {protocol: SCHEDULE, schedule: CRON_HVERT_10_MIN_UKEDAG, signature: AutovedtakSatsendringScheduler.triggSatsendringJuli2023}, evidenceRefs: [ev.rate.scheduler]}
+        - {id: op.schedule.resume-paused, name: 每日恢复到期暂停处理, kind: SCHEDULED_JOB, entrypoint: {protocol: SCHEDULE, schedule: "0 0 7 * * *", signature: SettPåVentScheduler.taBehandlingerEtterVentefristAvVent}, evidenceRefs: [ev.pause.scheduler]}
+      evidenceRefs: [ev.application]
+
+    - id: svc.oppgave
+      name: Oppgave service
+      kind: EXTERNAL
+      domain: work-management
+      operations:
+        - {id: op.external.oppgave.create, name: 创建工作任务, kind: HTTP, entrypoint: {protocol: HTTP, signature: IntegrasjonClient.opprettOppgave}, evidenceRefs: [ev.work-item.service]}
+        - {id: op.external.oppgave.complete, name: 完成工作任务, kind: HTTP, entrypoint: {protocol: HTTP, signature: IntegrasjonClient.ferdigstillOppgave}, evidenceRefs: [ev.work-item.service]}
+        - {id: op.external.oppgave.update, name: 更新工作任务, kind: HTTP, entrypoint: {protocol: HTTP, signature: IntegrasjonClient.oppdaterOppgave}, evidenceRefs: [ev.work-item.service]}
+      evidenceRefs: [ev.work-item.service]
+
+    - id: svc.journal-archive
+      name: Journal archive
+      kind: EXTERNAL
+      domain: document-management
+      operations:
+        - {id: op.external.journal.get, name: 获取来文, kind: HTTP, entrypoint: {protocol: HTTP, signature: IntegrasjonClient.hentJournalpost}, evidenceRefs: [ev.journal.service]}
+        - {id: op.external.journal.update, name: 更新来文元数据, kind: HTTP, entrypoint: {protocol: HTTP, signature: IntegrasjonClient.oppdaterJournalpost}, evidenceRefs: [ev.journal.service]}
+        - {id: op.external.journal.complete, name: 完成来文, kind: HTTP, entrypoint: {protocol: HTTP, signature: IntegrasjonClient.ferdigstillJournalpost}, evidenceRefs: [ev.journal.service]}
+        - {id: op.external.journal.archive-outgoing, name: 归档发出文档, kind: HTTP, entrypoint: {protocol: HTTP, signature: IntegrasjonClient.journalførDokument}, evidenceRefs: [ev.letter-journal.step]}
+      evidenceRefs: [ev.journal.service]
+
+    - id: svc.economy
+      name: Oppdrag economy
+      kind: EXTERNAL
+      domain: payment
+      operations:
+        - {id: op.external.economy.implement, name: 执行支付指令, kind: HTTP, entrypoint: {protocol: HTTP, signature: ØkonomiKlient.iverksettOppdrag}, evidenceRefs: [ev.payment.service]}
+        - {id: op.external.economy.status, name: 查询支付指令状态, kind: HTTP, entrypoint: {protocol: HTTP, signature: ØkonomiKlient.hentStatus}, evidenceRefs: [ev.payment-status.step]}
+        - {id: op.external.economy.reconcile-start, name: 发送对账开始消息, kind: HTTP, entrypoint: {protocol: HTTP, signature: AvstemmingService.sendKonsistensavstemmingStart}, evidenceRefs: [ev.reconciliation.tasks]}
+        - {id: op.external.economy.reconcile-data, name: 发送对账数据, kind: HTTP, entrypoint: {protocol: HTTP, signature: AvstemmingService.konsistensavstemOppdragData}, evidenceRefs: [ev.reconciliation.tasks]}
+        - {id: op.external.economy.reconcile-finish, name: 发送对账结束消息, kind: HTTP, entrypoint: {protocol: HTTP, signature: AvstemmingService.konsistensavstemOppdragAvslutt}, evidenceRefs: [ev.reconciliation.tasks]}
+      evidenceRefs: [ev.payment.service]
+
+  contracts:
+    - id: ct.fagsak.request
+      name: FagsakRequest
+      kind: REQUEST
+      schemaRef: FagsakRequest
+      fields:
+        - {name: personIdent, meaning: 稳定关联人员与案件的身份标识}
+        - {name: fagsakType, meaning: NORMAL、BARN_ENSLIG_MINDREÅRIG 或 INSTITUSJON}
+        - {name: institusjon.orgNummer, meaning: 机构案件的必填业务标识}
+      evidenceRefs: [ev.fagsak.controller, ev.fagsak.service]
+    - id: ct.behandling.new
+      name: NyBehandling
+      kind: REQUEST
+      schemaRef: NyBehandling
+      fields:
+        - {name: fagsakId, meaning: 新处理所属案件}
+        - {name: behandlingType, meaning: 处理类型}
+        - {name: behandlingÅrsak, meaning: 决定工作流分支的创建原因}
+        - {name: skalBehandlesAutomatisk, meaning: 是否走自动处理分支}
+      evidenceRefs: [ev.behandling.controller, ev.behandling.service]
+    - id: ct.pause.request
+      name: SettPåVentDTO
+      kind: REQUEST
+      schemaRef: SettPåVentDTO
+      fields:
+        - {name: frist, meaning: 暂停截止日期}
+        - {name: årsak, meaning: 暂停原因}
+      evidenceRefs: [ev.pause.controller]
+    - id: ct.decision.request
+      name: RestBeslutningPåVedtak
+      kind: REQUEST
+      schemaRef: RestBeslutningPåVedtak
+      fields:
+        - {name: beslutning, meaning: GODKJENT 或 UNDERKJENT 决定分支}
+        - {name: kontrollerteSider, meaning: 审批已检查页面}
+      evidenceRefs: [ev.decision.service]
+    - id: ct.journal.request
+      name: RestJournalføring
+      kind: REQUEST
+      schemaRef: RestJournalføring
+      fields:
+        - {name: tilknyttedeBehandlingIder, meaning: 来文关联的处理标识集合}
+        - {name: opprettOgKnyttTilNyBehandling, meaning: 是否同时创建处理}
+        - {name: dokumenter.dokumentTittel, meaning: 每个文档必须有标题}
+      evidenceRefs: [ev.journal.controller, ev.journal.service]
+    - {id: ct.task.payment-implementation, name: IverksettingTaskDTO, kind: COMMAND, schemaRef: IverksettingTaskDTO, evidenceRefs: [ev.payment.task]}
+    - {id: ct.task.payment-status, name: StatusFraOppdragDTO, kind: COMMAND, schemaRef: StatusFraOppdragDTO, evidenceRefs: [ev.payment-status.task]}
+    - {id: ct.task.reconciliation-start, name: KonsistensavstemmingStartTaskDTO, kind: COMMAND, schemaRef: KonsistensavstemmingStartTaskDTO, evidenceRefs: [ev.reconciliation.tasks]}
+    - {id: ct.task.reconciliation-data, name: KonsistensavstemmingDataTaskDTO, kind: COMMAND, schemaRef: KonsistensavstemmingDataTaskDTO, evidenceRefs: [ev.reconciliation.tasks]}
+    - {id: ct.task.rate-change, name: SatsendringTaskDto, kind: COMMAND, schemaRef: SatsendringTaskDto, evidenceRefs: [ev.rate.task]}
+    - {id: ct.kafka.decision-v2, name: VedtakDVHV2, kind: EVENT, schemaRef: VedtakDVHV2, evidenceRefs: [ev.kafka.producer]}
+    - {id: ct.error.resource, name: Ressurs error envelope, kind: ERROR, schemaRef: Ressurs, evidenceRefs: [ev.error.mapping]}
+
+  aggregates:
+    - id: agg.fagsak
+      name: Fagsak
+      identityFields: [fagsakId]
+      states: [ABSENT, OPPRETTET, LØPENDE, AVSLUTTET]
+      invariants:
+        - {id: inv.fagsak.unique-owner-type, statement: 同一 aktør 与 fagsakType 只返回一个未归档案件；机构案件还以组织号区分。, evidenceRefs: [ev.fagsak.service, ev.fagsak.schema]}
+        - {id: inv.fagsak.rate-change-running, statement: 只有 LØPENDE 案件可执行费率变更。, evidenceRefs: [ev.rate.service]}
+      transitions:
+        - {id: tr.fagsak.create, from: ABSENT, to: OPPRETTET, triggerOperationRef: op.fagsak.get-or-create, effect: 为人员创建并持久化新专业案件。, evidenceRefs: [ev.fagsak.service]}
+        - {id: tr.fagsak.mark-running, from: ANY, to: LØPENDE, triggerOperationRef: op.task.finish-treatment, effect: 最新决定仍含当前或未来支付时将案件标记为持续。, evidenceRefs: [ev.finish.step]}
+        - {id: tr.fagsak.close-after-treatment, from: ANY, to: AVSLUTTET, triggerOperationRef: op.task.finish-treatment, effect: 最新决定没有持续支付或唯一处理被终止时关闭案件。, evidenceRefs: [ev.finish.step]}
+        - {id: tr.fagsak.close-expired, from: LØPENDE, to: AVSLUTTET, triggerOperationRef: op.fagsak.update-statuses, effect: 定期关闭已无持续支付的案件。, evidenceRefs: [ev.fagsak.service, ev.fagsak.scheduler]}
+      evidenceRefs: [ev.fagsak.entity, ev.fagsak.schema]
+
+    - id: agg.behandling
+      name: Behandling
+      identityFields: [behandlingId]
+      states: [ABSENT, UTREDES, SATT_PÅ_VENT, SATT_PÅ_MASKINELL_VENT, FATTER_VEDTAK, IVERKSETTER_VEDTAK, AVSLUTTET]
+      invariants:
+        - {id: inv.behandling.one-active, statement: 新处理创建时旧活动处理被停用；已进入决定阶段的活动处理会阻止再次创建。, evidenceRefs: [ev.behandling.service]}
+        - {id: inv.behandling.editable, statement: 只有 UTREDES 状态可继续普通编辑或进入人工暂停。, evidenceRefs: [ev.behandling.entity, ev.pause.validation]}
+        - {id: inv.behandling.separate-approver, statement: 提案处理人与决定人不得相同。, evidenceRefs: [ev.approval.service]}
+      transitions:
+        - {id: tr.behandling.create, from: ABSENT, to: UTREDES, triggerOperationRef: op.behandling.create, effect: 创建活动处理并初始化第一工作步骤与决定草稿。, evidenceRefs: [ev.behandling.entity, ev.behandling.service]}
+        - {id: tr.behandling.reset-active, from: ANY, to: UTREDES, triggerOperationRef: op.behandling.create, effect: 对尚未进入决定阶段的活动处理重置步骤并继续调查。, evidenceRefs: [ev.behandling.service]}
+        - {id: tr.behandling.pause, from: UTREDES, to: SATT_PÅ_VENT, triggerOperationRef: op.behandling.pause, effect: 激活暂停记录并延长未完成任务期限。, evidenceRefs: [ev.pause.service, ev.pause.validation]}
+        - {id: tr.behandling.resume, from: SATT_PÅ_VENT, to: UTREDES, triggerOperationRef: op.behandling.resume, effect: 关闭暂停记录并恢复处理。, evidenceRefs: [ev.pause.service]}
+        - {id: tr.behandling.submit, from: UTREDES, to: FATTER_VEDTAK, triggerOperationRef: op.behandling.submit-decision, effect: 创建双人控制记录并锁定处理等待决定。, evidenceRefs: [ev.submit.service, ev.behandling.service]}
+        - {id: tr.behandling.approve, from: FATTER_VEDTAK, to: IVERKSETTER_VEDTAK, triggerOperationRef: op.behandling.decide, effect: 批准决定并接受异步执行。, evidenceRefs: [ev.approval.service, ev.decision.service]}
+        - {id: tr.behandling.reject, from: FATTER_VEDTAK, to: UTREDES, triggerOperationRef: op.behandling.decide, effect: 驳回决定并退回处理人修订。, evidenceRefs: [ev.approval.service, ev.decision.service]}
+        - {id: tr.behandling.finish, from: IVERKSETTER_VEDTAK, to: AVSLUTTET, triggerOperationRef: op.task.finish-treatment, effect: 外部执行、信函与后续步骤完成后关闭处理。, evidenceRefs: [ev.finish.step]}
+        - {id: tr.behandling.dismiss, from: ANY, to: AVSLUTTET, triggerOperationRef: op.behandling.dismiss, effect: 保存终止原因并经结束步骤关闭处理。, evidenceRefs: [ev.dismiss.service, ev.finish.step]}
+      evidenceRefs: [ev.behandling.entity, ev.behandling.schema]
+
+    - id: agg.pause-record
+      name: SettPåVent
+      identityFields: [id, behandlingId]
+      states: [ABSENT, ACTIVE, UPDATED, CLOSED]
+      invariants:
+        - {id: inv.pause.future-deadline, statement: 暂停截止日期不得早于当前日期。, evidenceRefs: [ev.pause.validation]}
+      transitions:
+        - {id: tr.pause-record.create, from: ABSENT, to: ACTIVE, triggerOperationRef: op.behandling.pause, effect: 保存活动暂停原因与期限。, evidenceRefs: [ev.pause.service]}
+        - {id: tr.pause-record.update, from: ACTIVE, to: UPDATED, triggerOperationRef: op.behandling.update-pause, effect: 更新原因或期限。, evidenceRefs: [ev.pause.service]}
+        - {id: tr.pause-record.close, from: ANY, to: CLOSED, triggerOperationRef: op.behandling.resume, effect: 标记暂停记录非活动并记录恢复日期。, evidenceRefs: [ev.pause.service]}
+      evidenceRefs: [ev.pause.entity]
+
+    - id: agg.approval
+      name: Totrinnskontroll
+      identityFields: [id, behandlingId]
+      states: [ABSENT, PROPOSED, APPROVED, REJECTED]
+      invariants:
+        - {id: inv.approval.different-person, statement: saksbehandlerId 与 beslutterId 必须不同。, evidenceRefs: [ev.approval.service]}
+      transitions:
+        - {id: tr.approval.propose, from: ABSENT, to: PROPOSED, triggerOperationRef: op.behandling.submit-decision, effect: 记录提案处理人。, evidenceRefs: [ev.submit.service, ev.approval.service]}
+        - {id: tr.approval.approve, from: PROPOSED, to: APPROVED, triggerOperationRef: op.behandling.decide, effect: 记录批准决定与决定人。, evidenceRefs: [ev.approval.service]}
+        - {id: tr.approval.reject, from: PROPOSED, to: REJECTED, triggerOperationRef: op.behandling.decide, effect: 记录驳回决定与决定人。, evidenceRefs: [ev.approval.service]}
+      evidenceRefs: [ev.approval.service]
+
+    - id: agg.vedtak
+      name: Vedtak
+      identityFields: [vedtakId, behandlingId]
+      states: [ABSENT, DRAFT, DECIDED, SUPERSEDED]
+      invariants: []
+      transitions:
+        - {id: tr.vedtak.create-draft, from: ABSENT, to: DRAFT, triggerOperationRef: op.behandling.create, effect: 为新处理创建活动决定草稿。, evidenceRefs: [ev.behandling.service]}
+        - {id: tr.vedtak.decide, from: DRAFT, to: DECIDED, triggerOperationRef: op.behandling.decide, effect: 批准时设置决定日期并生成信函。, evidenceRefs: [ev.decision.service]}
+        - {id: tr.vedtak.supersede, from: DRAFT, to: SUPERSEDED, triggerOperationRef: op.behandling.decide, effect: 驳回时停用旧草稿并创建新的活动草稿。, evidenceRefs: [ev.decision.service]}
+      evidenceRefs: [ev.vedtak.entity, ev.behandling.service]
+
+    - id: agg.journal-link
+      name: DbJournalpost
+      identityFields: [id, behandlingId, journalpostId]
+      states: [ABSENT, LINKED]
+      invariants:
+        - {id: inv.journal.same-case, statement: 一次归档请求中的全部处理必须属于同一专业案件。, evidenceRefs: [ev.journal.service]}
+      transitions:
+        - {id: tr.journal-link.create, from: ABSENT, to: LINKED, triggerOperationRef: op.journal.archive, effect: 为每个处理保存来文关联。, evidenceRefs: [ev.journal.service, ev.journal.test]}
+      evidenceRefs: [ev.journal.entity, ev.journal.service]
+
+    - id: agg.external-journalpost
+      name: External Journalpost
+      identityFields: [journalpostId]
+      states: [ANY, FERDIGSTILT]
+      invariants: []
+      transitions:
+        - {id: tr.external-journalpost.complete, from: ANY, to: FERDIGSTILT, triggerOperationRef: op.journal.archive, effect: 更新来文、生成日志并请求外部归档系统完成来文。, evidenceRefs: [ev.journal.service]}
+      evidenceRefs: [ev.journal.service]
+
+    - id: agg.external-work-item
+      name: External Oppgave
+      identityFields: [oppgaveId]
+      states: [OPEN, COMPLETED]
+      invariants: []
+      transitions:
+        - {id: tr.external-work-item.complete, from: OPEN, to: COMPLETED, triggerOperationRef: op.journal.archive, effect: 完成与来文或处理关联的工作任务。, evidenceRefs: [ev.journal.service, ev.work-item.service]}
+      evidenceRefs: [ev.work-item.service]
+
+    - id: agg.reconciliation-batch
+      name: Batch
+      identityFields: [batchId, kjøreDato]
+      states: [ABSENT, LEDIG, TATT, MANUELL, FERDIG]
+      invariants: []
+      transitions:
+        - {id: tr.batch.claim, from: LEDIG, to: TATT, triggerOperationRef: op.schedule.reconciliation, effect: 领取当天可运行批次并创建开始任务。, evidenceRefs: [ev.reconciliation.scheduler, ev.batch.service]}
+        - {id: tr.batch.create-manual, from: ABSENT, to: MANUELL, triggerOperationRef: op.reconciliation.run, effect: 为手动或试运行创建批次并排队开始任务。, evidenceRefs: [ev.reconciliation.controller]}
+        - {id: tr.batch.finish-from-claimed, from: TATT, to: FERDIG, triggerOperationRef: op.task.reconciliation-finish, effect: 所有数据块发送后完成批次。, evidenceRefs: [ev.reconciliation.finish-task]}
+        - {id: tr.batch.finish-from-manual, from: MANUELL, to: FERDIG, triggerOperationRef: op.task.reconciliation-finish, effect: 手动对账完成后关闭批次。, evidenceRefs: [ev.reconciliation.finish-task]}
+      evidenceRefs: [ev.batch.entity, ev.reconciliation.tasks]
+
+    - id: agg.reconciliation-chunk
+      name: DataChunk
+      identityFields: [transaksjonsId, chunkNr]
+      states: [PENDING, SENT]
+      invariants: []
+      transitions:
+        - {id: tr.chunk.send, from: PENDING, to: SENT, triggerOperationRef: op.task.reconciliation-data, effect: 发送数据并将 erSendt 置为 true。, evidenceRefs: [ev.reconciliation.tasks, ev.reconciliation.test]}
+      evidenceRefs: [ev.reconciliation.tasks]
+
+    - id: agg.rate-run
+      name: Satskjøring
+      identityFields: [id, fagsakId, satsTidspunkt]
+      states: [ABSENT, STARTED, BLOCKED, COMPLETED]
+      invariants:
+        - {id: inv.rate-run.unique-case-period, statement: 每个 fagsakId 与 satsTidspunkt 最多一个费率运行记录。, evidenceRefs: [ev.rate.entity, ev.rate.schema]}
+      transitions:
+        - {id: tr.rate-run.start, from: ABSENT, to: STARTED, triggerOperationRef: op.task.rate-change, effect: 创建费率运行记录。, evidenceRefs: [ev.rate.service]}
+        - {id: tr.rate-run.block, from: STARTED, to: BLOCKED, triggerOperationRef: op.task.rate-change, effect: 开放处理中断费率变更并保存具体 feiltype。, evidenceRefs: [ev.rate.service]}
+        - {id: tr.rate-run.complete, from: STARTED, to: COMPLETED, triggerOperationRef: op.task.rate-change, effect: 已完成或已接受下游执行时设置 ferdigTidspunkt。, evidenceRefs: [ev.rate.service]}
+      evidenceRefs: [ev.rate.entity, ev.rate.schema]
+
+  interactions:
+    - {id: ix.ba-to-oppgave.create, name: 创建处理任务, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.oppgave, targetOperationRef: op.external.oppgave.create, mode: TASK, transport: processering-task-to-HTTP, evidenceRefs: [ev.behandling.service, ev.work-item.service]}
+    - {id: ix.ba-to-oppgave.complete, name: 完成工作任务, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.oppgave, targetOperationRef: op.external.oppgave.complete, mode: SYNC, transport: HTTP, evidenceRefs: [ev.work-item.service]}
+    - {id: ix.ba-to-oppgave.update, name: 更新任务期限, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.oppgave, targetOperationRef: op.external.oppgave.update, mode: SYNC, transport: HTTP, evidenceRefs: [ev.pause.service, ev.work-item.service]}
+    - {id: ix.ba-to-journal.get, name: 获取外部来文, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.journal-archive, targetOperationRef: op.external.journal.get, mode: SYNC, transport: HTTP, correlation: {key: journalpostId, propagation: 请求路径到外部查询}, evidenceRefs: [ev.journal.service]}
+    - {id: ix.ba-to-journal.update, name: 更新外部来文, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.journal-archive, targetOperationRef: op.external.journal.update, mode: SYNC, transport: HTTP, evidenceRefs: [ev.journal.service]}
+    - {id: ix.ba-to-journal.complete, name: 完成外部来文, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.journal-archive, targetOperationRef: op.external.journal.complete, mode: SYNC, transport: HTTP, evidenceRefs: [ev.journal.service]}
+    - {id: ix.ba-to-journal.archive-outgoing, name: 归档外发决定信, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.journal-archive, targetOperationRef: op.external.journal.archive-outgoing, mode: SYNC, transport: HTTP, evidenceRefs: [ev.letter-journal.step]}
+    - {id: ix.ba-to-economy.implement, name: 执行支付指令, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.economy, targetOperationRef: op.external.economy.implement, mode: SYNC, transport: HTTP, failureMapping: {conflict409: IDEMPOTENT_SUCCESS}, evidenceRefs: [ev.payment.service]}
+    - {id: ix.ba-to-economy.status, name: 轮询支付指令状态, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.economy, targetOperationRef: op.external.economy.status, mode: SYNC, transport: HTTP, evidenceRefs: [ev.payment-status.step]}
+    - {id: ix.ba-to-economy.reconcile-start, name: 对账开始, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.economy, targetOperationRef: op.external.economy.reconcile-start, mode: SYNC, transport: HTTP, evidenceRefs: [ev.reconciliation.tasks]}
+    - {id: ix.ba-to-economy.reconcile-data, name: 对账数据, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.economy, targetOperationRef: op.external.economy.reconcile-data, mode: SYNC, transport: HTTP, evidenceRefs: [ev.reconciliation.tasks]}
+    - {id: ix.ba-to-economy.reconcile-finish, name: 对账结束, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.economy, targetOperationRef: op.external.economy.reconcile-finish, mode: SYNC, transport: HTTP, evidenceRefs: [ev.reconciliation.tasks]}
+    - {id: ix.ba-task-payment, name: 异步支付执行, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.familie-ba-sak, targetOperationRef: op.task.implement-payment, mode: TASK, transport: processering-task, correlation: {key: behandlingId, propagation: task payload and metadata}, evidenceRefs: [ev.decision.service, ev.payment.task]}
+    - {id: ix.ba-task-payment-status, name: 异步支付状态轮询, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.familie-ba-sak, targetOperationRef: op.task.poll-payment-status, mode: TASK, transport: processering-task, correlation: {key: behandlingId, propagation: task payload and metadata}, evidenceRefs: [ev.payment.task, ev.payment-status.task]}
+    - {id: ix.ba-task-letter-journal, name: 异步决定信归档, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.familie-ba-sak, targetOperationRef: op.task.journal-decision-letter, mode: TASK, transport: processering-task, evidenceRefs: [ev.decision.service, ev.letter-journal.task]}
+    - {id: ix.ba-task-finish, name: 异步完成处理, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.familie-ba-sak, targetOperationRef: op.task.finish-treatment, mode: TASK, transport: processering-task, evidenceRefs: [ev.finish.task]}
+    - {id: ix.ba-task-reconciliation, name: 异步一致性对账链, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.familie-ba-sak, targetOperationRef: op.task.reconciliation-start, mode: TASK, transport: processering-task, correlation: {key: transaksjonsId, propagation: all reconciliation task DTOs}, evidenceRefs: [ev.reconciliation.scheduler, ev.reconciliation.tasks]}
+    - {id: ix.ba-task-rate-change, name: 异步费率变更, callerServiceRef: svc.familie-ba-sak, calleeServiceRef: svc.familie-ba-sak, targetOperationRef: op.task.rate-change, mode: TASK, transport: processering-task, correlation: {key: fagsakId+satsTidspunkt, propagation: SatsendringTaskDto}, evidenceRefs: [ev.rate.task, ev.rate.service]}

@@ -1,0 +1,164 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_V6_DRAFT_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.replace-active-corrected-payment
+  projectRef: familie-ba-sak
+  name: Replace the active corrected payment
+  goal: Persist the requested corrected payment as active and, when one already exists for the treatment, deactivate that previous instance first.
+  triggers:
+  - operationRef: op.http.korrigert-etterbetaling-controller.opprett-korrigert-etterbetaling-pa-behandling
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+  scenarios:
+  - id: create-when-no-active-correction-exists
+    kind: MAIN
+    stateBindings: &id002
+      newCorrection: &id001
+        aggregateRef: KorrigertEtterbetaling
+        instanceRef: newCorrectedPayment
+        stateDimension: activeLifecycle
+    initialState:
+      newCorrection: NON_EXISTENT
+    steps:
+    - id: persist-new-active-correction
+      kind: TRANSITION
+      stateRef: newCorrection
+      stateMutationRef: sm.corrected-payment.new.persist-active
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    finalState:
+      newCorrection: ACTIVE
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  - id: deactivate-existing-before-creating-replacement
+    kind: ALTERNATIVE
+    stateBindings:
+      previousCorrection:
+        aggregateRef: KorrigertEtterbetaling
+        instanceRef: previousActiveCorrectedPayment
+        stateDimension: activeLifecycle
+      newCorrection: *id001
+    initialState:
+      previousCorrection: ACTIVE
+      newCorrection: NON_EXISTENT
+    steps:
+    - id: deactivate-previous-correction
+      kind: TRANSITION
+      stateRef: previousCorrection
+      stateMutationRef: sm.corrected-payment.previous-active.deactivate
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    - id: persist-replacement-active
+      kind: TRANSITION
+      stateRef: newCorrection
+      stateMutationRef: sm.corrected-payment.new.persist-active
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    finalState:
+      previousCorrection: INACTIVE
+      newCorrection: ACTIVE
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  - id: locked-treatment-rejected-before-correction
+    kind: FAILURE
+    stateBindings: *id002
+    initialState:
+      newCorrection: NON_EXISTENT
+    steps:
+    - id: reject-locked-treatment
+      kind: VALIDATE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt#validerBehandlingKanRedigeres
+    finalState:
+      newCorrection: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+      - src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt#validerBehandlingKanRedigeres
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt#validerBehandlingKanRedigeres
+  branchCoverage:
+  - id: no-active-correction
+    condition: The active-correction query returns null
+    sourceCondition:
+      kind: ELSE
+      expression: finnAktivtKorrigeringPåBehandling(behandling.id)?.let
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt:24
+    expectedInitialState:
+      newCorrection: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm.corrected-payment.new.persist-active
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - create-when-no-active-correction-exists
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  - id: active-correction-found
+    condition: The active-correction query returns an existing instance
+    sourceCondition:
+      kind: PREDICATE
+      expression: finnAktivtKorrigeringPåBehandling(behandling.id)?.let
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt:24
+    expectedInitialState:
+      previousCorrection: ACTIVE
+      newCorrection: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm.corrected-payment.previous-active.deactivate
+      - sm.corrected-payment.new.persist-active
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - deactivate-existing-before-creating-replacement
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  - id: treatment-locked
+    condition: Treatment status is locked for further editing
+    sourceCondition:
+      kind: PREDICATE
+      expression: status.erLåstForVidereRedigering()
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt:13
+    expectedInitialState:
+      newCorrection: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - locked-treatment-rejected-before-correction
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt#validerBehandlingKanRedigeres
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  - src/main/kotlin/no/nav/familie/ba/sak/common/BehandlingValidering.kt#validerBehandlingKanRedigeres
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

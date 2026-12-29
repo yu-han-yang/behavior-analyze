@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.get-or-create-case",
+    "projectRef": "familie-ba-sak",
+    "name": "Get or create benefit case",
+    "goal": "Return the existing case or persist a new OPPRETTET case and queue its shadow representation.",
+    "trigger": {
+      "operationRef": "op.http.fagsak-controller.hent-eller-opprett-fagsak",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt#FagsakController.hentEllerOpprettFagsak"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "create-new-case",
+        "kind": "MAIN",
+        "stateBindings": {
+          "caseState": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "currentCase",
+            "stateDimension": "status"
+          },
+          "shadowState": {
+            "aggregateRef": "Skyggesak",
+            "instanceRef": "currentShadowCase",
+            "stateDimension": "deliveryStatus"
+          }
+        },
+        "initialState": {
+          "caseState": "NON_EXISTENT",
+          "shadowState": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "create-case",
+            "kind": "TRANSITION",
+            "stateRef": "caseState",
+            "stateMutationRef": "sm-fagsak-create-status",
+            "from": "NON_EXISTENT",
+            "to": "OPPRETTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak"
+            ]
+          },
+          {
+            "id": "publish-case-statistics",
+            "kind": "PUBLISH_EVENT",
+            "interactionRef": "oi-case-stat-event",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#lagre"
+            ]
+          },
+          {
+            "id": "queue-shadow-case",
+            "kind": "TRANSITION",
+            "stateRef": "shadowState",
+            "stateMutationRef": "sm-skyggesak-create-delivery-status",
+            "from": "NON_EXISTENT",
+            "to": "PENDING",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakService.kt#opprettSkyggesak"
+            ]
+          }
+        ],
+        "finalState": {
+          "caseState": "OPPRETTET",
+          "shadowState": "PENDING"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt#FagsakController.hentEllerOpprettFagsak"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

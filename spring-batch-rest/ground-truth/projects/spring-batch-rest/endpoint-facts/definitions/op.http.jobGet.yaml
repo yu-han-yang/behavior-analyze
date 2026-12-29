@@ -1,0 +1,126 @@
+dslVersion: 0.2.8
+profile: sbr-source-v1
+kind: Endpoint
+id: op.http.jobGet
+method: GET
+routes:
+  - /jobs/{jobName}
+scope: CORE
+purpose: 为路径传入的作业名构造 HAL 资源。
+source:
+  path: src/api/src/main/java/com/github/chrisgleissner/springbatchrest/api/core/job/JobController.java
+  handler: com.github.chrisgleissner.springbatchrest.api.core.job.JobController#get(String)
+  lines:
+    start: 27
+    end: 31
+  baselineRef: source-manifest.yaml
+  treeSha256: 2fc0cf5619736cbf9462312f5824ea401d3f6d0a17e2a3093135778d4b82689a
+availability:
+  sourceSet: MAIN
+  conditions:
+    - com.github.chrisgleissner.springbatchrest.enabled = true 或未配置
+    - Core 自动配置生效
+  evidence:
+    - enable
+    - scan
+    - reg
+    - disabled
+transport:
+  produces: application/hal+json
+  authentication: 当前示例未见显式身份守卫，部署层另验
+  advice: 默认启用 controllerAdvice。框架反序列化、类型绑定、媒体协商状态不在应用异常映射中。
+inputs:
+  - id: jobName
+    type: String
+    location: PATH
+    name: jobName
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 只用于构造对象与链接
+    validation:
+      - 匹配路径段并成功绑定 String
+    evidence:
+      - jobGet
+      - echo
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    nullable: false
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    evidence:
+      - jobGet
+  - id: name
+    location: RESPONSE_BODY
+    pointer: /job/name
+    type: String
+    semantics: 路径原名，不能作为注册证据
+    evidence:
+      - jobWire
+      - emEcho
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+  - id: apiError
+    location: RESPONSE_BODY
+    pointer: ''
+    type: ApiError(status,message,exception,detail)
+    nullable: false
+    availableWhen: 默认 Advice 构造错误体时
+    semantics: 与作业执行资源分开解码
+    evidence:
+      - exception
+      - batchError
+      - noExecution
+flow:
+  - kind: ACTION
+    id: construct
+    action: COMPUTE
+    target: new Job(jobName) 后生成 self 链接，不访问 registry
+    with:
+      name:
+        ref: $endpoint.inputs.jobName
+    result: {}
+    evidence:
+      - jobGet
+      - echo
+      - jobWire
+  - id: echoed
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        meaning: 即使没有注册也能成功构造资源
+        code: null
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition: []
+    evidence:
+      - jobGet
+      - emEcho
+effects:
+  - 无显式业务写入
+exceptions:
+  - when: 未被框架专用处理器或下列专用映射处理且进入 handleAnyException 的 Exception
+    status: 500
+    body: ApiError
+    evidence:
+      - exception
+continuations: []
+tests:
+  - emEcho
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+unresolved: []

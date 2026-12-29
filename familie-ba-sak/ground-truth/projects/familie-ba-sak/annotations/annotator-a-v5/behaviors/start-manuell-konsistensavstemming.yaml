@@ -1,0 +1,114 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.start-manuell-konsistensavstemming
+  projectRef: familie-ba-sak
+  name: Start manuell konsistensavstemming
+  goal: Opprette manuell batch og persistere startoppgave med eller uten økonomisending.
+  triggers:
+  - operationRef: op.http.konsistensavstemming-controller.kjor-konsistensavstemming
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#KonsistensavstemmingController.kjørKonsistensavstemming
+  - operationRef: op.http.konsistensavstemming-controller.kjor-konsistensavstemming-uten-sending-til-okonomi
+    role: ALTERNATIVE_ENTRYPOINT
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#KonsistensavstemmingController.kjørKonsistensavstemmingUtenSendingTilØkonomi
+  scenarios:
+  - id: manual-start
+    kind: MAIN
+    stateBindings:
+      batch:
+        aggregateRef: Batch
+        instanceRef: manualConsistencyBatch
+        stateDimension: status
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: manualConsistencyTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      batch: NON_EXISTENT
+      task: NON_EXISTENT
+    finalState:
+      batch: MANUELL
+      task: PERSISTED
+    steps:
+    - id: batch-created
+      kind: TRANSITION
+      stateRef: batch
+      stateMutationRef: sm-batch-opprettet-manuell
+      from: NON_EXISTENT
+      to: MANUELL
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#opprettKonsistensavstemMotOppdragStartTask
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-110
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#opprettKonsistensavstemMotOppdragStartTask
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-manuell-konsistensavstemming
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#opprettKonsistensavstemMotOppdragStartTask
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#opprettKonsistensavstemMotOppdragStartTask
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#opprettKonsistensavstemMotOppdragStartTask
+  branchCoverage:
+  - id: run
+    condition: Ordinær manuell kjøring.
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: opprettKonsistensavstemMotOppdragStartTask(true, request.triggerTid)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt:42
+    expectedInitialState:
+      batch: NON_EXISTENT
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-batch-opprettet-manuell
+      - sm-task-manuell-konsistensavstemming
+      interactionRefs:
+      - oi-110
+    disposition: SCENARIO
+    scenarioRefs:
+    - manual-start
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#KonsistensavstemmingController.kjørKonsistensavstemming
+  - id: dryrun
+    condition: Manuell tørrkjøring uten økonomisending.
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: opprettKonsistensavstemMotOppdragStartTask(false, LocalDateTime.now())
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt:34
+    expectedInitialState:
+      batch: NON_EXISTENT
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-batch-opprettet-manuell
+      - sm-task-manuell-konsistensavstemming
+      interactionRefs:
+      - oi-110
+    disposition: SCENARIO
+    scenarioRefs:
+    - manual-start
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#KonsistensavstemmingController.kjørKonsistensavstemmingUtenSendingTilØkonomi
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#KonsistensavstemmingController.kjørKonsistensavstemming
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#KonsistensavstemmingController.kjørKonsistensavstemmingUtenSendingTilØkonomi
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt#opprettKonsistensavstemMotOppdragStartTask
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

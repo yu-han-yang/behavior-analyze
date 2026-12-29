@@ -1,0 +1,328 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: task.opprett-intern-konsistensavstemming
+purpose: Read nonarchived cases, create limited sorted chunks3000 validation tasks with per-index15second offsets.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettInternKonsistensavstemmingTaskerTask.kt
+  handler: OpprettInternKonsistensavstemmingTaskerTask
+  lines: &id001
+    start: 27
+    end: 31
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Actual task commit and processing engine dispatch; annotation does not prove retry algorithm
+  correlation: Task identity + execution attempt + serialized payload
+executionBoundary:
+  root: One task worker invocation
+  http: Independent of HTTP request
+  transaction: No worker @Transactional; task engine outer context UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettInternKonsistensavstemmingTaskerTask.kt
+      handler: OpprettInternKonsistensavstemmingTaskerTask
+      lines: *id001
+  semantics: Persisted task input; do not read unbound HTTP locals
+  evidence: *id002
+outputs: &id006 []
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: Decode JSON Int from task.payload
+  with:
+    task:
+      ref: $continuation.inputs.task
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettInternKonsistensavstemmingTaskerTask.kt
+    handler: OpprettInternKonsistensavstemmingTaskerTask
+    lines:
+      start: 27
+      end: 30
+  result:
+    maximum:
+      type: Int
+      nullable: false
+- id: allCases
+  kind: ACTION
+  action: READ
+  target: FagsakRepository.hentFagsakerSomIkkeErArkivert ->mapid.sorted, ALL nonarchived statuses, not onlyrunning
+  with: &id013 {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+    handler: InternKonsistensavstemmingService
+    lines:
+      start: 30
+      end: 34
+  result:
+    cases:
+      type: List<Long>
+      nullable: false
+- id: chunkPlan
+  kind: ACTION
+  action: COMPUTE
+  target: Capture startTid now; chunked3000 then take(maximum). Negative maximum throws IllegalArgumentException
+    even emptycases; zero yieldsnone
+  with:
+    cases:
+      ref: $steps.allCases.result.cases
+    maximum:
+      ref: $steps.decode.result.maximum
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+    handler: InternKonsistensavstemmingService
+    lines:
+      start: 36
+      end: 42
+  result:
+    chunks:
+      type: List<List<Long>>
+      nullable: false
+    start:
+      type: LocalDateTime
+      nullable: false
+- id: chunks
+  kind: LOOP
+  over:
+    ref: $steps.chunkPlan.result.chunks
+  item: chunk
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: chunkMdcScope
+    kind: ACTION
+    action: COMPUTE
+    target: 'overstyrTaskMedNyCallId(IdUtils.generateId()): read original callId, try MDC.put new ->construct and
+      save; finally originalnull remove else restore. Finally also on construction/save failure; no catch'
+    with:
+      index:
+        ref: $loop.chunks.index
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettInternKonsistensavstemmingTaskerTask.kt
+      handler: doTask and creator
+      lines:
+        start: 27
+        end: 47
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+      handler: coordinate tasks
+      lines:
+        start: 30
+        end: 49
+    - &id003
+      path: src/main/kotlin/no/nav/familie/ba/sak/task/InternKonsistensavstemmingTask.kt
+      handler: opprettTask
+      lines:
+        start: 44
+        end: 58
+    - &id005
+      path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt
+      handler: overstyrTaskMedNyCallId
+      lines:
+        start: 160
+        end: 172
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+      handler: nonarchived query
+      lines:
+        start: 109
+        end: 111
+    flow:
+    - id: constructTask
+      kind: ACTION
+      action: COMPUTE
+      target: 'Within overriding MDC scope: Set chunk ids, metadata min..max and currentcallId, JSONsetpayload,
+        trigger=start+15seconds*index; Task constructor only'
+      with:
+        ids:
+          ref: $loop.chunks.item
+        index:
+          ref: $loop.chunks.index
+        start:
+          ref: $steps.chunkPlan.result.start
+      evidence:
+      - *id003
+      result:
+        task:
+          type: Task<Set<Long>>
+          nullable: false
+    - id: saveChunk
+      kind: ASYNC_SCHEDULE
+      continuationRef: task.intern-konsistensavstemming
+      with:
+        task:
+          ref: $steps.constructTask.result.task
+      mechanism: TaskService.save direct under source MDC callback, no service transaction annotation
+      durability: UNKNOWN
+      schedulePoint: TaskService.save call reached; actual task persistence is unresolved
+      activation: Processing library after actual persistence/commit/eligibility, runtime UNKNOWN
+      evidence: &id004
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+        handler: InternKonsistensavstemmingService
+        lines:
+          start: 47
+          end: 47
+      localEffects:
+      - id: saveChunkRow
+        target: Task store
+        action: SAVE
+        when: Constructed task then save reached
+        evidence: *id004
+        phase: PENDING_COMMIT_OR_UNKNOWN
+      asyncEffects:
+      - id: saveChunkJob
+        target: task.intern-konsistensavstemming
+        action: SCHEDULE
+        when: Actual task commit + processing engine dispatch
+        evidence: *id004
+    finally:
+      source: MDC.remove if originalnull else MDC.put original; can itself throw; executes after body normal/failed
+        return, never before save
+      evidence:
+      - *id005
+  onEmpty:
+    flow: *id006
+    meaning: No childtasks, coordinator normal; maximum0stillnormal
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: None unless body explicitly terminates
+  onItemFailure:
+    handling: PROPAGATE, no peritem catch; MDCfinally executes
+    completed: Earlier Task saves may commit/run independently; no source global rollback
+    remaining: Skipped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+    handler: InternKonsistensavstemmingService
+    lines:
+      start: 40
+      end: 49
+- id: success
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Chunk task construction and TaskService.save calls returned; child validation need not have executed, and actual persistence/dispatch is unresolved
+    background:
+      status: UNKNOWN
+      continuationRefs:
+      - task.intern-konsistensavstemming
+      meaning: Zero chunks schedules no child; otherwise TaskService.save was called per chunk, but the task store's persistence and subsequent dispatch are unavailable at this source boundary.
+    failures: *id006
+    effectDisposition:
+    - effectRef: &id007
+        definitionRef: task.opprett-intern-konsistensavstemming
+        effectId: saveChunkRow
+        iterations: &id009
+        - loopId: chunks
+          index:
+            ref: $quantifiers.i0
+        executionId: UNKNOWN
+      sourceStep: saveChunk
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: &id008
+        forEach:
+        - variable: i0
+          loopId: chunks
+          domain: REACHED_ITERATIONS
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: NOT_EXECUTED
+      when: &id010
+        predicate: Within this execution and selected iteration, producing step saveChunk; original producing condition
+          remains authoritative; effect-producing operation was not reached/issued
+        args: *id006
+        evidence: *id004
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id007
+      sourceStep: saveChunk
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: *id008
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: UNKNOWN
+      when: &id012
+        predicate: Within this execution and selected iteration, producing step saveChunk; original producing condition
+          remains authoritative; local/Task effect was reached but its actual owning commit/rollback, flush or engine
+          persistence is not confirmed; source-specific transaction exit rules above remain in force
+        args: *id006
+        evidence: *id004
+      reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+        UNKNOWN is bounded to actual persistence context, not unread call chain.
+    - effectRef: &id011
+        definitionRef: task.opprett-intern-konsistensavstemming
+        effectId: saveChunkJob
+        iterations: *id009
+        executionId: UNKNOWN
+      sourceStep: saveChunk
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: *id008
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: NOT_EXECUTED
+      when: *id010
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id011
+      sourceStep: saveChunk
+      evidence: *id004
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      quantification: *id008
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: UNKNOWN
+      when: *id012
+      reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+        UNKNOWN is bounded to actual persistence context, not unread call chain.
+continuations:
+- id: task.intern-konsistensavstemming
+  definitionRef: endpoint-facts/continuations/task.intern-konsistensavstemming.yaml
+  with: *id013
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN

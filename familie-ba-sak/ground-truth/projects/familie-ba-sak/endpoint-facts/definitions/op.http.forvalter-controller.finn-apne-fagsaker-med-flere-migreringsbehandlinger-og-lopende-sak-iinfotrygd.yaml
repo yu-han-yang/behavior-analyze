@@ -1,0 +1,2475 @@
+dslVersion: 0.2.3
+kind: Endpoint
+id: 
+  op.http.forvalter-controller.finn-apne-fagsaker-med-flere-migreringsbehandlinger-og-lopende-sak-iinfotrygd
+method: GET
+routes:
+- /api/forvalter/finnÅpneFagsakerMedFlereMigreringsbehandlingerOgLøpendeSakIInfotrygd
+purpose: Find running cases with multiple migration treatments, filter by 
+  current Infotrygd running flag, return case ID + owner FNR pairs.
+source: &id018
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+  handler: 
+    ForvalterController.finnÅpneFagsakerMedFlereMigreringsbehandlingerOgLøpendeSakIInfotrygd
+  lines: &id001
+    start: 223
+    end: 228
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Controller registered without @Profile; azuread + role interceptor
+  unresolved:
+  - ADMIN_RUNTIME
+inputs:
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: Minimum VEILEDER/system; this read endpoint has no local FORVALTER gate or write check
+    evidence:
+    - &id002
+      path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+      handler: 
+        ForvalterController.finnÅpneFagsakerMedFlereMigreringsbehandlingerOgLøpendeSakIInfotrygd
+      lines: *id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+      handler: RollestyringMotDatabase
+      lines:
+        start: 18
+        end: 34
+  semantics: No explicit controller FORVALTER gate
+  evidence: &id003
+  - *id002
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: HTTP 200 only after the full filter, map, logging call and response return complete; no partial-failure payload
+  evidence: *id003
+- id: body
+  location: RESPONSE_BODY
+  pointer: ''
+  type: List<Pair<Long,String>>
+  nullable: false
+  availableWhen: Normal completion and serialization
+  semantics: Pair payload corresponds to case ID and active owner identity; 
+    exact Kotlin Pair wire field names depend serializer
+  evidence: *id003
+- id: pairMembers
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: Pair<Long,String> elements
+  nullable: false
+  availableWhen: Corresponding result exists
+  semantics: first=case ID second=active owner FNR at Kotlin value level; wire 
+    member names require serializer evidence
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService
+    lines:
+      start: 421
+      end: 431
+flow:
+- id: security
+  kind: ACTION
+  action: READ
+  target: azuread + interceptor VEILEDER/system; no explicit FORVALTER role 
+    check in this controller
+  with: &id010 {}
+  evidence:
+  - *id002
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: RolletilgangInterceptor
+    lines:
+      start: 18
+      end: 29
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: SikkerhetContext
+    lines:
+      start: 49
+      end: 91
+  flow:
+  - id: securityRole
+    kind: ACTION
+    action: COMPUTE
+    target: SikkerhetContext.hentRolletilgangFraSikkerhetscontext with VEILEDER;
+      traversable source choices
+    with:
+      minimum:
+        literal: VEILEDER
+    evidence: &id005
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+      handler: hentRolletilgangFraSikkerhetscontext
+      lines:
+        start: 49
+        end: 69
+    result:
+      rejected:
+        type: Boolean
+        semantics: Actual securityRoleRejectedValue.rejected on normal helper 
+          completion
+      role:
+        type: BehandlerRolle
+        semantics: Actual securityRoleChoice.value
+    flow:
+    - id: securityRoleSubject
+      kind: ACTION
+      action: COMPUTE
+      target: SikkerhetContext.hentSaksbehandler actual acquisition then fold
+      with: {}
+      evidence: &id004
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentSaksbehandler acquisition and fold
+        lines:
+          start: 25
+          end: 31
+      result:
+        value:
+          type: String
+          semantics: 'Guarded normal value: acquired=false ->Fallback; acquired=true
+            claimsnull ->NullClaims; claimnull ->NullClaim; present ->Text. Only selected
+            normal branch supplies value.'
+      flow:
+      - id: securityRoleSubjectAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching protects only holder constructor and context 
+          getter
+        with: {}
+        evidence: *id004
+        result:
+          acquired:
+            type: Boolean
+            semantics: Result.isSuccess true on normal context, false only 
+              actual caughtThrowable
+          context:
+            type: TokenValidationContext
+            availableWhen: acquired=true
+            semantics: Normal securityRoleSubjectContext.value only
+        flow:
+        - id: securityRoleSubjectHolder
+          kind: ACTION
+          action: COMPUTE
+          target: SpringTokenValidationContextHolder constructor
+          with: {}
+          evidence: *id004
+          result:
+            value:
+              type: SpringTokenValidationContextHolder
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, 
+              excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id004
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code:
+                meaning: SpringTokenValidationContextHolder constructor
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectHolder
+                reason: SpringTokenValidationContextHolder constructor
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent 
+                  propagation preserves this occurrence
+                evidence: *id004
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityRoleSubjectContext
+          kind: ACTION
+          action: READ
+          target: holder.tokenValidationContext getter
+          with:
+            holder:
+              ref: $steps.securityRoleSubjectHolder.result.value
+          evidence: *id004
+          result:
+            value:
+              type: TokenValidationContext
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, 
+              excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id004
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code:
+                meaning: holder.tokenValidationContext getter
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectContext
+                reason: holder.tokenValidationContext getter
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent 
+                  propagation preserves this occurrence
+                evidence: *id004
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        onFailure:
+        - when: Actual Throwable propagated from Holder or Context within 
+            Result.runCatching only
+          handling: SOURCE_CATCH
+          handlerEvidence: *id004
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code:
+              meaning: Captured acquisition failure, fold selects 
+                literalfallback
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - ref: $steps.security.result.sourceFailures
+          flow: []
+          control:
+            kind: NEXT
+      - id: securityRoleSubjectFold
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityRoleSubjectAcquire.result.acquired
+          - literal: true
+        then:
+        - id: securityRoleSubjectClaims
+          kind: ACTION
+          action: READ
+          target: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+          with:
+            context:
+              ref: $steps.securityRoleSubjectAcquire.result.context
+          evidence: *id004
+          result:
+            value:
+              type: Claims?
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, 
+              excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id004
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code:
+                meaning: context.getClaims(azuread) in fold.onSuccess OUTSIDE 
+                  capture
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectClaims
+                reason: context.getClaims(azuread) in fold.onSuccess OUTSIDE 
+                  capture
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent 
+                  propagation preserves this occurrence
+                evidence: *id004
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityRoleSubjectClaimsPresent
+          kind: DECISION
+          condition:
+            ne:
+            - ref: $steps.securityRoleSubjectClaims.result.value
+            - literal:
+          then:
+          - id: securityRoleSubjectClaim
+            kind: ACTION
+            action: READ
+            target: claims.get NAVident in fold.onSuccess OUTSIDE capture
+            with:
+              claims:
+                ref: $steps.securityRoleSubjectClaims.result.value
+              name:
+                literal: NAVident
+            evidence: *id004
+            result:
+              value:
+                type: Any?
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, 
+                excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id004
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code:
+                  meaning: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleSubjectClaim
+                  reason: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; 
+                    subsequent propagation preserves this occurrence
+                  evidence: *id004
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleSubjectClaimPresent
+            kind: DECISION
+            condition:
+              ne:
+              - ref: $steps.securityRoleSubjectClaim.result.value
+              - literal:
+            then:
+            - id: securityRoleSubjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Present claim.toString in fold.onSuccess OUTSIDE capture
+              with:
+                value:
+                  ref: $steps.securityRoleSubjectClaim.result.value
+              evidence: *id004
+              result:
+                value:
+                  type: String
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, 
+                  excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id004
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code:
+                    meaning: Present claim.toString in fold.onSuccess OUTSIDE 
+                      capture
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleSubjectText
+                    reason: Present claim.toString in fold.onSuccess OUTSIDE 
+                      capture
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; 
+                      subsequent propagation preserves this occurrence
+                    evidence: *id004
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            else:
+            - id: securityRoleSubjectNullClaim
+              kind: ACTION
+              action: READ
+              target: Actual source Elvis or onFailure fallback literal
+              with:
+                value:
+                  literal: VL
+              evidence: *id004
+              result:
+                value:
+                  type: String
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id004
+          else:
+          - id: securityRoleSubjectNullClaims
+            kind: ACTION
+            action: READ
+            target: Actual source Elvis or onFailure fallback literal
+            with:
+              value:
+                literal: VL
+            evidence: *id004
+            result:
+              value:
+                type: String
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *id004
+        else:
+        - id: securityRoleSubjectFallback
+          kind: ACTION
+          action: READ
+          target: Actual source Elvis or onFailure fallback literal
+          with:
+            value:
+              literal: VL
+          evidence: *id004
+          result:
+            value:
+              type: String
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *id004
+    - id: securityRoleChoice
+      kind: ACTION
+      action: COMPUTE
+      target: Source normal role return merge; SYSTEM bypasses groups and 
+        threshold
+      with: {}
+      evidence: *id005
+      result:
+        value:
+          type: BehandlerRolle
+          semantics: Subject==VL ->System.value; nonsystem 
+            thresholdnull->NullMinimum.value; sufficient->Requested.value; 
+            otherwise Insufficient.value. Branches mutually exclusive.
+      flow:
+      - id: securityRoleIsSystem
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityRoleSubject.result.value
+          - literal: VL
+        then:
+        - id: securityRoleSystem
+          kind: ACTION
+          action: READ
+          target: Source immediate SYSTEM return; groups skipped
+          with:
+            value:
+              literal: SYSTEM
+          evidence: *id005
+          result:
+            value:
+              type: BehandlerRolle
+        else:
+        - id: securityRoleGroups
+          kind: ACTION
+          action: COMPUTE
+          target: SikkerhetContext.hentGrupper acquisition and fold
+          with: {}
+          evidence: &id006
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentGrupper acquisition/callback
+            lines:
+              start: 83
+              end: 92
+          result:
+            value:
+              type: List<String>
+              semantics: acquired=false->Fallback[]; claimsnull->NullClaims[]; 
+                castnull->NullGroups[]; otherwise Cast.value. Present invalid 
+                nonList throws outside capture, not fallback.
+          flow:
+          - id: securityRoleGroupsAcquire
+            kind: ACTION
+            action: COMPUTE
+            target: Result.runCatching holder and context only
+            with: {}
+            evidence: *id006
+            result:
+              acquired:
+                type: Boolean
+                semantics: normal true/caught false Result discriminator
+              context:
+                type: TokenValidationContext
+                availableWhen: acquired=true
+                semantics: Normal securityRoleGroupsContext.value
+            flow:
+            - id: securityRoleGroupsHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder constructor
+              with: {}
+              evidence: *id006
+              result:
+                value:
+                  type: SpringTokenValidationContextHolder
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, 
+                  excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id006
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code:
+                    meaning: SpringTokenValidationContextHolder constructor
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsHolder
+                    reason: SpringTokenValidationContextHolder constructor
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; 
+                      subsequent propagation preserves this occurrence
+                    evidence: *id006
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleGroupsContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext getter
+              with:
+                holder:
+                  ref: $steps.securityRoleGroupsHolder.result.value
+              evidence: *id006
+              result:
+                value:
+                  type: TokenValidationContext
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, 
+                  excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id006
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code:
+                    meaning: holder.tokenValidationContext getter
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsContext
+                    reason: holder.tokenValidationContext getter
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; 
+                      subsequent propagation preserves this occurrence
+                    evidence: *id006
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            onFailure:
+            - when: Throwable from holder/context within Result.runCatching, not
+                fold callback
+              handling: SOURCE_CATCH
+              handlerEvidence: *id006
+              flow: []
+              control:
+                kind: NEXT
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code:
+                  meaning: Actual captured acquisition failure selects fold 
+                    emptyList
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures: []
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+          - id: securityRoleGroupsFold
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.securityRoleGroupsAcquire.result.acquired
+              - literal: true
+            then:
+            - id: securityRoleGroupsClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside runCatching
+              with:
+                context:
+                  ref: $steps.securityRoleGroupsAcquire.result.context
+              evidence: *id006
+              result:
+                value:
+                  type: Claims?
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, 
+                  excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id006
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code:
+                    meaning: context.getClaims azuread outside runCatching
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsClaims
+                    reason: context.getClaims azuread outside runCatching
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; 
+                      subsequent propagation preserves this occurrence
+                    evidence: *id006
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleGroupsClaimsPresent
+              kind: DECISION
+              condition:
+                ne:
+                - ref: $steps.securityRoleGroupsClaims.result.value
+                - literal:
+              then:
+              - id: securityRoleGroupsRaw
+                kind: ACTION
+                action: READ
+                target: claims.get(groups) outside capture
+                with:
+                  claims:
+                    ref: $steps.securityRoleGroupsClaims.result.value
+                evidence: *id006
+                result:
+                  value:
+                    type: Any?
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, 
+                    excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *id006
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code:
+                      meaning: claims.get(groups) outside capture
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleGroupsRaw
+                      reason: claims.get(groups) outside capture
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; 
+                        subsequent propagation preserves this occurrence
+                      evidence: *id006
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleGroupsCast
+                kind: ACTION
+                action: COMPUTE
+                target: Actual unchecked as List<String>? outside capture; 
+                  nonList nonnull fails, element generic types unchecked
+                with:
+                  raw:
+                    ref: $steps.securityRoleGroupsRaw.result.value
+                evidence: *id006
+                result:
+                  value:
+                    type: List<String>?
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, 
+                    excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *id006
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code:
+                      meaning: Actual unchecked as List<String>? outside 
+                        capture; nonList nonnull fails, element generic types 
+                        unchecked
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleGroupsCast
+                      reason: Actual unchecked as List<String>? outside capture;
+                        nonList nonnull fails, element generic types unchecked
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; 
+                        subsequent propagation preserves this occurrence
+                      evidence: *id006
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleGroupsCastPresent
+                kind: DECISION
+                condition:
+                  ne:
+                  - ref: $steps.securityRoleGroupsCast.result.value
+                  - literal:
+                then: []
+                else:
+                - id: securityRoleGroupsNullGroups
+                  kind: ACTION
+                  action: READ
+                  target: Source emptyList fallback
+                  with:
+                    value:
+                      literal: []
+                  evidence: *id006
+                  result:
+                    value:
+                      type: List<String>
+                merge: Selected normal helper branch joins next sibling; no root
+                  END
+                evidence: *id006
+              else:
+              - id: securityRoleGroupsNullClaims
+                kind: ACTION
+                action: READ
+                target: Source emptyList fallback
+                with:
+                  value:
+                    literal: []
+                evidence: *id006
+                result:
+                  value:
+                    type: List<String>
+              merge: Selected normal helper branch joins next sibling; no root 
+                END
+              evidence: *id006
+            else:
+            - id: securityRoleGroupsFallback
+              kind: ACTION
+              action: READ
+              target: Source emptyList fallback
+              with:
+                value:
+                  literal: []
+              evidence: *id006
+              result:
+                value:
+                  type: List<String>
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id006
+        - id: securityRolePriority
+          kind: ACTION
+          action: COMPUTE
+          target: Source ordered when role selection
+          with:
+            groups:
+              ref: $steps.securityRoleGroups.result.value
+          evidence: *id005
+          result:
+            value:
+              type: BehandlerRolle
+              semantics: First matching branch Role literal; none UKJENT
+          flow:
+          - id: securityRoleBESLUTTERMember
+            kind: ACTION
+            action: READ
+            target: groups.contains(roleConfig.BESLUTTER_ROLLE)
+            with:
+              groups:
+                ref: $steps.securityRoleGroups.result.value
+            evidence: *id005
+            result:
+              value:
+                type: Boolean
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, 
+                excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id005
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code:
+                  meaning: groups.contains(roleConfig.BESLUTTER_ROLLE)
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleBESLUTTERMember
+                  reason: groups.contains(roleConfig.BESLUTTER_ROLLE)
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; 
+                    subsequent propagation preserves this occurrence
+                  evidence: *id005
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleBESLUTTERSelected
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.securityRoleBESLUTTERMember.result.value
+              - literal: true
+            then:
+            - id: securityRoleBESLUTTERValue
+              kind: ACTION
+              action: READ
+              target: Source literal role
+              with:
+                value:
+                  literal: BESLUTTER
+              evidence: *id005
+              result:
+                value:
+                  type: BehandlerRolle
+            else:
+            - id: securityRoleSAKSBEHANDLERMember
+              kind: ACTION
+              action: READ
+              target: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+              with:
+                groups:
+                  ref: $steps.securityRoleGroups.result.value
+              evidence: *id005
+              result:
+                value:
+                  type: Boolean
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, 
+                  excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id005
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code:
+                    meaning: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleSAKSBEHANDLERMember
+                    reason: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; 
+                      subsequent propagation preserves this occurrence
+                    evidence: *id005
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleSAKSBEHANDLERSelected
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.securityRoleSAKSBEHANDLERMember.result.value
+                - literal: true
+              then:
+              - id: securityRoleSAKSBEHANDLERValue
+                kind: ACTION
+                action: READ
+                target: Source literal role
+                with:
+                  value:
+                    literal: SAKSBEHANDLER
+                evidence: *id005
+                result:
+                  value:
+                    type: BehandlerRolle
+              else:
+              - id: securityRoleVEILEDERMember
+                kind: ACTION
+                action: READ
+                target: groups.contains(roleConfig.VEILEDER_ROLLE)
+                with:
+                  groups:
+                    ref: $steps.securityRoleGroups.result.value
+                evidence: *id005
+                result:
+                  value:
+                    type: Boolean
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, 
+                    excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *id005
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code:
+                      meaning: groups.contains(roleConfig.VEILEDER_ROLLE)
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleVEILEDERMember
+                      reason: groups.contains(roleConfig.VEILEDER_ROLLE)
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; 
+                        subsequent propagation preserves this occurrence
+                      evidence: *id005
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleVEILEDERSelected
+                kind: DECISION
+                condition:
+                  eq:
+                  - ref: $steps.securityRoleVEILEDERMember.result.value
+                  - literal: true
+                then:
+                - id: securityRoleVEILEDERValue
+                  kind: ACTION
+                  action: READ
+                  target: Source literal role
+                  with:
+                    value:
+                      literal: VEILEDER
+                  evidence: *id005
+                  result:
+                    value:
+                      type: BehandlerRolle
+                else:
+                - id: securityRoleUnknownPriority
+                  kind: ACTION
+                  action: READ
+                  target: Source UKJENT literal
+                  with:
+                    value:
+                      literal: UKJENT
+                  evidence: *id005
+                  result:
+                    value:
+                      type: BehandlerRolle
+                merge: Selected normal helper branch joins next sibling; no root
+                  END
+                evidence: *id005
+              merge: Selected normal helper branch joins next sibling; no root 
+                END
+              evidence: *id005
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id005
+        - id: securityRoleMinimum
+          kind: ACTION
+          action: READ
+          target: Actual interceptor argument BehandlerRolle.VEILEDER
+          with:
+            minimum:
+              literal: VEILEDER
+          evidence: *id005
+          result:
+            value:
+              type: BehandlerRolle?
+        - id: securityRoleNullThreshold
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.securityRoleMinimum.result.value
+            - literal:
+          then:
+          - id: securityRoleNullMinimum
+            kind: ACTION
+            action: READ
+            target: Source UKJENT literal
+            with:
+              value:
+                literal: UKJENT
+            evidence: *id005
+            result:
+              value:
+                type: BehandlerRolle
+          else:
+          - id: securityRoleLevels
+            kind: ACTION
+            action: READ
+            target: Read selectedPriority.nivå then minimum.nivå
+            with:
+              highest:
+                ref: $steps.securityRolePriority.result.value
+              minimum:
+                ref: $steps.securityRoleMinimum.result.value
+            evidence: *id005
+            result:
+              highest:
+                type: Int
+              minimum:
+                type: Int
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, 
+                excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id005
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code:
+                  meaning: Read selectedPriority.nivå then minimum.nivå
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleLevels
+                  reason: Read selectedPriority.nivå then minimum.nivå
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; 
+                    subsequent propagation preserves this occurrence
+                  evidence: *id005
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleSufficient
+            kind: DECISION
+            condition:
+              ge:
+              - ref: $steps.securityRoleLevels.result.highest
+              - ref: $steps.securityRoleLevels.result.minimum
+            then:
+            - id: securityRoleRequested
+              kind: ACTION
+              action: READ
+              target: Return supplied minimum, not highest
+              with:
+                value:
+                  ref: $steps.securityRoleMinimum.result.value
+              evidence: *id005
+              result:
+                value:
+                  type: BehandlerRolle
+            else:
+            - id: securityRoleInsufficient
+              kind: ACTION
+              action: READ
+              target: Source UKJENT literal
+              with:
+                value:
+                  literal: UKJENT
+              evidence: *id005
+              result:
+                value:
+                  type: BehandlerRolle
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id005
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *id005
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *id005
+    - id: securityRoleRejectedValue
+      kind: ACTION
+      action: COMPUTE
+      target: Compare actual returned role == UKJENT
+      with:
+        role:
+          ref: $steps.securityRoleChoice.result.value
+      evidence: *id005
+      result:
+        rejected:
+          type: Boolean
+          semantics: eq(role,UKJENT)
+  - id: securityRejected
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.securityRole.result.rejected
+      - literal: true
+    then:
+    - id: securityDeniedSubject
+      kind: ACTION
+      action: COMPUTE
+      target: SikkerhetContext.hentSaksbehandler actual acquisition then fold
+      with: {}
+      evidence: &id007
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentSaksbehandler acquisition and fold
+        lines:
+          start: 25
+          end: 31
+      result:
+        value:
+          type: String
+          semantics: 'Guarded normal value: acquired=false ->Fallback; acquired=true
+            claimsnull ->NullClaims; claimnull ->NullClaim; present ->Text. Only selected
+            normal branch supplies value.'
+      flow:
+      - id: securityDeniedSubjectAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching protects only holder constructor and context 
+          getter
+        with: {}
+        evidence: *id007
+        result:
+          acquired:
+            type: Boolean
+            semantics: Result.isSuccess true on normal context, false only 
+              actual caughtThrowable
+          context:
+            type: TokenValidationContext
+            availableWhen: acquired=true
+            semantics: Normal securityDeniedSubjectContext.value only
+        flow:
+        - id: securityDeniedSubjectHolder
+          kind: ACTION
+          action: COMPUTE
+          target: SpringTokenValidationContextHolder constructor
+          with: {}
+          evidence: *id007
+          result:
+            value:
+              type: SpringTokenValidationContextHolder
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, 
+              excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id007
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code:
+                meaning: SpringTokenValidationContextHolder constructor
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectHolder
+                reason: SpringTokenValidationContextHolder constructor
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent 
+                  propagation preserves this occurrence
+                evidence: *id007
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityDeniedSubjectContext
+          kind: ACTION
+          action: READ
+          target: holder.tokenValidationContext getter
+          with:
+            holder:
+              ref: $steps.securityDeniedSubjectHolder.result.value
+          evidence: *id007
+          result:
+            value:
+              type: TokenValidationContext
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, 
+              excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id007
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code:
+                meaning: holder.tokenValidationContext getter
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectContext
+                reason: holder.tokenValidationContext getter
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent 
+                  propagation preserves this occurrence
+                evidence: *id007
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        onFailure:
+        - when: Actual Throwable propagated from Holder or Context within 
+            Result.runCatching only
+          handling: SOURCE_CATCH
+          handlerEvidence: *id007
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code:
+              meaning: Captured acquisition failure, fold selects 
+                literalfallback
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - ref: $steps.security.result.sourceFailures
+          flow: []
+          control:
+            kind: NEXT
+      - id: securityDeniedSubjectFold
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityDeniedSubjectAcquire.result.acquired
+          - literal: true
+        then:
+        - id: securityDeniedSubjectClaims
+          kind: ACTION
+          action: READ
+          target: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+          with:
+            context:
+              ref: $steps.securityDeniedSubjectAcquire.result.context
+          evidence: *id007
+          result:
+            value:
+              type: Claims?
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, 
+              excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id007
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code:
+                meaning: context.getClaims(azuread) in fold.onSuccess OUTSIDE 
+                  capture
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectClaims
+                reason: context.getClaims(azuread) in fold.onSuccess OUTSIDE 
+                  capture
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent 
+                  propagation preserves this occurrence
+                evidence: *id007
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityDeniedSubjectClaimsPresent
+          kind: DECISION
+          condition:
+            ne:
+            - ref: $steps.securityDeniedSubjectClaims.result.value
+            - literal:
+          then:
+          - id: securityDeniedSubjectClaim
+            kind: ACTION
+            action: READ
+            target: claims.get NAVident in fold.onSuccess OUTSIDE capture
+            with:
+              claims:
+                ref: $steps.securityDeniedSubjectClaims.result.value
+              name:
+                literal: NAVident
+            evidence: *id007
+            result:
+              value:
+                type: Any?
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, 
+                excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id007
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code:
+                  meaning: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityDeniedSubjectClaim
+                  reason: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; 
+                    subsequent propagation preserves this occurrence
+                  evidence: *id007
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityDeniedSubjectClaimPresent
+            kind: DECISION
+            condition:
+              ne:
+              - ref: $steps.securityDeniedSubjectClaim.result.value
+              - literal:
+            then:
+            - id: securityDeniedSubjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Present claim.toString in fold.onSuccess OUTSIDE capture
+              with:
+                value:
+                  ref: $steps.securityDeniedSubjectClaim.result.value
+              evidence: *id007
+              result:
+                value:
+                  type: String
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, 
+                  excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code:
+                    meaning: Present claim.toString in fold.onSuccess OUTSIDE 
+                      capture
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityDeniedSubjectText
+                    reason: Present claim.toString in fold.onSuccess OUTSIDE 
+                      capture
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; 
+                      subsequent propagation preserves this occurrence
+                    evidence: *id007
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            else:
+            - id: securityDeniedSubjectNullClaim
+              kind: ACTION
+              action: READ
+              target: Actual source Elvis or onFailure fallback literal
+              with:
+                value:
+                  literal: VL
+              evidence: *id007
+              result:
+                value:
+                  type: String
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id007
+          else:
+          - id: securityDeniedSubjectNullClaims
+            kind: ACTION
+            action: READ
+            target: Actual source Elvis or onFailure fallback literal
+            with:
+              value:
+                literal: VL
+            evidence: *id007
+            result:
+              value:
+                type: String
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *id007
+        else:
+        - id: securityDeniedSubjectFallback
+          kind: ACTION
+          action: READ
+          target: Actual source Elvis or onFailure fallback literal
+          with:
+            value:
+              literal: VL
+          evidence: *id007
+          result:
+            value:
+              type: String
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *id007
+    - id: securityDeniedLog
+      kind: ACTION
+      action: COMPUTE
+      target: logger.info denied using freshly resolved principal
+      with:
+        principal:
+          ref: $steps.securityDeniedSubject.result.value
+      evidence: &id008
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: denial log/sendError/false
+        lines:
+          start: 17
+          end: 25
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding 
+          child propagation
+        handling: PROPAGATE
+        handlerEvidence: *id008
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code:
+            meaning: logger.info denied using freshly resolved principal
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedLog
+            reason: logger.info denied using freshly resolved principal
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent 
+              propagation preserves this occurrence
+            evidence: *id008
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    - id: securityDeniedSend
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual servlet response.sendError403 Bruker har ikke tilgang
+      with:
+        status:
+          literal: 403
+        message:
+          literal: Bruker har ikke tilgang
+      evidence: *id008
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding 
+          child propagation
+        handling: PROPAGATE
+        handlerEvidence: *id008
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code:
+            meaning: Actual servlet response.sendError403 Bruker har ikke 
+              tilgang
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedSend
+            reason: Actual servlet response.sendError403 Bruker har ikke tilgang
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent 
+              propagation preserves this occurrence
+            evidence: *id008
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    - id: securityDenied
+      kind: END
+      result:
+        http:
+          status: 403
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code:
+          meaning: Role interceptor invokes sendError403 and returns false 
+            before handler
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        effectDisposition: []
+        failureCollections:
+        - ref: $steps.security.result.sourceFailures
+      evidence: &id009
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: preHandle
+        lines:
+          start: 19
+          end: 25
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentRolletilgangFraSikkerhetscontext
+        lines:
+          start: 48
+          end: 69
+    else:
+    - id: securityDeniedSuper
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual super.preHandle request/response/handler after known role; 
+        external default Boolean implementation UNKNOWN
+      with: {}
+      evidence: *id008
+      result:
+        allowed:
+          type: Boolean
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding 
+          child propagation
+        handling: PROPAGATE
+        handlerEvidence: *id008
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code:
+            meaning: Actual super.preHandle request/response/handler after known
+              role; external default Boolean implementation UNKNOWN
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedSuper
+            reason: Actual super.preHandle request/response/handler after known 
+              role; external default Boolean implementation UNKNOWN
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent 
+              propagation preserves this occurrence
+            evidence: *id008
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    evidence: *id009
+    merge: Denied branch sends403 then returnsfalse, rootEND only after actual 
+      log/send succeed. Known role branch calls super; handler runs only if 
+      actual framework accepts its returned Boolean. No assumed true.
+  collect:
+    sourceFailures:
+      type: FailureCollection
+      sources:
+      - securityRoleSubjectHolder
+      - securityRoleSubjectContext
+      - securityRoleSubjectClaims
+      - securityRoleSubjectClaim
+      - securityRoleSubjectText
+      - securityRoleGroupsHolder
+      - securityRoleGroupsContext
+      - securityRoleGroupsClaims
+      - securityRoleGroupsRaw
+      - securityRoleGroupsCast
+      - securityRoleBESLUTTERMember
+      - securityRoleSAKSBEHANDLERMember
+      - securityRoleVEILEDERMember
+      - securityRoleLevels
+      - securityDeniedSubjectHolder
+      - securityDeniedSubjectContext
+      - securityDeniedSubjectClaims
+      - securityDeniedSubjectClaim
+      - securityDeniedSubjectText
+      - securityDeniedLog
+      - securityDeniedSend
+      - securityDeniedSuper
+      availability: REACHED_PREFIX
+  result:
+    sourceFailures:
+      type: FailureCollection
+      nullable: false
+- id: query
+  kind: ACTION
+  action: READ
+  target: FagsakRepository.finnFagsakerMedFlereMigreringsbehandlinger
+  with: *id010
+  evidence:
+  - &id021
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+    handler: FagsakRepository
+    lines:
+      start: 185
+      end: 194
+  result:
+    cases: List<Fagsak>
+  query: LØPENDE case with >=2 MIGRERING/HELMANUELL_MIGRERING treatment rows 
+    excluding four henlagt result kinds; query no archived filter
+  onFailure:
+  - when:
+      predicate: An Exception occurs while invoking or evaluating the repository query, excluding earlier-step propagation
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+        handler: finnFagsakerMedFlereMigreringsbehandlinger
+        lines:
+          start: 185
+          end: 194
+    handling: PROPAGATE
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+      handler: handleException generic advice
+      lines:
+        start: 48
+        end: 52
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+      handler: illegalState
+      lines:
+        start: 22
+        end: 24
+    result:
+      http:
+        status: 500
+        bodyPresent: true
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Repository query failed; no fagsak list or Infotrygd request was produced
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: query
+        reason: FagsakRepository query invocation or evaluation failed
+        exception: Exception; concrete repository or driver subtype UNKNOWN
+        propagation: Generic ApiExceptionHandler maps the uncaught Exception to its illegal-state response
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+          handler: handleException generic advice
+          lines:
+            start: 48
+            end: 52
+      effectDisposition: []
+      failureCollections:
+      - ref: $steps.security.result.sourceFailures
+    control:
+      kind: PROPAGATE_FAILURE
+    flow: []
+
+- id: cases
+  kind: LOOP
+  over:
+    ref: $steps.query.result.cases
+  item: fagsak
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: activeIdent
+    kind: ACTION
+    action: READ
+    target: aktør.personidenter.single{aktiv}.fødselsnummer; zero/multiple 
+      active throws
+    with:
+      case:
+        ref: $loop.cases.item
+    evidence: &id016
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+      handler: Aktør
+      lines:
+        start: 62
+        end: 62
+    result:
+      ident:
+        type: String
+        semantics: single active row FNR, not any-active guard
+    onFailure:
+    - when:
+        predicate: Source single active-identifier selection fails because there are zero or multiple active rows
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+          handler: aktivFødselsnummer
+          lines:
+            start: 62
+            end: 62
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleException generic advice
+        lines:
+          start: 48
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+        handler: illegalState
+        lines:
+          start: 22
+          end: 24
+      result:
+        http:
+          status: 500
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: The per-case active FNR selection failed; no current or partial filter result is returned
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: activeIdent
+          reason: Aktør.aktivFødselsnummer single selection failed for zero or multiple active rows
+          exception: Exception from the source single selection
+          propagation: Generic ApiExceptionHandler maps this uncaught Exception to HTTP 500
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+            handler: aktivFødselsnummer
+            lines:
+              start: 62
+              end: 62
+        effectDisposition: []
+        failureCollections:
+        - ref: $steps.security.result.sourceFailures
+      control:
+        kind: PROPAGATE_FAILURE
+      flow: []
+
+  - id: remoteQuery
+    kind: ACTION
+    action: SYNC_CALL
+    target: InfotrygdService.harLøpendeSakIInfotrygd([owner active 
+      FNR],emptyList) -> client POST /infotrygd/barnetrygd/lopende-barnetrygd
+    with:
+      søkerIdenter:
+        transform: singleton
+        args:
+        - ref: $steps.activeIdent.result.ident
+        evidence: &id011
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+          handler: InfotrygdBarnetrygdClient
+          lines:
+            start: 35
+            end: 45
+      barnasIdenter:
+        literal: []
+    evidence: *id011
+    externalEffects:
+    - id: runningInfotrygdQuery
+      target: Infotrygd
+      action: POST_QUERY
+      when: Each returned fagsak before output filtering
+      evidence: *id011
+    result:
+      running:
+        type: Boolean
+        semantics: actual response.harLøpendeBarnetrygd
+    onFailure:
+    - when:
+        predicate: >-
+          Exception thrown by postForEntity or by reading harLøpendeBarnetrygd inside
+          the client's try; URI creation and request construction occur before that
+          try
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+          handler: harLøpendeSakIInfotrygd try/catch
+          lines: {start: 35, end: 45}
+      handling: SOURCE_CATCH
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+        handler: loggFeil and rethrow
+        lines: {start: 175, end: 183}
+      flow:
+      - id: remoteExceptionClass
+        kind: ACTION
+        action: COMPUTE
+        target: Classify caught ex as HttpClientErrorException before selecting 
+          secure log message
+        with:
+          exception:
+            sourceLocal: ex
+        result:
+          isHttpClientError:
+            type: Boolean
+            semantics: Source when branch; subclasses follow the 
+              HttpClientErrorException arm
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+          handler: loggFeil exception when
+          lines: {start: 175, end: 182}
+      - id: remoteExceptionLogChoice
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.remoteExceptionClass.result.isHttpClientError
+          - literal: true
+        then:
+        - id: remoteHttpExceptionSecureLog
+          kind: ACTION
+          action: SYNC_CALL
+          target: secureLogger.warn with URI path, HTTP status, message and 
+            original exception
+          with:
+            exception:
+              sourceLocal: ex
+            uri:
+              sourceLocal: uri
+          externalEffects:
+          - id: remoteHttpExceptionSecureLogEffect
+            target: secure logging sink
+            action: LOG
+            when: Caught exception is HttpClientErrorException and secureLogger 
+              invocation returns
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+              handler: loggFeil HttpClientErrorException arm
+              lines: {start: 177, end: 180}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+            handler: loggFeil HttpClientErrorException arm
+            lines: {start: 177, end: 180}
+        else:
+        - id: remoteOtherExceptionSecureLog
+          kind: ACTION
+          action: SYNC_CALL
+          target: secureLogger.warn with URI path, exception message and 
+            original exception
+          with:
+            exception:
+              sourceLocal: ex
+            uri:
+              sourceLocal: uri
+          externalEffects:
+          - id: remoteOtherExceptionSecureLogEffect
+            target: secure logging sink
+            action: LOG
+            when: Caught exception is not HttpClientErrorException and 
+              secureLogger invocation returns
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+              handler: loggFeil other Exception arm
+              lines: {start: 181, end: 181}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+            handler: loggFeil other Exception arm
+            lines: {start: 181, end: 181}
+        merge: The selected secure warning returns, then the shared ordinary 
+          logger is invoked
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+          handler: loggFeil ordered when then logger.warn
+          lines: {start: 175, end: 183}
+      - id: remoteExceptionOrdinaryLog
+        kind: ACTION
+        action: SYNC_CALL
+        target: logger.warn with URI path after the selected secure warning 
+          returns
+        with:
+          uri:
+            sourceLocal: uri
+        externalEffects:
+        - id: remoteExceptionOrdinaryLogEffect
+          target: ordinary logging sink
+          action: LOG
+          when: Selected secure warning returned and logger.warn invocation 
+            returns
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+            handler: loggFeil ordinary warning
+            lines: {start: 183, end: 183}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+          handler: loggFeil ordinary warning
+          lines: {start: 183, end: 183}
+      - id: remoteRethrow
+        kind: ACTION
+        action: COMPUTE
+        target: Rethrow the same caught Exception after both log calls return; 
+          no fallback value
+        with:
+          exception:
+            sourceLocal: ex
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+          handler: catch rethrow ex
+          lines: {start: 43, end: 45}
+      result:
+        http: {status: UNKNOWN, bodyPresent: true}
+        business:
+          status: UNKNOWN
+          code:
+          meaning: >-
+            The client logs and rethrows the caught Exception if its two log calls
+            return. The controller has no catch;
+            ApiExceptionHandler maps HttpClientErrorException.Forbidden to 403 and
+            the generic Exception handler to 500; the external client runtime does not
+            pin the concrete thrown subtype.
+        background: {status: NOT_APPLICABLE, continuationRefs: []}
+        failures:
+        - kind: TECHNICAL
+          step: remoteQuery
+          reason: Infotrygd client post/response projection raised an Exception 
+            caught by its source catch
+          exception: Exception; exact client/transport/HTTP type depends on the 
+            thrown instance
+          propagation: Same Exception is rethrown only after secureLogger.warn 
+            and logger.warn return
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+            handler: try/catch and loggFeil
+            lines: {start: 39, end: 45}
+        effectDisposition:
+        - effectRef:
+            definitionRef: 
+              op.http.forvalter-controller.finn-apne-fagsaker-med-flere-migreringsbehandlinger-og-lopende-sak-iinfotrygd
+            effectId: runningInfotrygdQuery
+            iterations:
+            - loopId: cases
+              index: {ref: $loop.cases.index}
+          sourceStep: remoteQuery
+          state: UNKNOWN
+          when:
+            predicate: postForEntity did not produce a normal response; request 
+              transmission and remote query completion are not established
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+              handler: postForEntity and caught Exception
+              lines: {start: 39, end: 45}
+          reason: A client-side Exception does not prove whether the read 
+            request was sent or completed
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+            handler: postForEntity and caught Exception
+            lines: {start: 39, end: 45}
+        - effectRef:
+            definitionRef: 
+              op.http.forvalter-controller.finn-apne-fagsaker-med-flere-migreringsbehandlinger-og-lopende-sak-iinfotrygd
+            effectId: remoteHttpExceptionSecureLogEffect
+            iterations:
+            - loopId: cases
+              index:
+                ref: $loop.cases.index
+          sourceStep: remoteHttpExceptionSecureLog
+          state: UNKNOWN
+          when:
+            predicate: Caught exception is HttpClientErrorException and 
+              secureLogger.warn returns
+            args: []
+            evidence:
+            - &id012
+              path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+              handler: remoteHttpExceptionSecureLog
+              lines:
+                start: 176
+                end: 179
+          reason: The source logger invocation is reached and returns; sink 
+            delivery is not established.
+          evidence:
+          - *id012
+        - effectRef:
+            definitionRef: 
+              op.http.forvalter-controller.finn-apne-fagsaker-med-flere-migreringsbehandlinger-og-lopende-sak-iinfotrygd
+            effectId: remoteOtherExceptionSecureLogEffect
+            iterations:
+            - loopId: cases
+              index:
+                ref: $loop.cases.index
+          sourceStep: remoteOtherExceptionSecureLog
+          state: UNKNOWN
+          when:
+            predicate: Caught exception is not HttpClientErrorException and 
+              secureLogger.warn returns
+            args: []
+            evidence:
+            - &id013
+              path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+              handler: remoteOtherExceptionSecureLog
+              lines:
+                start: 180
+                end: 181
+          reason: The source logger invocation is reached and returns; sink 
+            delivery is not established.
+          evidence:
+          - *id013
+        - effectRef:
+            definitionRef: 
+              op.http.forvalter-controller.finn-apne-fagsaker-med-flere-migreringsbehandlinger-og-lopende-sak-iinfotrygd
+            effectId: remoteExceptionOrdinaryLogEffect
+            iterations:
+            - loopId: cases
+              index:
+                ref: $loop.cases.index
+          sourceStep: remoteExceptionOrdinaryLog
+          state: UNKNOWN
+          when:
+            predicate: The selected secureLogger.warn returns and the following 
+              logger.warn invocation returns
+            args: []
+            evidence:
+            - &id014
+              path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+              handler: remoteExceptionOrdinaryLog
+              lines:
+                start: 175
+                end: 183
+          reason: The source logger invocation is reached and returns; sink 
+            delivery is not established.
+          evidence:
+          - *id014
+      control: {kind: PROPAGATE_FAILURE}
+    - when:
+        predicate: An Error escapes the client's try expression; the source 
+          catch(Exception) does not handle Error
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+          handler: harLøpendeSakIInfotrygd catch(Exception) boundary
+          lines: {start: 39, end: 45}
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+        handler: harLøpendeSakIInfotrygd catch(Exception) boundary
+        lines: {start: 39, end: 45}
+      result:
+        http: {status: UNKNOWN, bodyPresent: UNKNOWN}
+        business:
+          status: UNKNOWN
+          code:
+          meaning: Error bypasses loggFeil and the client's Exception catch; the
+            remaining cases-loop items and later output mapping are skipped
+        background: {status: NOT_APPLICABLE, continuationRefs: []}
+        failures:
+        - kind: TECHNICAL
+          step: remoteQuery
+          reason: Error escaped postForEntity/response projection and bypassed 
+            catch(Exception)
+          exception: Error; exact concrete subtype UNKNOWN
+          propagation: Uncaught Error propagates out of the current cases 
+            iteration; no client error logger is invoked
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+            handler: harLøpendeSakIInfotrygd try/catch boundary
+            lines: {start: 39, end: 45}
+        effectDisposition:
+        - effectRef:
+            definitionRef: 
+              op.http.forvalter-controller.finn-apne-fagsaker-med-flere-migreringsbehandlinger-og-lopende-sak-iinfotrygd
+            effectId: runningInfotrygdQuery
+            iterations:
+            - loopId: cases
+              index: {ref: $loop.cases.index}
+          sourceStep: remoteQuery
+          state: UNKNOWN
+          when:
+            predicate: Error occurred in the remote call/projection scope before
+              a normal Boolean result was bound
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+              handler: postForEntity and response projection
+              lines: {start: 39, end: 45}
+          reason: An escaping Error does not establish whether the external read
+            request was sent or its response was fully consumed
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdBarnetrygdClient.kt
+            handler: postForEntity and response projection
+            lines: {start: 39, end: 45}
+      control: {kind: PROPAGATE_FAILURE}
+  - id: remoteRunning
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.remoteQuery.result.running
+      - literal: true
+    then:
+    - id: keepCase
+      kind: ACTION
+      action: COMPUTE
+      target: filter keeps source Fagsak; map executes only after all filtering 
+        completes
+      with:
+        case:
+          ref: $loop.cases.item
+      result:
+        case:
+          type: Fagsak
+          semantics: source current case
+      evidence: &id017
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 424
+          end: 425
+    else: &id015 []
+    merge: Next sibling on normal branch completion
+  onEmpty:
+    flow: *id015
+    meaning: Empty input -> empty output, no item effects
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: None unless body explicitly terminates
+  onItemFailure:
+    handling: PROPAGATE
+    completed: In-memory partial values not returned; retain any already sent 
+      remote requests
+    remaining: Not executed
+    localPersistence: No writes in this loop
+  evidence: *id003
+  collect:
+    filtered:
+      value:
+        ref: $steps.keepCase.result.case
+      when: remoteRunning true
+      ordering: Source query encounter order
+      failure: No filtered result if any query/item failure
+  result:
+    filtered:
+      type: List<Fagsak>
+      semantics: completed filter before separate map
+- id: mapCases
+  kind: LOOP
+  over:
+    ref: $steps.cases.result.filtered
+  item: case
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: pairedCaseId
+    kind: ACTION
+    action: READ
+    target: case.id as the first Pair argument, evaluated before activeFødselsnummer
+    with:
+      case:
+        ref: $loop.mapCases.item
+    result:
+      id:
+        type: Long
+        nullable: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: Pair constructor argument evaluation order
+      lines:
+        start: 424
+        end: 425
+  - id: pairedActiveIdent
+    kind: ACTION
+    action: READ
+    target: Re-evaluate actor.aktivFødselsnummer() for actual source post-filter
+      map; not reuse earlier filter value
+    with:
+      case:
+        ref: $loop.mapCases.item
+    result:
+      ident:
+        type: String
+        semantics: single active row at map time
+    evidence: *id016
+    onFailure:
+    - when:
+        predicate: Source single active-identifier selection fails because there are zero or multiple active rows
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+          handler: aktivFødselsnummer
+          lines:
+            start: 62
+            end: 62
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleException generic advice
+        lines:
+          start: 48
+          end: 52
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+        handler: illegalState
+        lines:
+          start: 22
+          end: 24
+      result:
+        http:
+          status: 500
+          bodyPresent: true
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: The post-filter active FNR selection failed; no partial Pair response; all filter-stage remote requests have already returned is returned
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: pairedActiveIdent
+          reason: Aktør.aktivFødselsnummer single selection failed for zero or multiple active rows
+          exception: Exception from the source single selection
+          propagation: Generic ApiExceptionHandler maps this uncaught Exception to HTTP 500
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+            handler: aktivFødselsnummer
+            lines:
+              start: 62
+              end: 62
+        effectDisposition: []
+        failureCollections:
+        - ref: $steps.security.result.sourceFailures
+      control:
+        kind: PROPAGATE_FAILURE
+      flow: []
+
+  - id: pair
+    kind: ACTION
+    action: COMPUTE
+    target: Pair(case.id,active owner FNR)
+    with:
+      first:
+        ref: $steps.pairedCaseId.result.id
+      second:
+        ref: $steps.pairedActiveIdent.result.ident
+    evidence: *id017
+    result:
+      pair:
+        type: Pair<Long,String>
+        semantics: current caseid and current single active owner FNR
+  onEmpty:
+    flow: []
+    meaning: No retained case ->empty pairs
+  exit:
+    normal: All retained cases mapped
+    early: No break
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not mapped
+    completed: All filter-stage Infotrygd requests returned before map entry and remain retained; no partial Pair response
+  collect:
+    pairs:
+      value:
+        ref: $steps.pair.result.pair
+      ordering: Filter encounter order
+      failure: No partial output
+  result:
+    pairs:
+      type: List<Pair<Long,String>>
+      semantics: completed map collect
+  evidence: *id017
+- id: logCases
+  kind: ACTION
+  action: COMPUTE
+  target: Controller logger.info logs the complete Pair list before ResponseEntity.ok; logger runtime behavior remains bounded unknown
+  with:
+    pairs:
+      ref: $steps.mapCases.result.pairs
+  result:
+    response:
+      type: ResponseEntity<List<Pair<Long,String>>>
+      semantics: source response array; Pair wire UNKNOWN
+  evidence:
+  - *id018
+- id: response
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code:
+      meaning: Return direct list; no local write
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: *id015
+    failures: *id015
+    effectDisposition:
+    - effectRef: &id019
+        definitionRef: 
+          op.http.forvalter-controller.finn-apne-fagsaker-med-flere-migreringsbehandlinger-og-lopende-sak-iinfotrygd
+        effectId: runningInfotrygdQuery
+        iterations:
+        - loopId: cases
+          index:
+            ref: $quantifiers.i0
+      sourceStep: remoteQuery
+      evidence: *id011
+      sourceTransactionContext: No enclosing explicit transaction node at this 
+        source call; consult source-specific service boundary/caller and 
+        unresolved. Repository/managed entity writes do not imply encompassing 
+        transaction.
+      quantification: &id020
+        forEach:
+        - variable: i0
+          loopId: cases
+          domain: REACHED_ITERATIONS
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step 
+          remoteQuery; original producing condition remains authoritative; 
+          effect-producing operation was not reached/issued
+        args: *id015
+        evidence: *id011
+      reason: Conditional branch, prior failure or zero/unreached operation; 
+        does not invent future execution
+    - effectRef: *id019
+      sourceStep: remoteQuery
+      evidence: *id011
+      sourceTransactionContext: No enclosing explicit transaction node at this 
+        source call; consult source-specific service boundary/caller and 
+        unresolved. Repository/managed entity writes do not imply encompassing 
+        transaction.
+      quantification: *id020
+      state: RETAINED
+      when:
+        predicate: Within this execution and selected iteration, producing step 
+          remoteQuery; original producing condition remains authoritative; 
+          actual described remote effect acknowledged according to this source 
+          client; mere HTTP transport success does not establish a different 
+          business effect
+        args: *id015
+        evidence: *id011
+      reason: Local transaction exit does not reverse confirmed remote operation
+    - effectRef: *id019
+      sourceStep: remoteQuery
+      evidence: *id011
+      sourceTransactionContext: No enclosing explicit transaction node at this 
+        source call; consult source-specific service boundary/caller and 
+        unresolved. Repository/managed entity writes do not imply encompassing 
+        transaction.
+      quantification: *id020
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step 
+          remoteQuery; original producing condition remains authoritative; 
+          request may have been issued but its described effect is unconfirmed, 
+          including timeout/current failure
+        args: *id015
+        evidence: *id011
+      reason: Do not infer remote nonapplication or compensation
+    failureCollections:
+    - ref: $steps.security.result.sourceFailures
+continuations: *id015
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence:
+  semanticEvidence: reviews/stage-2-batch-0.yaml#/records/7
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+  status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+  date: 2026-10-29
+  evidence: reviews/stage-2-batch-0.yaml#/records/7
+  scope: Current nine-scope source comparison; filter-before-map order, query predicates, active identity failures, caught Exception logging/rethrow, error outcomes and remote effect limits verified. Pair wire, REST client internals, logger sinks and deployed runtime remain bounded. No external clearance.
+unresolved:
+- id: ADMIN_RUNTIME
+  question: Framework binding/proxy/transaction defaults, REST client request and response internals, and logger sink delivery/exception behavior unavailable
+  evidenceBoundary: Source proves GET/query/filter/map order, outgoing POST path and Kotlin request values, caught Exception logging/rethrow, and controller advice branches; transport serialization/receipt and logger sink internals are not established
+  blocking: false
+  scope: Do not infer remote query processing when a call fails, exact request JSON, log durability or sink exception behavior, deployed interceptor order, or transaction activation. HttpClientErrorException.Forbidden maps to 403 and generic Exception maps to 500 when those source advice handlers apply.
+  next: Pinned framework/client versions, runtime configuration and remote request outcome telemetry
+  status: OPEN
+- id: ADMIN_PAIR_WIRE
+  question: Kotlin Pair member serialization not pinned
+  evidenceBoundary: Direct Pair constructors visible; serializer dependency 
+    absent
+  blocking: true
+  scope: Downstream JSON binding to pair members
+  next: Pinned Jackson Kotlin Pair serialization or wire capture
+  status: OPEN
+transaction:
+  scope: Read-only source calls; no @Transactional on controller/helper, no 
+    source writes
+  remote: Already sent queries not retracted on later item failure
+  evidence:
+  - *id002
+  - *id021

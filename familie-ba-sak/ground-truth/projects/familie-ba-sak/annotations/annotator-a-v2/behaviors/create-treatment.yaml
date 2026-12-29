@@ -1,0 +1,135 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.create-treatment",
+    "projectRef": "familie-ba-sak",
+    "name": "Create treatment",
+    "goal": "Persist a new treatment in UTREDES with an active decision record and asynchronous follow-up.",
+    "trigger": {
+      "operationRef": "op.http.behandling-controller.opprett-behandling",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "new-treatment",
+        "kind": "MAIN",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "newTreatment",
+            "stateDimension": "status"
+          },
+          "decisionRecord": {
+            "aggregateRef": "Vedtak",
+            "instanceRef": "newDecisionRecord",
+            "stateDimension": "activeStatus"
+          }
+        },
+        "initialState": {
+          "treatment": "NON_EXISTENT",
+          "decisionRecord": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "check-infotrygd",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-treatment-infotrygd-check",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#harAktivInfotrygdSak"
+            ]
+          },
+          {
+            "id": "create-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-create-status",
+            "from": "NON_EXISTENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "create-decision-record",
+            "kind": "TRANSITION",
+            "stateRef": "decisionRecord",
+            "stateMutationRef": "sm-vedtak-create-active-status",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettOgInitierNyttVedtakForBehandling"
+            ]
+          },
+          {
+            "id": "schedule-case-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-treatment-create-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "publish-treatment-statistics",
+            "kind": "PUBLISH_EVENT",
+            "interactionRef": "oi-treatment-stat-event",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "UTREDES",
+          "decisionRecord": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "reject-unfinished-treatment",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "existingTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "treatment": "FATTER_VEDTAK"
+        },
+        "steps": [
+          {
+            "id": "validate-active-treatment",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "FATTER_VEDTAK"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

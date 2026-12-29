@@ -1,0 +1,224 @@
+dslVersion: 0.2.8
+profile: sbr-source-v1
+kind: Endpoint
+id: op.http.execList
+method: GET
+routes:
+  - /jobExecutions
+scope: CORE
+purpose: 按作业名正则、退出码和每作业上限查询执行快照。
+source:
+  path: src/api/src/main/java/com/github/chrisgleissner/springbatchrest/api/core/jobexecution/JobExecutionController.java
+  handler: com.github.chrisgleissner.springbatchrest.api.core.jobexecution.JobExecutionController#all(String,String,Integer)
+  lines:
+    start: 41
+    end: 62
+  baselineRef: source-manifest.yaml
+  treeSha256: 2fc0cf5619736cbf9462312f5824ea401d3f6d0a17e2a3093135778d4b82689a
+availability:
+  sourceSet: MAIN
+  conditions:
+    - com.github.chrisgleissner.springbatchrest.enabled = true 或未配置
+    - Core 自动配置生效
+  evidence:
+    - enable
+    - scan
+    - reg
+    - disabled
+transport:
+  produces: application/hal+json
+  authentication: 当前示例未见显式身份守卫，部署层另验
+  advice: 默认启用 controllerAdvice。框架反序列化、类型绑定、媒体协商状态不在应用异常映射中。
+inputs:
+  - id: jobName
+    type: String
+    location: QUERY
+    name: jobName
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: trim 后空串视作省略，Pattern.matcher(name).matches() 全串匹配
+    validation: []
+    evidence:
+      - execList
+      - lookup
+      - fallback
+  - id: exitCode
+    type: String
+    location: QUERY
+    name: exitCode
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: trim 后空串视作省略，否则精确匹配，不按 status 筛选
+    validation: []
+    evidence:
+      - execList
+      - queues
+      - fallback
+  - id: limitPerJob
+    type: Integer
+    location: QUERY
+    name: limitPerJob
+    required: false
+    nullable: false
+    default:
+      kind: LITERAL
+      value: 3
+    semantics: 每个名称的上限。控制器未校验正数。
+    validation:
+      - Spring Integer 绑定
+    evidence:
+      - execList
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    nullable: false
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    evidence:
+      - execList
+  - id: response
+    location: RESPONSE_BODY
+    pointer: ''
+    type: CollectionModel<JobExecutionResource>
+    semantics: 非空 HAL 通过 /_embedded/jobExecutionResourceList 读取，每项 jobExecution 的字段同 execGet。
+    evidence:
+      - execList
+      - projection
+      - emHistory
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+  - id: apiError
+    location: RESPONSE_BODY
+    pointer: ''
+    type: ApiError(status,message,exception,detail)
+    nullable: false
+    availableWhen: 默认 Advice 构造错误体时
+    semantics: 与作业执行资源分开解码
+    evidence:
+      - exception
+      - batchError
+      - noExecution
+flow:
+  - kind: ACTION
+    id: normalize
+    action: COMPUTE
+    target: trim 两个可选字符串，空串转 absent
+    with:
+      name:
+        ref: $endpoint.inputs.jobName
+      code:
+        ref: $endpoint.inputs.exitCode
+    result:
+      filters: Optional pair
+    evidence:
+      - execList
+  - id: useExplorer
+    kind: DECISION
+    condition:
+      predicate: limitGreaterThanConfiguredCacheSize
+      args:
+        - ref: $endpoint.inputs.limitPerJob
+      evidence:
+        - cache
+        - lookup
+    then:
+      - kind: ACTION
+        id: fetch
+        action: READ
+        target: 编译正则并按 JobExplorer 作业全名匹配。每名先取前 limit 个实例，再展开执行，按退出码过滤、排序并截取 limit。
+        with:
+          filters:
+            ref: $steps.normalize.result.filters
+          limit:
+            ref: $endpoint.inputs.limitPerJob
+        result: {}
+        evidence:
+          - fallback
+    else:
+      - kind: ACTION
+        id: cached
+        action: READ
+        target: 匹配忽略大小写的 Map 所保留的键，正则本身遵从 Pattern。按全量队列或退出码队列只读复制、排序并逐名 limit。等于容量也走此支，无自动回源。
+        with:
+          filters:
+            ref: $steps.normalize.result.filters
+          limit:
+            ref: $endpoint.inputs.limitPerJob
+        result: {}
+        evidence:
+          - lookup
+          - queues
+          - cache
+  - kind: ACTION
+    id: merge
+    action: COMPUTE
+    target: 两支均使用 TreeSet 汇总。两端都有 endTime 时按 endTime 倒序，否则按 startTime 倒序，相同时间可能折叠。映射 DTO 后附 self。
+    with: {}
+    result: {}
+    evidence:
+      - order
+      - history
+      - projection
+      - execList
+  - id: page
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        meaning: 返回窗口结果，空或缺项不证明执行不存在
+        code: null
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition: []
+    evidence:
+      - execList
+      - listTest
+effects:
+  - 无显式业务写入。默认 cacheSize=100。缓存按名称接收 !isRunning 的切面事件，并不证明事务提交。
+exceptions:
+  - when: 匹配到已缓存作业但指定退出码队列不存在，ImmutableList.copyOf(null) → NullPointerException
+    status: 500
+    body: ApiError
+    evidence:
+      - queues
+      - emMissingQueue
+      - exception
+  - when: 无效正则，或匹配条目上执行负数 limit，或时间比较空指针进入通用 Advice
+    status: 500
+    body: ApiError
+    evidence:
+      - lookup
+      - order
+      - exception
+      - fallback
+  - when: 未被框架专用处理器或下列专用映射处理且进入 handleAnyException 的 Exception
+    status: 500
+    body: ApiError
+    evidence:
+      - exception
+continuations: []
+tests:
+  - listTest
+  - filterTest
+  - cacheTest
+  - emMissingQueue
+  - emNegLimit
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+unresolved:
+  - CACHE_VISIBILITY

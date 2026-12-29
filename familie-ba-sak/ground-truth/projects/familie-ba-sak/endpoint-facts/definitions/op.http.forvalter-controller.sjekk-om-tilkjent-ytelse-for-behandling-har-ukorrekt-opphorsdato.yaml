@@ -1,0 +1,2521 @@
+dslVersion: 0.2.1
+kind: Endpoint
+id: op.http.forvalter-controller.sjekk-om-tilkjent-ytelse-for-behandling-har-ukorrekt-opphorsdato
+method: POST
+routes:
+- /api/forvalter/sjekkOmTilkjentYtelseForBehandlingHarUkorrektOpphørsdato
+purpose: Validate existing treatments' stored payment stop dates and return only bad/incomplete diagnostics.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+  handler: ForvalterController.sjekkOmTilkjentYtelseForBehandlingHarUkorrektOpphørsdato
+  lines:
+    start: 129
+    end: 147
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions: []
+  unresolved:
+  - DEPENDENCY_RUNTIME
+  - EXTERNAL_PAYMENT_WIRE
+inputs:
+- id: treatments
+  location: BODY
+  name: behandlingListe
+  pointer: ''
+  type: List<Long>
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+      handler: ForvalterController
+      lines:
+        start: 129
+        end: 147
+  semantics: Ordered treatment IDs, duplicates accepted; no per-item Bean Validation
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController
+    lines:
+      start: 129
+      end: 147
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal response
+  semantics: 200 for normal diagnostic result
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController
+    lines:
+      start: 129
+      end: 147
+- id: treatmentIds
+  location: RESPONSE_BODY
+  pointer: /behandlinger
+  type: List<Long>
+  nullable: false
+  availableWhen: Normal response
+  semantics: IDs of incorrect or incomplete validations; not IDs created by this request
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService
+    lines:
+      start: 443
+      end: 446
+- id: validations
+  location: RESPONSE_BODY
+  pointer: /validerteUtbetalingsoppdrag
+  type: Set<ValidertUtbetalingsoppdrag>
+  nullable: false
+  availableWhen: Normal response
+  semantics: bad/incomplete diagnostics, each preserves treatmentId and nullable evidence fields
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService
+    lines:
+      start: 434
+      end: 446
+  elementFields:
+  - name: harKorrekteOpphørsdatoer
+    type: Boolean
+    nullable: false
+    availableWhen: Every item
+    semantics: false for included entries
+  - name: behandlingId
+    type: Long
+    nullable: false
+    availableWhen: Every item
+    semantics: Persisted treatment id
+  - name: utbetalingsperioderMedFeilOpphørsdato
+    type: List<external Utbetalingsperiode>
+    nullable: true
+    availableWhen: bad-period branch; otherwise null
+    semantics: Corrected can be empty after ambiguity break
+  - name: korrigerteUtbetalingsperioder
+    type: List<external Utbetalingsperiode>
+    nullable: true
+    availableWhen: bad-period branch; otherwise null
+    semantics: Corrected can be empty after ambiguity break
+  - name: gammeltUtbetalingsoppdrag
+    type: external Utbetalingsoppdrag
+    nullable: true
+    availableWhen: bad-period branch; otherwise null
+    semantics: New order includes ONLY corrected periods, timestamp now
+  - name: nyttUtbetalingsoppdrag
+    type: external Utbetalingsoppdrag
+    nullable: true
+    availableWhen: bad-period branch; otherwise null
+    semantics: New order includes ONLY corrected periods, timestamp now
+flow:
+- id: security
+  kind: ACTION
+  action: READ
+  target: azuread entry plus VEILEDER/system role interceptor; no explicit FORVALTER role or case-person access
+    guard
+  with: {}
+  result:
+    sourceFailures:
+      type: FailureCollection
+      nullable: false
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController
+    lines:
+      start: 129
+      end: 147
+  flow:
+  - id: securityBoundaryRoleConfig
+    kind: ACTION
+    action: READ
+    target: Actual injected RolletilgangInterceptor.rolleConfig supplied by WebConfig before role evaluation
+    with: {}
+    result:
+      value:
+        type: RolleConfig
+        nullable: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: constructor rolleConfig argument
+      lines:
+        start: 15
+        end: 18
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: registered interceptor
+      lines:
+        start: 16
+        end: 23
+  - id: securityBoundaryRole
+    kind: ACTION
+    action: COMPUTE
+    target: 'SikkerhetContext: principal VL -> SYSTEM; otherwise group priority BESLUTTER, SAKSBEHANDLER, VEILEDER,
+      UKJENT; requested VEILEDER -> VEILEDER iff highest level >= VEILEDER, otherwise UKJENT'
+    with:
+      minimum:
+        literal: VEILEDER
+      rolleConfig:
+        ref: $steps.securityBoundaryRoleConfig.result.value
+    result:
+      role:
+        type: BehandlerRolle
+        semantics: Actual selected role returned by the source helper on normal completion
+      rejected:
+        type: Boolean
+        semantics: hentRolletilgangFraSikkerhetscontext returns UKJENT
+    evidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: preHandle
+      lines:
+        start: 19
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+      handler: hentRolletilgangFraSikkerhetscontext
+      lines:
+        start: 48
+        end: 69
+    flow:
+      - id: securityBoundaryRoleSubject
+        kind: ACTION
+        action: COMPUTE
+        target: SikkerhetContext.hentSaksbehandler actual acquisition then fold
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentSaksbehandler acquisition and fold
+          lines:
+            start: 25
+            end: 31
+        result:
+          value:
+            type: String
+            semantics: 'Guarded normal value: acquired=false ->Fallback; acquired=true claimsnull
+              ->NullClaims; claimnull ->NullClaim; present ->Text. Only selected normal
+              branch supplies value.'
+        flow:
+        - id: securityBoundaryRoleSubjectAcquire
+          kind: ACTION
+          action: COMPUTE
+          target: Result.runCatching protects only holder constructor and context getter
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler acquisition and fold
+            lines:
+              start: 25
+              end: 31
+          result:
+            acquired:
+              type: Boolean
+              semantics: Result.isSuccess true on normal context, false only actual caughtThrowable
+            context:
+              type: TokenValidationContext
+              availableWhen: acquired=true
+              semantics: Normal securityBoundaryRoleSubjectContext.value only
+          flow:
+          - id: securityBoundaryRoleSubjectHolder
+            kind: ACTION
+            action: COMPUTE
+            target: SpringTokenValidationContextHolder constructor
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler acquisition and fold
+              lines:
+                start: 25
+                end: 31
+            result:
+              value:
+                type: SpringTokenValidationContextHolder
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child
+                propagation
+              handling: PROPAGATE
+              handlerEvidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler acquisition and fold
+                lines:
+                  start: 25
+                  end: 31
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: SpringTokenValidationContextHolder constructor
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityBoundaryRoleSubjectHolder
+                  reason: SpringTokenValidationContextHolder constructor
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation
+                    preserves this occurrence
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentSaksbehandler acquisition and fold
+                    lines:
+                      start: 25
+                      end: 31
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityBoundaryRoleSubjectContext
+            kind: ACTION
+            action: READ
+            target: holder.tokenValidationContext getter
+            with:
+              holder:
+                ref: $steps.securityBoundaryRoleSubjectHolder.result.value
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler acquisition and fold
+              lines:
+                start: 25
+                end: 31
+            result:
+              value:
+                type: TokenValidationContext
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child
+                propagation
+              handling: PROPAGATE
+              handlerEvidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler acquisition and fold
+                lines:
+                  start: 25
+                  end: 31
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: holder.tokenValidationContext getter
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityBoundaryRoleSubjectContext
+                  reason: holder.tokenValidationContext getter
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation
+                    preserves this occurrence
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentSaksbehandler acquisition and fold
+                    lines:
+                      start: 25
+                      end: 31
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          onFailure:
+          - when: Actual Throwable propagated from Holder or Context within Result.runCatching
+              only
+            handling: SOURCE_CATCH
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler acquisition and fold
+              lines:
+                start: 25
+                end: 31
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Captured acquisition failure, fold selects literalfallback
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            flow: []
+            control:
+              kind: NEXT
+        - id: securityBoundaryRoleSubjectFold
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.securityBoundaryRoleSubjectAcquire.result.acquired
+            - literal: true
+          then:
+          - id: securityBoundaryRoleSubjectClaims
+            kind: ACTION
+            action: READ
+            target: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+            with:
+              context:
+                ref: $steps.securityBoundaryRoleSubjectAcquire.result.context
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler acquisition and fold
+              lines:
+                start: 25
+                end: 31
+            result:
+              value:
+                type: Claims?
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child
+                propagation
+              handling: PROPAGATE
+              handlerEvidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler acquisition and fold
+                lines:
+                  start: 25
+                  end: 31
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityBoundaryRoleSubjectClaims
+                  reason: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation
+                    preserves this occurrence
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentSaksbehandler acquisition and fold
+                    lines:
+                      start: 25
+                      end: 31
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityBoundaryRoleSubjectClaimsPresent
+            kind: DECISION
+            condition:
+              ne:
+              - ref: $steps.securityBoundaryRoleSubjectClaims.result.value
+              - literal: null
+            then:
+            - id: securityBoundaryRoleSubjectClaim
+              kind: ACTION
+              action: READ
+              target: claims.get NAVident in fold.onSuccess OUTSIDE capture
+              with:
+                claims:
+                  ref: $steps.securityBoundaryRoleSubjectClaims.result.value
+                name:
+                  literal: NAVident
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler acquisition and fold
+                lines:
+                  start: 25
+                  end: 31
+              result:
+                value:
+                  type: Any?
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child
+                  propagation
+                handling: PROPAGATE
+                handlerEvidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentSaksbehandler acquisition and fold
+                  lines:
+                    start: 25
+                    end: 31
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityBoundaryRoleSubjectClaim
+                    reason: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation
+                      preserves this occurrence
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentSaksbehandler acquisition and fold
+                      lines:
+                        start: 25
+                        end: 31
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityBoundaryRoleSubjectClaimPresent
+              kind: DECISION
+              condition:
+                ne:
+                - ref: $steps.securityBoundaryRoleSubjectClaim.result.value
+                - literal: null
+              then:
+              - id: securityBoundaryRoleSubjectText
+                kind: ACTION
+                action: COMPUTE
+                target: Present claim.toString in fold.onSuccess OUTSIDE capture
+                with:
+                  value:
+                    ref: $steps.securityBoundaryRoleSubjectClaim.result.value
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentSaksbehandler acquisition and fold
+                  lines:
+                    start: 25
+                    end: 31
+                result:
+                  value:
+                    type: String
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding
+                    child propagation
+                  handling: PROPAGATE
+                  handlerEvidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentSaksbehandler acquisition and fold
+                    lines:
+                      start: 25
+                      end: 31
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Present claim.toString in fold.onSuccess OUTSIDE capture
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityBoundaryRoleSubjectText
+                      reason: Present claim.toString in fold.onSuccess OUTSIDE capture
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation
+                        preserves this occurrence
+                      evidence:
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                        handler: hentSaksbehandler acquisition and fold
+                        lines:
+                          start: 25
+                          end: 31
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              else:
+              - id: securityBoundaryRoleSubjectNullClaim
+                kind: ACTION
+                action: READ
+                target: Actual source Elvis or onFailure fallback literal
+                with:
+                  value:
+                    literal: VL
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentSaksbehandler acquisition and fold
+                  lines:
+                    start: 25
+                    end: 31
+                result:
+                  value:
+                    type: String
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler acquisition and fold
+                lines:
+                  start: 25
+                  end: 31
+            else:
+            - id: securityBoundaryRoleSubjectNullClaims
+              kind: ACTION
+              action: READ
+              target: Actual source Elvis or onFailure fallback literal
+              with:
+                value:
+                  literal: VL
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler acquisition and fold
+                lines:
+                  start: 25
+                  end: 31
+              result:
+                value:
+                  type: String
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler acquisition and fold
+              lines:
+                start: 25
+                end: 31
+          else:
+          - id: securityBoundaryRoleSubjectFallback
+            kind: ACTION
+            action: READ
+            target: Actual source Elvis or onFailure fallback literal
+            with:
+              value:
+                literal: VL
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler acquisition and fold
+              lines:
+                start: 25
+                end: 31
+            result:
+              value:
+                type: String
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler acquisition and fold
+            lines:
+              start: 25
+              end: 31
+      - id: securityBoundaryRoleChoice
+        kind: ACTION
+        action: COMPUTE
+        target: Source normal role return merge; SYSTEM bypasses groups and threshold
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentRolletilgangFraSikkerhetscontext
+          lines:
+            start: 49
+            end: 69
+        result:
+          value:
+            type: BehandlerRolle
+            semantics: Subject==VL ->System.value; nonsystem thresholdnull->NullMinimum.value;
+              sufficient->Requested.value; otherwise Insufficient.value. Branches mutually
+              exclusive.
+        flow:
+        - id: securityBoundaryRoleIsSystem
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.securityBoundaryRoleSubject.result.value
+            - literal: VL
+          then:
+          - id: securityBoundaryRoleSystem
+            kind: ACTION
+            action: READ
+            target: Source immediate SYSTEM return; groups skipped
+            with:
+              value:
+                literal: SYSTEM
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            result:
+              value:
+                type: BehandlerRolle
+          else:
+          - id: securityBoundaryRoleGroups
+            kind: ACTION
+            action: COMPUTE
+            target: SikkerhetContext.hentGrupper acquisition and fold
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentGrupper acquisition/callback
+              lines:
+                start: 83
+                end: 92
+            result:
+              value:
+                type: List<String>
+                semantics: acquired=false->Fallback[]; claimsnull->NullClaims[]; castnull->NullGroups[];
+                  otherwise Cast.value. Present invalid nonList throws outside capture,
+                  not fallback.
+            flow:
+            - id: securityBoundaryRoleGroupsAcquire
+              kind: ACTION
+              action: COMPUTE
+              target: Result.runCatching holder and context only
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentGrupper acquisition/callback
+                lines:
+                  start: 83
+                  end: 92
+              result:
+                acquired:
+                  type: Boolean
+                  semantics: normal true/caught false Result discriminator
+                context:
+                  type: TokenValidationContext
+                  availableWhen: acquired=true
+                  semantics: Normal securityBoundaryRoleGroupsContext.value
+              flow:
+              - id: securityBoundaryRoleGroupsHolder
+                kind: ACTION
+                action: COMPUTE
+                target: SpringTokenValidationContextHolder constructor
+                with: {}
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentGrupper acquisition/callback
+                  lines:
+                    start: 83
+                    end: 92
+                result:
+                  value:
+                    type: SpringTokenValidationContextHolder
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding
+                    child propagation
+                  handling: PROPAGATE
+                  handlerEvidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentGrupper acquisition/callback
+                    lines:
+                      start: 83
+                      end: 92
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: SpringTokenValidationContextHolder constructor
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityBoundaryRoleGroupsHolder
+                      reason: SpringTokenValidationContextHolder constructor
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation
+                        preserves this occurrence
+                      evidence:
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                        handler: hentGrupper acquisition/callback
+                        lines:
+                          start: 83
+                          end: 92
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityBoundaryRoleGroupsContext
+                kind: ACTION
+                action: READ
+                target: holder.tokenValidationContext getter
+                with:
+                  holder:
+                    ref: $steps.securityBoundaryRoleGroupsHolder.result.value
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentGrupper acquisition/callback
+                  lines:
+                    start: 83
+                    end: 92
+                result:
+                  value:
+                    type: TokenValidationContext
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding
+                    child propagation
+                  handling: PROPAGATE
+                  handlerEvidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentGrupper acquisition/callback
+                    lines:
+                      start: 83
+                      end: 92
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: holder.tokenValidationContext getter
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityBoundaryRoleGroupsContext
+                      reason: holder.tokenValidationContext getter
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation
+                        preserves this occurrence
+                      evidence:
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                        handler: hentGrupper acquisition/callback
+                        lines:
+                          start: 83
+                          end: 92
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              onFailure:
+              - when: Throwable from holder/context within Result.runCatching, not fold
+                  callback
+                handling: SOURCE_CATCH
+                handlerEvidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentGrupper acquisition/callback
+                  lines:
+                    start: 83
+                    end: 92
+                flow: []
+                control:
+                  kind: NEXT
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual captured acquisition failure selects fold emptyList
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures: []
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+            - id: securityBoundaryRoleGroupsFold
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.securityBoundaryRoleGroupsAcquire.result.acquired
+                - literal: true
+              then:
+              - id: securityBoundaryRoleGroupsClaims
+                kind: ACTION
+                action: READ
+                target: context.getClaims azuread outside runCatching
+                with:
+                  context:
+                    ref: $steps.securityBoundaryRoleGroupsAcquire.result.context
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentGrupper acquisition/callback
+                  lines:
+                    start: 83
+                    end: 92
+                result:
+                  value:
+                    type: Claims?
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding
+                    child propagation
+                  handling: PROPAGATE
+                  handlerEvidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentGrupper acquisition/callback
+                    lines:
+                      start: 83
+                      end: 92
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: context.getClaims azuread outside runCatching
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityBoundaryRoleGroupsClaims
+                      reason: context.getClaims azuread outside runCatching
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation
+                        preserves this occurrence
+                      evidence:
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                        handler: hentGrupper acquisition/callback
+                        lines:
+                          start: 83
+                          end: 92
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityBoundaryRoleGroupsClaimsPresent
+                kind: DECISION
+                condition:
+                  ne:
+                  - ref: $steps.securityBoundaryRoleGroupsClaims.result.value
+                  - literal: null
+                then:
+                - id: securityBoundaryRoleGroupsRaw
+                  kind: ACTION
+                  action: READ
+                  target: claims.get(groups) outside capture
+                  with:
+                    claims:
+                      ref: $steps.securityBoundaryRoleGroupsClaims.result.value
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentGrupper acquisition/callback
+                    lines:
+                      start: 83
+                      end: 92
+                  result:
+                    value:
+                      type: Any?
+                  onFailure:
+                  - when: Actual new Throwable raised by this source operation, excluding
+                      child propagation
+                    handling: PROPAGATE
+                    handlerEvidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentGrupper acquisition/callback
+                      lines:
+                        start: 83
+                        end: 92
+                    result:
+                      http:
+                        status: UNKNOWN
+                        bodyPresent: UNKNOWN
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: claims.get(groups) outside capture
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: securityBoundaryRoleGroupsRaw
+                        reason: claims.get(groups) outside capture
+                        exception: Actual source invocation Throwable
+                        propagation: Actual new failure at source operation; subsequent
+                          propagation preserves this occurrence
+                        evidence:
+                        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                          handler: hentGrupper acquisition/callback
+                          lines:
+                            start: 83
+                            end: 92
+                      effectDisposition: []
+                      failureCollections:
+                      - ref: $steps.security.result.sourceFailures
+                    control:
+                      kind: PROPAGATE_FAILURE
+                    flow: []
+                - id: securityBoundaryRoleGroupsCast
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Actual unchecked as List<String>? outside capture; nonList nonnull
+                    fails, element generic types unchecked
+                  with:
+                    raw:
+                      ref: $steps.securityBoundaryRoleGroupsRaw.result.value
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentGrupper acquisition/callback
+                    lines:
+                      start: 83
+                      end: 92
+                  result:
+                    value:
+                      type: List<String>?
+                  onFailure:
+                  - when: Actual new Throwable raised by this source operation, excluding
+                      child propagation
+                    handling: PROPAGATE
+                    handlerEvidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentGrupper acquisition/callback
+                      lines:
+                        start: 83
+                        end: 92
+                    result:
+                      http:
+                        status: UNKNOWN
+                        bodyPresent: UNKNOWN
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Actual unchecked as List<String>? outside capture; nonList
+                          nonnull fails, element generic types unchecked
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: securityBoundaryRoleGroupsCast
+                        reason: Actual unchecked as List<String>? outside capture; nonList
+                          nonnull fails, element generic types unchecked
+                        exception: Actual source invocation Throwable
+                        propagation: Actual new failure at source operation; subsequent
+                          propagation preserves this occurrence
+                        evidence:
+                        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                          handler: hentGrupper acquisition/callback
+                          lines:
+                            start: 83
+                            end: 92
+                      effectDisposition: []
+                      failureCollections:
+                      - ref: $steps.security.result.sourceFailures
+                    control:
+                      kind: PROPAGATE_FAILURE
+                    flow: []
+                - id: securityBoundaryRoleGroupsCastPresent
+                  kind: DECISION
+                  condition:
+                    ne:
+                    - ref: $steps.securityBoundaryRoleGroupsCast.result.value
+                    - literal: null
+                  then: []
+                  else:
+                  - id: securityBoundaryRoleGroupsNullGroups
+                    kind: ACTION
+                    action: READ
+                    target: Source emptyList fallback
+                    with:
+                      value:
+                        literal: []
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentGrupper acquisition/callback
+                      lines:
+                        start: 83
+                        end: 92
+                    result:
+                      value:
+                        type: List<String>
+                  merge: Selected normal helper branch joins next sibling; no root END
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentGrupper acquisition/callback
+                    lines:
+                      start: 83
+                      end: 92
+                else:
+                - id: securityBoundaryRoleGroupsNullClaims
+                  kind: ACTION
+                  action: READ
+                  target: Source emptyList fallback
+                  with:
+                    value:
+                      literal: []
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentGrupper acquisition/callback
+                    lines:
+                      start: 83
+                      end: 92
+                  result:
+                    value:
+                      type: List<String>
+                merge: Selected normal helper branch joins next sibling; no root END
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentGrupper acquisition/callback
+                  lines:
+                    start: 83
+                    end: 92
+              else:
+              - id: securityBoundaryRoleGroupsFallback
+                kind: ACTION
+                action: READ
+                target: Source emptyList fallback
+                with:
+                  value:
+                    literal: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentGrupper acquisition/callback
+                  lines:
+                    start: 83
+                    end: 92
+                result:
+                  value:
+                    type: List<String>
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentGrupper acquisition/callback
+                lines:
+                  start: 83
+                  end: 92
+          - id: securityBoundaryRolePriority
+            kind: ACTION
+            action: COMPUTE
+            target: Source ordered when role selection
+            with:
+              groups:
+                ref: $steps.securityBoundaryRoleGroups.result.value
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            result:
+              value:
+                type: BehandlerRolle
+                semantics: First matching branch Role literal; none UKJENT
+            flow:
+            - id: securityBoundaryRoleBESLUTTERMember
+              kind: ACTION
+              action: READ
+              target: groups.contains(roleConfig.BESLUTTER_ROLLE)
+              with:
+                groups:
+                  ref: $steps.securityBoundaryRoleGroups.result.value
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+              result:
+                value:
+                  type: Boolean
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child
+                  propagation
+                handling: PROPAGATE
+                handlerEvidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentRolletilgangFraSikkerhetscontext
+                  lines:
+                    start: 49
+                    end: 69
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: groups.contains(roleConfig.BESLUTTER_ROLLE)
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityBoundaryRoleBESLUTTERMember
+                    reason: groups.contains(roleConfig.BESLUTTER_ROLLE)
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation
+                      preserves this occurrence
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentRolletilgangFraSikkerhetscontext
+                      lines:
+                        start: 49
+                        end: 69
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityBoundaryRoleBESLUTTERSelected
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.securityBoundaryRoleBESLUTTERMember.result.value
+                - literal: true
+              then:
+              - id: securityBoundaryRoleBESLUTTERValue
+                kind: ACTION
+                action: READ
+                target: Source literal role
+                with:
+                  value:
+                    literal: BESLUTTER
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentRolletilgangFraSikkerhetscontext
+                  lines:
+                    start: 49
+                    end: 69
+                result:
+                  value:
+                    type: BehandlerRolle
+              else:
+              - id: securityBoundaryRoleSAKSBEHANDLERMember
+                kind: ACTION
+                action: READ
+                target: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                with:
+                  groups:
+                    ref: $steps.securityBoundaryRoleGroups.result.value
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentRolletilgangFraSikkerhetscontext
+                  lines:
+                    start: 49
+                    end: 69
+                result:
+                  value:
+                    type: Boolean
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding
+                    child propagation
+                  handling: PROPAGATE
+                  handlerEvidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentRolletilgangFraSikkerhetscontext
+                    lines:
+                      start: 49
+                      end: 69
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityBoundaryRoleSAKSBEHANDLERMember
+                      reason: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation
+                        preserves this occurrence
+                      evidence:
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                        handler: hentRolletilgangFraSikkerhetscontext
+                        lines:
+                          start: 49
+                          end: 69
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityBoundaryRoleSAKSBEHANDLERSelected
+                kind: DECISION
+                condition:
+                  eq:
+                  - ref: $steps.securityBoundaryRoleSAKSBEHANDLERMember.result.value
+                  - literal: true
+                then:
+                - id: securityBoundaryRoleSAKSBEHANDLERValue
+                  kind: ACTION
+                  action: READ
+                  target: Source literal role
+                  with:
+                    value:
+                      literal: SAKSBEHANDLER
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentRolletilgangFraSikkerhetscontext
+                    lines:
+                      start: 49
+                      end: 69
+                  result:
+                    value:
+                      type: BehandlerRolle
+                else:
+                - id: securityBoundaryRoleVEILEDERMember
+                  kind: ACTION
+                  action: READ
+                  target: groups.contains(roleConfig.VEILEDER_ROLLE)
+                  with:
+                    groups:
+                      ref: $steps.securityBoundaryRoleGroups.result.value
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentRolletilgangFraSikkerhetscontext
+                    lines:
+                      start: 49
+                      end: 69
+                  result:
+                    value:
+                      type: Boolean
+                  onFailure:
+                  - when: Actual new Throwable raised by this source operation, excluding
+                      child propagation
+                    handling: PROPAGATE
+                    handlerEvidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentRolletilgangFraSikkerhetscontext
+                      lines:
+                        start: 49
+                        end: 69
+                    result:
+                      http:
+                        status: UNKNOWN
+                        bodyPresent: UNKNOWN
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: groups.contains(roleConfig.VEILEDER_ROLLE)
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: securityBoundaryRoleVEILEDERMember
+                        reason: groups.contains(roleConfig.VEILEDER_ROLLE)
+                        exception: Actual source invocation Throwable
+                        propagation: Actual new failure at source operation; subsequent
+                          propagation preserves this occurrence
+                        evidence:
+                        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                          handler: hentRolletilgangFraSikkerhetscontext
+                          lines:
+                            start: 49
+                            end: 69
+                      effectDisposition: []
+                      failureCollections:
+                      - ref: $steps.security.result.sourceFailures
+                    control:
+                      kind: PROPAGATE_FAILURE
+                    flow: []
+                - id: securityBoundaryRoleVEILEDERSelected
+                  kind: DECISION
+                  condition:
+                    eq:
+                    - ref: $steps.securityBoundaryRoleVEILEDERMember.result.value
+                    - literal: true
+                  then:
+                  - id: securityBoundaryRoleVEILEDERValue
+                    kind: ACTION
+                    action: READ
+                    target: Source literal role
+                    with:
+                      value:
+                        literal: VEILEDER
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentRolletilgangFraSikkerhetscontext
+                      lines:
+                        start: 49
+                        end: 69
+                    result:
+                      value:
+                        type: BehandlerRolle
+                  else:
+                  - id: securityBoundaryRoleUnknownPriority
+                    kind: ACTION
+                    action: READ
+                    target: Source UKJENT literal
+                    with:
+                      value:
+                        literal: UKJENT
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentRolletilgangFraSikkerhetscontext
+                      lines:
+                        start: 49
+                        end: 69
+                    result:
+                      value:
+                        type: BehandlerRolle
+                  merge: Selected normal helper branch joins next sibling; no root END
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                    handler: hentRolletilgangFraSikkerhetscontext
+                    lines:
+                      start: 49
+                      end: 69
+                merge: Selected normal helper branch joins next sibling; no root END
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentRolletilgangFraSikkerhetscontext
+                  lines:
+                    start: 49
+                    end: 69
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+          - id: securityBoundaryRoleMinimum
+            kind: ACTION
+            action: READ
+            target: Actual interceptor argument BehandlerRolle.VEILEDER
+            with:
+              minimum:
+                literal: VEILEDER
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            result:
+              value:
+                type: BehandlerRolle?
+          - id: securityBoundaryRoleNullThreshold
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.securityBoundaryRoleMinimum.result.value
+              - literal: null
+            then:
+            - id: securityBoundaryRoleNullMinimum
+              kind: ACTION
+              action: READ
+              target: Source UKJENT literal
+              with:
+                value:
+                  literal: UKJENT
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+              result:
+                value:
+                  type: BehandlerRolle
+            else:
+            - id: securityBoundaryRoleLevels
+              kind: ACTION
+              action: READ
+              target: Read selectedPriority.nivå then minimum.nivå
+              with:
+                highest:
+                  ref: $steps.securityBoundaryRolePriority.result.value
+                minimum:
+                  ref: $steps.securityBoundaryRoleMinimum.result.value
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+              result:
+                highest:
+                  type: Int
+                minimum:
+                  type: Int
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child
+                  propagation
+                handling: PROPAGATE
+                handlerEvidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentRolletilgangFraSikkerhetscontext
+                  lines:
+                    start: 49
+                    end: 69
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Read selectedPriority.nivå then minimum.nivå
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityBoundaryRoleLevels
+                    reason: Read selectedPriority.nivå then minimum.nivå
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation
+                      preserves this occurrence
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                      handler: hentRolletilgangFraSikkerhetscontext
+                      lines:
+                        start: 49
+                        end: 69
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityBoundaryRoleSufficient
+              kind: DECISION
+              condition:
+                ge:
+                - ref: $steps.securityBoundaryRoleLevels.result.highest
+                - ref: $steps.securityBoundaryRoleLevels.result.minimum
+              then:
+              - id: securityBoundaryRoleRequested
+                kind: ACTION
+                action: READ
+                target: Return supplied minimum, not highest
+                with:
+                  value:
+                    ref: $steps.securityBoundaryRoleMinimum.result.value
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentRolletilgangFraSikkerhetscontext
+                  lines:
+                    start: 49
+                    end: 69
+                result:
+                  value:
+                    type: BehandlerRolle
+              else:
+              - id: securityBoundaryRoleInsufficient
+                kind: ACTION
+                action: READ
+                target: Source UKJENT literal
+                with:
+                  value:
+                    literal: UKJENT
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentRolletilgangFraSikkerhetscontext
+                  lines:
+                    start: 49
+                    end: 69
+                result:
+                  value:
+                    type: BehandlerRolle
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentRolletilgangFraSikkerhetscontext
+            lines:
+              start: 49
+              end: 69
+      - id: securityBoundaryRoleRejectedValue
+        kind: ACTION
+        action: COMPUTE
+        target: Compare actual returned role == UKJENT
+        with:
+          role:
+            ref: $steps.securityBoundaryRoleChoice.result.value
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentRolletilgangFraSikkerhetscontext
+          lines:
+            start: 49
+            end: 69
+        result:
+          rejected:
+            type: Boolean
+            semantics: eq(role,UKJENT)
+  - id: securityBoundaryRejected
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.securityBoundaryRole.result.rejected
+      - literal: true
+    then:
+    - id: securityBoundaryDenied
+      kind: END
+      result:
+        http:
+          status: 403
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Role interceptor invokes sendError403 and returns false before handler
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          step: securityBoundaryDenied
+          reason: Role interceptor invokes sendError403 and returns false before handler
+          exception: No exception; source rejection response
+          propagation: Actual source propagation; no invented catch or compensation
+        effectDisposition: []
+      evidence: *id001
+    else: []
+    evidence: *id001
+    merge: Non-rejected branch invokes superclass preHandle; library default/order remains runtime UNKNOWN; normal
+      handler follows only actual framework acceptance.
+- id: readCandidates
+  kind: ACTION
+  action: READ
+  target: Bind List<Long> preserving request order
+  with:
+    behandlingListe:
+      ref: $endpoint.inputs.treatments
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController
+    lines:
+      start: 129
+      end: 147
+  result:
+    candidates:
+      type: List<Long>
+      nullable: false
+- id: validateEach
+  kind: LOOP
+  over:
+    ref: $steps.readCandidates.result.candidates
+  item: candidate
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: candidateBenefit
+    kind: ACTION
+    action: READ
+    target: TilkjentYtelseRepository.findByBehandling; outside helper's try
+    with:
+      behandlingId:
+        ref: $loop.validateEach.item
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 249
+        end: 252
+    result:
+      benefit:
+        type: TilkjentYtelse
+        nullable: false
+  - id: checkIdentity
+    kind: ACTION
+    action: COMPUTE
+    target: Retain supplied benefit as helper argument; treatment/case/activated getters evaluated only when source
+      return, pretry log or later comparison actually needs them
+    with:
+      tilkjentYtelse:
+        ref: $steps.candidateBenefit.result.benefit
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 270
+        end: 380
+    result:
+      behandlingId:
+        type: Long
+        nullable: false
+      caseId:
+        type: Long
+        nullable: false
+        availableWhen: Previous treatment query reached
+      activated:
+        type: LocalDateTime
+        nullable: false
+        availableWhen: Previous selection comparator reaches getter
+  - id: checkDecode
+    kind: ACTION
+    action: COMPUTE
+    target: TilkjentYtelse.utbetalingsoppdrag extension objectMapper.readValue nullable string to external Utbetalingsoppdrag;
+      occurs BEFORE try/catch
+    with:
+      tilkjentYtelse:
+        ref: $steps.candidateBenefit.result.benefit
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt
+      handler: TilkjentYtelse
+      lines:
+        start: 124
+        end: 125
+    result:
+      order:
+        type: Utbetalingsoppdrag
+        nullable: true
+    onFailure:
+    - when: JSON decoding/null source rejected by actual objectMapper
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 270
+          end: 380
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: No ValidertUtbetalingsoppdrag produced by this helper
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: checkDecode
+          reason: "JSON decoding of the persisted order failed before the helper try/catch"
+          exception: "ObjectMapper deserialization exception"
+          propagation: PROPAGATE
+          evidence:
+          - path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt"
+            handler: "source operation/catch boundary"
+            lines:
+              start: 124
+              end: 125
+          - path: "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt"
+            handler: "source operation/catch boundary"
+            lines:
+              start: 270
+              end: 275
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: checkNoOrder
+    kind: DECISION
+    condition:
+      predicate: Decoded order == null
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 270
+          end: 275
+    then:
+    - id: checkNoOrderResult
+      kind: ACTION
+      action: COMPUTE
+      target: Return helper value correct=true with id, all four nullable detail fields null
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 270
+          end: 275
+      result:
+        validation:
+          type: ValidertUtbetalingsoppdrag correct=true
+          nullable: false
+    else:
+    - id: checkPreTryLog
+      kind: ACTION
+      action: COMPUTE
+      target: logger.info reads treatmentId; outside calculation try; log failure propagates
+      with: {}
+      evidence: &id002
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: try boundary and diagnostics
+        lines:
+          start: 270
+          end: 380
+    - id: checkCaughtCalculations
+      kind: ACTION
+      action: COMPUTE
+      target: 'Source try block: detailed child calculation flow below; Exception catch maps to incorrect/id-only
+        DTO'
+      with:
+        order:
+          ref: $steps.checkDecode.result.order
+      result:
+        validation:
+          type: ValidertUtbetalingsoppdrag
+          nullable: false
+          normal:
+            ref: $steps.checkCheckedResult.result.validation
+          caught:
+            transform: ConstructIncorrectIdOnly
+            args:
+            - ref: $steps.checkIdentity.result.behandlingId
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: ForvalterService
+              lines:
+                start: 370
+                end: 379
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 270
+          end: 380
+      onFailure:
+      - when: Exception thrown only inside try lines277-369; excludes decode before try and JVM Error
+        handling: SOURCE_CATCH
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 370
+            end: 379
+        result:
+          http:
+            status: NOT_APPLICABLE
+            bodyPresent: NOT_APPLICABLE
+          business:
+            status: UNKNOWN
+            code: VALIDATION_INCOMPLETE
+            meaning: Helper returns harKorrekteOpphørsdatoer=false and treatmentId, remaining nullable fields=null;
+              caller may include in bad list but cannot construct resend
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: checkCaughtCalculations
+            reason: "An Exception thrown inside the validation try is caught and converted to an incorrect/id-only validation DTO"
+            exception: "Exception caught by ForvalterService"
+            propagation: SOURCE_CATCH
+            evidence:
+            - path: "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt"
+              handler: "source operation/catch boundary"
+              lines:
+                start: 277
+                end: 369
+            - path: "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt"
+              handler: "source operation/catch boundary"
+              lines:
+                start: 370
+                end: 379
+          effectDisposition: []
+        control:
+          kind: NEXT
+        returnValue:
+          type: ValidertUtbetalingsoppdrag
+          fields:
+            harKorrekteOpphørsdatoer:
+              literal: false
+            behandlingId:
+              ref: $steps.checkIdentity.result.behandlingId
+            utbetalingsperioderMedFeilOpphørsdato:
+              literal: null
+            korrigerteUtbetalingsperioder:
+              literal: null
+            gammeltUtbetalingsoppdrag:
+              literal: null
+            nyttUtbetalingsoppdrag:
+              literal: null
+        flow:
+        - id: checkCaughtWarn
+          kind: ACTION
+          action: COMPUTE
+          target: secureLogger.warn exception.message/treatmentId/exception before constructing false id-only helper
+            return; failure in catch propagates
+          with: {}
+          evidence: *id002
+      flow:
+      - id: checkCurrentGrants
+        kind: ACTION
+        action: READ
+        target: AndelRepository find current treatment; filter calculated amount!=0; wrap using SimuleringFactory
+          copies offsets/source id into wrapper fields; group active FNR + type, >1 persons SMA throws
+        with:
+          behandlingId:
+            ref: $steps.checkIdentity.result.behandlingId
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 278
+            end: 282
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+          handler: BeregningService
+          lines:
+            start: 65
+            end: 68
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+          handler: AndelTilkjentYtelse
+          lines:
+            start: 189
+            end: 191
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragGenerator.kt
+          handler: UtbetalingsoppdragGenerator
+          lines:
+            start: 275
+            end: 313
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+          handler: ØkonomiUtils
+          lines:
+            start: 18
+            end: 26
+        result:
+          groups:
+            type: Map<IdentOgYtelse,List<simulation-wrapper>>
+            nullable: false
+      - id: checkPrevious
+        kind: ACTION
+        action: READ
+        target: Repository implemented=has nonnull payment order; filter id!=current and activated<current; maxByOrNull
+          activated!!; absent throws caught
+        with:
+          caseId:
+            ref: $steps.checkIdentity.result.caseId
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 284
+            end: 287
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingRepository.kt
+          handler: BehandlingRepository
+          lines:
+            start: 70
+            end: 75
+        result:
+          behandling:
+            type: Behandling
+            nullable: false
+      - id: checkPreviousGrants
+        kind: ACTION
+        action: READ
+        target: Read previous nonzero grants, simulation wrappers then group active FNR/type; same SMA uniqueness
+          guard
+        with:
+          previous:
+            ref: $steps.checkPrevious.result.behandling
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 289
+            end: 292
+        result:
+          groups:
+            type: Map<IdentOgYtelse,List<simulation-wrapper>>
+            nullable: false
+      - id: checkKeys
+        kind: LOOP
+        over:
+          transform: UnionPreviousAndCurrentChainKeys
+          args:
+          - ref: $steps.checkPreviousGrants.result.groups
+          - ref: $steps.checkCurrentGrants.result.groups
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+            handler: ØkonomiUtils
+            lines:
+              start: 42
+              end: 50
+        item: key
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: checkSymmetricDifference
+          kind: ACTION
+          action: COMPUTE
+          target: Compare pairwise actor,fom,tom,calculated amount,type ONLY; offsets not compared; symmetric difference
+            of previous/current to find minimum changed fom
+          with:
+            key:
+              ref: $loop.checkKeys.item
+            previous:
+              ref: $steps.checkPreviousGrants.result.groups
+            current:
+              ref: $steps.checkCurrentGrants.result.groups
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+            handler: ØkonomiUtils
+            lines:
+              start: 69
+              end: 83
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+            handler: ØkonomiUtils
+            lines:
+              start: 185
+              end: 210
+          result:
+            earliest:
+              type: YearMonth?
+              semantics: Minimum changed fom after pairwise equivalent subtraction
+        - id: checkHasChange
+          kind: DECISION
+          condition:
+            neq:
+            - ref: $steps.checkSymmetricDifference.result.earliest
+            - literal: null
+          then:
+          - id: checkRetainEarlier
+            kind: ACTION
+            action: COMPUTE
+            target: Intersect equivalent previous/current grants, retain only fom before earliest changed fom
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+              handler: ØkonomiUtils
+              lines:
+                start: 77
+                end: 79
+            result:
+              retained:
+                type: Collection<simulation-wrapper>
+          else:
+          - id: checkRetainAllPrevious
+            kind: ACTION
+            action: COMPUTE
+            target: Use previous list or empty list
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+              handler: ØkonomiUtils
+              lines:
+                start: 80
+                end: 82
+            result:
+              retained:
+                type: Collection<simulation-wrapper>
+          merge: Next sibling on normal branch completion
+        - id: checkLastStanding
+          kind: ACTION
+          action: COMPUTE
+          target: Sort retained grants by nullable periodOffset; lastOrNull
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+            handler: ØkonomiUtils
+            lines:
+              start: 42
+              end: 50
+          result:
+            entry:
+              type: Pair<IdentOgYtelse,simulation-wrapper?>
+              semantics: Current loop key to retained selected branch sortedBy nullable offset lastOrNull; empty
+                ->null
+        onEmpty:
+          flow: []
+          meaning: Empty input -> empty output, no item effects
+        exit:
+          normal: Exhaust collection then continue next sibling
+          early: None unless body explicitly terminates
+        onItemFailure:
+          handling: PROPAGATE
+          completed: In-memory partial values not returned; retain any already sent remote requests
+          remaining: Not executed
+          localPersistence: No writes in this loop
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+          handler: ØkonomiUtils
+          lines:
+            start: 42
+            end: 83
+        collect:
+          standing:
+            value:
+              ref: $steps.checkLastStanding.result.entry
+            ordering: associateWith over previous.keys.union(current.keys), insertion encounter order
+            failure: Catch maps whole helper to incorrect/id-only
+        result:
+          standing:
+            type: Map<IdentOgYtelse, simulation-wrapper?>
+            nullable: false
+            collectionBinding:
+              value:
+                ref: $steps.checkLastStanding.result.entry
+              ordering: associateWith over previous.keys.union(current.keys), insertion encounter order
+              failure: Catch maps whole helper to incorrect/id-only
+      - id: checkMigrationTreatments
+        kind: ACTION
+        action: READ
+        target: Read treatments on same nonarchived case; any type MIGRERING_FRA_INFOTRYGD short-circuit
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 382
+            end: 386
+        result:
+          migrated:
+            type: Boolean
+            nullable: false
+      - id: checkMigrated
+        kind: DECISION
+        condition:
+          predicate: At least one migration type
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService
+            lines:
+              start: 387
+              end: 392
+        then:
+        - id: checkMigrationDate
+          kind: ACTION
+          action: READ
+          target: BehandlingService.hentMigreringsdatoPåFagsak -> repository SQL MIN(migreringsdato), nullable ->YearMonth
+            +1
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingMigreringsinfoRepository.kt
+            handler: BehandlingMigreringsinfoRepository
+            lines:
+              start: 9
+              end: 15
+          result:
+            month:
+              type: YearMonth
+              nullable: true
+        - id: checkEarlierMigration
+          kind: DECISION
+          condition:
+            predicate: previous min grant.fom nonnull && new migration month nonnull && previousFom>new month; short
+              circuit
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: ForvalterService
+              lines:
+                start: 397
+                end: 402
+          then:
+          - id: checkUseMigration
+            kind: ACTION
+            action: COMPUTE
+            target: Select new month override
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: ForvalterService
+              lines:
+                start: 397
+                end: 402
+          else: []
+          merge: Next sibling on normal branch completion
+        else: []
+        merge: Next sibling on normal branch completion
+      - id: checkStopChains
+        kind: ACTION
+        action: COMPUTE
+        target: 'For each previous group filter standing=null OR grant.fom>standing.tom, remove empty groups, sort
+          fom; select last by fom and migration override ?: min fom'
+        with:
+          previous:
+            ref: $steps.checkPreviousGrants.result.groups
+          standing:
+            ref: $steps.checkKeys.result.standing
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 302
+            end: 319
+        result:
+          stopChains:
+            type: List<Pair<simulation-wrapper,YearMonth>>
+            nullable: false
+      - id: checkStopPeriods
+        kind: ACTION
+        action: COMPUTE
+        target: Filter decoded order periods with opphør!=null; initialize bad/corrected mutable lists
+        with:
+          order:
+            ref: $steps.checkDecode.result.order
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 322
+            end: 329
+        result:
+          periods:
+            type: List<Utbetalingsperiode>
+            nullable: false
+      - id: checkListsLog
+        kind: ACTION
+        action: COMPUTE
+        target: secureLogger logs stopchain IDs/dates then decoded stopperiods; within calculation try
+        with: {}
+        evidence: *id002
+      - id: checkPeriods
+        kind: LOOP
+        over:
+          ref: $steps.checkStopPeriods.result.periods
+        item: period
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: checkMatches
+          kind: ACTION
+          action: COMPUTE
+          target: Filter stopChains where wrapper.periodeOffset == payment period.periodeId
+          with:
+            period:
+              ref: $loop.checkPeriods.item
+            stopChains:
+              ref: $steps.checkStopChains.result.stopChains
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService
+            lines:
+              start: 332
+              end: 333
+          result:
+            matches:
+              type: List<Pair<wrapper,YearMonth>>
+              nullable: false
+        - id: checkAmbiguous
+          kind: DECISION
+          condition:
+            predicate: matches.size != 1
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: ForvalterService
+              lines:
+                start: 334
+                end: 339
+          then:
+          - id: checkClearAndBreak
+            kind: ACTION
+            action: COMPUTE
+            target: secureLogger ambiguity first; add current bad period then clear ALL corrected periods and BREAK
+              checkPeriods only
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+              handler: ForvalterService
+              lines:
+                start: 334
+                end: 339
+            control:
+              kind: BREAK
+              target: checkPeriods
+          else:
+          - id: checkWrongDate
+            kind: DECISION
+            condition:
+              predicate: After secureLogger matching expected/actual date, single matching month.firstDay != current
+                period.opphør!!.opphørDatoFom
+              args:
+              - ref: $steps.checkMatches.result.matches
+              - ref: $loop.checkPeriods.item
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+                handler: ForvalterService
+                lines:
+                  start: 342
+                  end: 349
+            then:
+            - id: checkCorrectDate
+              kind: ACTION
+              action: COMPUTE
+              target: Append current period to bad; copy opphør only with correct first-day date to corrected list
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+                handler: ForvalterService
+                lines:
+                  start: 345
+                  end: 355
+            else: []
+            merge: Next sibling on normal branch completion
+          merge: Next sibling on normal branch completion
+        onEmpty:
+          flow: []
+          meaning: No stop periods ->correct=true
+        exit:
+          normal: Check all stop periods then determine result
+          early: First ambiguous match breaks; later periods unexamined; corrected list cleared
+        onItemFailure:
+          handling: SOURCE_CATCH
+          completed: In-memory lists discarded, no local writes or remote calls
+          remaining: Skipped
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService
+            lines:
+              start: 370
+              end: 379
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 330
+            end: 359
+      - id: checkCheckedResult
+        kind: ACTION
+        action: COMPUTE
+        target: No bad=>correct=true/id-only; else correct=false with bad/corrected lists and old order; new order
+          copy timestamp now + ONLY corrected periods each erEndringPåEksisterendePeriode=true; not full original
+          periods
+        with:
+          order:
+            ref: $steps.checkDecode.result.order
+          id:
+            ref: $steps.checkIdentity.result.behandlingId
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+          handler: ForvalterService
+          lines:
+            start: 361
+            end: 369
+        result:
+          validation:
+            type: ValidertUtbetalingsoppdrag
+            nullable: false
+      failureAccumulation: Caught Exception recorded for this validation only; after normal catch warn helper returns
+        false/id-only. JVM Error, pretry failures or catch warn failure abort caller; diagnostics do not claim all
+        false values are ordinary incorrect dates.
+    merge: Next sibling on normal branch completion
+  - id: checkResult
+    kind: ACTION
+    action: COMPUTE
+    target: Merge helper result from no-order branch, calculated branch or caught Exception branch
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+      handler: ForvalterService
+      lines:
+        start: 270
+        end: 380
+    result:
+      validation:
+        type: ValidertUtbetalingsoppdrag
+        nullable: false
+  - id: includeIncorrect
+    kind: DECISION
+    condition:
+      predicate: '!validation.harKorrekteOpphørsdatoer'
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 260
+          end: 262
+    then:
+    - id: include
+      kind: ACTION
+      action: COMPUTE
+      target: Add validation to insertion-order set (data-class equality), retain first equal item
+      with:
+        validation:
+          ref: $steps.checkResult.result.validation
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+        handler: ForvalterController
+        lines:
+          start: 129
+          end: 147
+    else: []
+    merge: Next sibling on normal branch completion
+  onEmpty:
+    flow: []
+    meaning: 200 with empty behandlinger and validation set
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: None unless body explicitly terminates
+  onItemFailure:
+    handling: PROPAGATE outside helper try; SOURCE_CATCH only inside checkCaughtCalculations
+    completed: No persistent writes, partial diagnostic set not returned after uncaught error
+    remaining: Not read
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController
+    lines:
+      start: 129
+      end: 147
+  collect:
+    incorrect:
+      value:
+        ref: $steps.checkResult.result.validation
+      when:
+        predicate: harKorrekteOpphørsdatoer=false
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+          handler: ForvalterController
+          lines:
+            start: 129
+            end: 147
+      type: Set<ValidertUtbetalingsoppdrag>
+      ordering: First included equal item; source list traversal
+      failure: Decode/repository before try aborts whole HTTP; calculation Exception becomes included incomplete
+        DTO
+  result:
+    incorrect:
+      type: Set<ValidertUtbetalingsoppdrag>
+      nullable: false
+      collectionBinding:
+        value:
+          ref: $steps.checkResult.result.validation
+        when:
+          predicate: harKorrekteOpphørsdatoer=false
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+            handler: ForvalterController
+            lines:
+              start: 129
+              end: 147
+        type: Set<ValidertUtbetalingsoppdrag>
+        ordering: First included equal item; source list traversal
+        failure: Decode/repository before try aborts whole HTTP; calculation Exception becomes included incomplete
+          DTO
+- id: response
+  kind: ACTION
+  action: COMPUTE
+  target: Map collected incorrect validation set to treatmentId list plus same set; direct DTO, no Ressurs wrapper
+  with:
+    validations:
+      ref: $steps.validateEach.result.incorrect
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController
+    lines:
+      start: 129
+      end: 147
+  result:
+    response:
+      type: BehandlingerMedFeilIUtbetalingsoppdrag
+      nullable: false
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: 200 direct diagnostic DTO; no new IDs/version/local writes/remote calls
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures:
+    - kind: TECHNICAL
+      step: checkCaughtCalculations
+      reason: For each actually caught Exception across validateEach iterations, retain its diagnostic incomplete
+        result; no failure for ordinary incorrect dates
+      propagation: SOURCE_CATCH ->false/id-only; actual caught subset only
+    effectDisposition: []
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml
+  contractMigration: reviews/stage-1-contract-migration-0.2.1.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EXTERNAL_PAYMENT_WIRE
+  question: External payment-order/period DTO full wire fields unavailable; visible field accesses are preserved
+  evidenceBoundary: Local Validert and response DTO complete, external contract absent
+  blocking: true
+  scope: Binding nested external order/period JSON fields
+  next: Pinned kontrakter DTO or wire fixture
+  status: OPEN
+objectIdentity:
+  target: Existing treatment and associated benefit; previous payment-implemented treatment on same persisted case
+    with earlier activation
+  ownershipValidation: No explicit caller access/active-treatment guard on diagnostics; previous case relation enforced
+    by repository query
+  producedRecords: None; corrected order in memory only
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+    handler: ForvalterService
+    lines:
+      start: 270
+      end: 380
+  - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController
+    lines:
+      start: 129
+      end: 147
+transforms:
+- name: UnionPreviousAndCurrentChainKeys
+  inputs:
+  - position: 0
+    value:
+      ref: $steps.checkPreviousGrants.result.groups
+  - position: 1
+    value:
+      ref: $steps.checkCurrentGrants.result.groups
+  outputType: List<IdentOgYtelse>
+  semantics: Distinct key union, prior keys first; no database reads inside transform.
+  failure: Actual source property/collection/date/type failure propagates to nearest modeled catch
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+    handler: ØkonomiUtils
+    lines:
+      start: 42
+      end: 83

@@ -1,0 +1,122 @@
+dslVersion: 0.2.8
+profile: sbr-source-v1
+kind: Endpoint
+id: op.http.jobList
+method: GET
+routes:
+  - /jobs
+scope: CORE
+purpose: 列出当前注册表的作业名和自链接。
+source:
+  path: src/api/src/main/java/com/github/chrisgleissner/springbatchrest/api/core/job/JobController.java
+  handler: com.github.chrisgleissner.springbatchrest.api.core.job.JobController#all()
+  lines:
+    start: 33
+    end: 38
+  baselineRef: source-manifest.yaml
+  treeSha256: 2fc0cf5619736cbf9462312f5824ea401d3f6d0a17e2a3093135778d4b82689a
+availability:
+  sourceSet: MAIN
+  conditions:
+    - com.github.chrisgleissner.springbatchrest.enabled = true 或未配置
+    - Core 自动配置生效
+  evidence:
+    - enable
+    - scan
+    - reg
+    - disabled
+transport:
+  produces: application/hal+json
+  authentication: 当前示例未见显式身份守卫，部署层另验
+  advice: 默认启用 controllerAdvice。框架反序列化、类型绑定、媒体协商状态不在应用异常映射中。
+inputs: []
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    nullable: false
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    evidence:
+      - jobList
+  - id: response
+    location: RESPONSE_BODY
+    pointer: ''
+    type: CollectionModel<JobResource>
+    semantics: HAL 非空集合通过 /_embedded/jobResourceList 解码。空集合以已解码集合为准。
+    evidence:
+      - jobList
+      - jobWire
+      - emJobs
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+  - id: apiError
+    location: RESPONSE_BODY
+    pointer: ''
+    type: ApiError(status,message,exception,detail)
+    nullable: false
+    availableWhen: 默认 Advice 构造错误体时
+    semantics: 与作业执行资源分开解码
+    evidence:
+      - exception
+      - batchError
+      - noExecution
+flow:
+  - kind: ACTION
+    id: registry
+    action: READ
+    target: JobRegistry.getJobNames → Job(name) 集合，顺序无保证
+    with: {}
+    result:
+      jobs: Set<Job>
+    evidence:
+      - catalog
+  - kind: ACTION
+    id: wrap
+    action: COMPUTE
+    target: 逐项包装 JobResource，加入各自和集合 self
+    with:
+      jobs:
+        ref: $steps.registry.result.jobs
+    result: {}
+    evidence:
+      - jobList
+      - jobWire
+  - id: listed
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        meaning: 允许空集。清单只反映读取时刻。
+        code: null
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition: []
+    evidence:
+      - jobList
+      - jobTest
+effects:
+  - 无显式业务写入
+exceptions:
+  - when: 未被框架专用处理器或下列专用映射处理且进入 handleAnyException 的 Exception
+    status: 500
+    body: ApiError
+    evidence:
+      - exception
+continuations: []
+tests:
+  - jobTest
+  - emJobs
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+unresolved: []

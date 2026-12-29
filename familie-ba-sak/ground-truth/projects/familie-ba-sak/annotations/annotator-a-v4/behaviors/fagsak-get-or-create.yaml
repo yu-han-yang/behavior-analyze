@@ -1,0 +1,226 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.fagsak-get-or-create
+  projectRef: familie-ba-sak
+  name: Get or create Fagsak
+  goal: Reuse a concrete existing Fagsak or persist a new Fagsak and pending Skyggesak.
+  triggers:
+  - operationRef: op.http.fagsak-controller.hent-eller-opprett-fagsak
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt#hentEllerOpprettFagsak
+  scenarios:
+  - id: create-normal-fagsak
+    kind: MAIN
+    stateBindings:
+      fagsak:
+        aggregateRef: Fagsak
+        instanceRef: fagsakForActorAndType
+        stateDimension: status
+      skyggesak:
+        aggregateRef: Skyggesak
+        instanceRef: skyggesakForFagsak
+        stateDimension: deliveryState
+    initialState: &id005
+      fagsak: NON_EXISTENT
+      skyggesak: NON_EXISTENT
+    steps:
+    - id: transition-1-fagsak
+      kind: TRANSITION
+      stateRef: fagsak
+      stateMutationRef: sm.fagsak.create
+      from: NON_EXISTENT
+      to: OPPRETTET
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#lagre
+    - id: transition-2-skyggesak
+      kind: TRANSITION
+      stateRef: skyggesak
+      stateMutationRef: sm.skyggesak.enqueue
+      from: NON_EXISTENT
+      to: PENDING
+      evidence: &id002
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakService.kt#opprettSkyggesak
+    finalState:
+      fagsak: OPPRETTET
+      skyggesak: PENDING
+    outcome:
+      kind: SUCCESS
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt#hentEllerOpprettFagsak
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak
+  - id: create-institution-fagsak
+    kind: ALTERNATIVE
+    stateBindings:
+      fagsak:
+        aggregateRef: Fagsak
+        instanceRef: fagsakForActorAndType
+        stateDimension: status
+      institution:
+        aggregateRef: Fagsak
+        instanceRef: fagsakForActorAndType
+        stateDimension: institutionConfiguration
+      skyggesak:
+        aggregateRef: Skyggesak
+        instanceRef: skyggesakForFagsak
+        stateDimension: deliveryState
+    initialState: &id006
+      fagsak: NON_EXISTENT
+      institution: NOT_CONFIGURED
+      skyggesak: NON_EXISTENT
+    steps:
+    - id: transition-1-fagsak
+      kind: TRANSITION
+      stateRef: fagsak
+      stateMutationRef: sm.fagsak.create
+      from: NON_EXISTENT
+      to: OPPRETTET
+      evidence: *id001
+    - id: transition-2-institution
+      kind: TRANSITION
+      stateRef: institution
+      stateMutationRef: sm.fagsak.assign-institution
+      from: NOT_CONFIGURED
+      to: CONFIGURED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak
+    - id: transition-3-skyggesak
+      kind: TRANSITION
+      stateRef: skyggesak
+      stateMutationRef: sm.skyggesak.enqueue
+      from: NON_EXISTENT
+      to: PENDING
+      evidence: *id002
+    finalState:
+      fagsak: OPPRETTET
+      institution: CONFIGURED
+      skyggesak: PENDING
+    outcome:
+      kind: SUCCESS
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt#hentEllerOpprettFagsak
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak
+  - id: reuse-existing-opprettet
+    kind: ALTERNATIVE
+    stateBindings:
+      fagsak: &id004
+        aggregateRef: Fagsak
+        instanceRef: fagsakForActorAndType
+        stateDimension: status
+    initialState: &id007
+      fagsak: OPPRETTET
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: Repository lookup returns the existing OPPRETTET Fagsak without a save.
+      evidence: &id003
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt#hentEllerOpprettFagsak
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak
+    finalState:
+      fagsak: OPPRETTET
+    outcome:
+      kind: SUCCESS
+    evidence: *id003
+  - id: reuse-existing-løpende
+    kind: ALTERNATIVE
+    stateBindings:
+      fagsak: *id004
+    initialState: &id008
+      fagsak: LØPENDE
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: Repository lookup returns the existing LØPENDE Fagsak without a save.
+      evidence: *id003
+    finalState:
+      fagsak: LØPENDE
+    outcome:
+      kind: SUCCESS
+    evidence: *id003
+  - id: reuse-existing-avsluttet
+    kind: ALTERNATIVE
+    stateBindings:
+      fagsak: *id004
+    initialState: &id009
+      fagsak: AVSLUTTET
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: Repository lookup returns the existing AVSLUTTET Fagsak without a save.
+      evidence: *id003
+    finalState:
+      fagsak: AVSLUTTET
+    outcome:
+      kind: SUCCESS
+    evidence: *id003
+  - id: reject-institution-without-organization
+    kind: FAILURE
+    stateBindings:
+      fagsak: *id004
+    initialState: &id010
+      fagsak: NON_EXISTENT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: The INSTITUSJON branch requires institusjon.orgNummer before construction.
+      evidence: *id003
+    finalState:
+      fagsak: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id003
+  branchCoverage:
+  - id: branch-1-create-normal-fagsak
+    condition: No Fagsak exists for actor and NORMAL type
+    sourceCondition: eksisterendeFagsak == null
+    expectedInitialState: *id005
+    disposition: SCENARIO
+    scenarioRefs:
+    - create-normal-fagsak
+    evidence: *id003
+  - id: branch-2-create-institution-fagsak
+    condition: No Fagsak exists and INSTITUSJON data is valid
+    sourceCondition: type == FagsakType.INSTITUSJON
+    expectedInitialState: *id006
+    disposition: SCENARIO
+    scenarioRefs:
+    - create-institution-fagsak
+    evidence: *id003
+  - id: branch-3-reuse-existing-opprettet
+    condition: Existing Fagsak has OPPRETTET
+    sourceCondition: eksisterendeFagsak.status == OPPRETTET
+    expectedInitialState: *id007
+    disposition: SCENARIO
+    scenarioRefs:
+    - reuse-existing-opprettet
+    evidence: *id003
+  - id: branch-4-reuse-existing-løpende
+    condition: Existing Fagsak has LØPENDE
+    sourceCondition: eksisterendeFagsak.status == LØPENDE
+    expectedInitialState: *id008
+    disposition: SCENARIO
+    scenarioRefs:
+    - reuse-existing-løpende
+    evidence: *id003
+  - id: branch-5-reuse-existing-avsluttet
+    condition: Existing Fagsak has AVSLUTTET
+    sourceCondition: eksisterendeFagsak.status == AVSLUTTET
+    expectedInitialState: *id009
+    disposition: SCENARIO
+    scenarioRefs:
+    - reuse-existing-avsluttet
+    evidence: *id003
+  - id: branch-6-reject-institution-without-organization
+    condition: Institution organization number is missing
+    sourceCondition: institusjon?.orgNummer == null
+    expectedInitialState: *id010
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-institution-without-organization
+    evidence: *id003
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt#hentEllerOpprettFagsak
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

@@ -1,0 +1,155 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.planlegg-manedlig-autobrev
+  projectRef: familie-ba-sak
+  name: Planlegg månedlig autobrev
+  goal: La scheduler eller testinngang konvergere på lederkontroll og persistere autobrevoppgave kun på leder.
+  triggers:
+  - operationRef: op.scheduled-job.autobrev-scheduler.opprett-autobrev-task
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+  - operationRef: op.http.test-verktoy-controller.kjor-scheduler-for-autobrev
+    role: ALTERNATIVE_ENTRYPOINT
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørSchedulerForAutobrev
+  scenarios:
+  - id: leader-task
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: monthlyAutoLetterTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-138
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#opprettTask
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-manedlig-autobrev
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#opprettTask
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+  - id: not-leader
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: monthlyAutoLetterTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: skip-task
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+  - id: leader-unknown
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: monthlyAutoLetterTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: skip-task
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+  branchCoverage:
+  - id: leader
+    condition: Lederklienten svarer true.
+    sourceCondition:
+      kind: PREDICATE
+      expression: LeaderClient.isLeader()
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt:24
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-manedlig-autobrev
+      interactionRefs:
+      - oi-138
+    disposition: SCENARIO
+    scenarioRefs:
+    - leader-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+  - id: 'false'
+    condition: Lederklienten svarer false.
+    sourceCondition:
+      kind: ELSE
+      expression: false -> logger.info("Poden er ikke satt opp som leader - oppretter ikke task")
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt:35
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - not-leader
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+  - id: 'null'
+    condition: Lederklienten svarer null.
+    sourceCondition:
+      kind: ELSE
+      expression: null -> logger.info("Poden svarer ikke om den er leader eller ikke - oppretter ikke task")
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt:36
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - leader-unknown
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevScheduler.kt#AutobrevScheduler.opprettAutobrevTask
+  - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørSchedulerForAutobrev
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

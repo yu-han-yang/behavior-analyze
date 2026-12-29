@@ -1,0 +1,171 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-iverksett-mot-oppdrag",
+    "projectRef": "familie-ba-sak",
+    "name": "Iverksett behandling mot Oppdrag",
+    "goal": "Implement the decision through the economy service and advance to payment-status waiting.",
+    "triggers": [
+      {
+        "operationRef": "op.task-handler.iverksett-mot-oppdrag-task.do-task",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-iverksett-oppdrag-success",
+        "kind": "MAIN",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "IVERKSETT_MOT_OPPDRAG"
+        },
+        "steps": [
+          {
+            "id": "validate-task-and-step",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "call-oi-economy-implement-award",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-economy-implement-award",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "call-oi-create-status-fra-oppdrag-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-create-status-fra-oppdrag-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion"
+            ]
+          },
+          {
+            "id": "call-oi-create-send-melding-bisys-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-create-send-melding-bisys-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion"
+            ]
+          },
+          {
+            "id": "advance-treatment-step",
+            "kind": "TRANSITION",
+            "stateRef": "step",
+            "stateMutationRef": "sm-step-iverksett-to-wait-economy",
+            "from": "IVERKSETT_MOT_OPPDRAG",
+            "to": "VENTE_PÅ_STATUS_FRA_ØKONOMI",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "complete-task",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "VENTE_PÅ_STATUS_FRA_ØKONOMI"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "sc-iverksett-oppdrag-failure",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "IVERKSETT_MOT_OPPDRAG"
+        },
+        "steps": [
+          {
+            "id": "validate-or-call-dependency",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "propagate-task-failure",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "IVERKSETT_MOT_OPPDRAG"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-success",
+        "condition": "Two-step control is approved, award validation passes, and economy/task persistence succeeds.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-iverksett-oppdrag-success"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-failure",
+        "condition": "Prevalidation, economy command, or task completion persistence fails before the treatment step commits.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-iverksett-oppdrag-failure"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#IverksettMotOppdragTask.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

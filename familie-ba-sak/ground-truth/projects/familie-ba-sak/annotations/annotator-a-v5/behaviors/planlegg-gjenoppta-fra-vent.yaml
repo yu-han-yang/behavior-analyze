@@ -1,0 +1,124 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.planlegg-gjenoppta-fra-vent
+  projectRef: familie-ba-sak
+  name: Planlegg gjenopptak fra vent
+  goal: Bare lederpoden persisterer oppgave for behandlinger med utløpt ventefrist.
+  triggers:
+  - operationRef: op.scheduled-job.sett-pa-vent-scheduler.ta-behandlinger-etter-ventefrist-av-vent
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+  scenarios:
+  - id: leader-task
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: scheduledResumeWaitingTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: check-leader
+      kind: INTERACTION
+      interactionRef: oi-147
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-148
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-planlagt-gjenoppta-vent
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#taBehandlingerEtterVentefristAvVent
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+  - id: not-leader
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: scheduledResumeWaitingTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: check-leader
+      kind: INTERACTION
+      interactionRef: oi-147
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+    - id: skip-task
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+  branchCoverage:
+  - id: leader
+    condition: Poden har lederansvar eller tillatt lokalmiljø.
+    sourceCondition:
+      kind: PREDICATE
+      expression: LeaderClient.isLeader()
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt:16
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-planlagt-gjenoppta-vent
+      interactionRefs:
+      - oi-147
+      - oi-148
+    disposition: SCENARIO
+    scenarioRefs:
+    - leader-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+  - id: not-leader
+    condition: Poden mangler lederansvar.
+    sourceCondition:
+      kind: ELSE
+      expression: false, null ->
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt:23
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs:
+      - oi-147
+    disposition: SCENARIO
+    scenarioRefs:
+    - not-leader
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt#taBehandlingerEtterVentefristAvVent
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

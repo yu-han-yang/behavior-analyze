@@ -1,0 +1,1060 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope: StegService.håndterIverksettMotØkonomi, IverksettMotOppdrag pre/execute/post,100percentvalidation reachablebranch
+sourceEvidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+  handler: utførStegOgAngiNeste
+  lines:
+    start: 56
+    end: 81
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+  handler: preValiderSteg
+  lines:
+    start: 32
+    end: 55
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+  handler: validerAtIngenUtbetalingerOverstiger100Prosent
+  lines:
+    start: 24
+    end: 32
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+  handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+  lines:
+    start: 164
+    end: 200
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+  handler: håndterSteg
+  lines:
+    start: 436
+    end: 535
+orderedSteps:
+- id: economicrunnerAccess
+  kind: ACTION
+  action: READ
+  target: 'TilgangService.validerTilgangTilBehandling(actual treatment.id,UPDATE): systemVL true skips callbacks;
+    else Pair(id,NAVident) cache, miss active applicant/childactors thenfallbackrequiredcaseactor, peridentaudit
+    then principalpersoncache+POST, all returnedaccess values true(empty maptrue), denied403'
+  with:
+    treatment:
+      ref: $steps.treatmentCreated.result.treatment
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  evidenceRef: reviews/stage-1-shared-access.yaml
+  externalEffects:
+  - id: economicrunnerAccess_runnerAccessRequest
+    target: familie-integrasjoner tilgang/v2/personer
+    action: Permission query
+    when: Non-system cache misses
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+- id: economicrunnerRole
+  kind: ACTION
+  action: READ
+  target: If manualmigration &&targetBESLUTTE minimumSAKSBEHANDLER else target.tillattFor.minBy(rolelevel) orFeil;
+    source rolefallbackSYSTEM; enforce >=minimum
+  with:
+    target:
+      literal: IVERKSETT_MOT_OPPDRAG
+    minimum:
+      literal: SYSTEM
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+- id: economicrunnerWaiting
+  kind: DECISION
+  condition:
+    predicate: status==SATT_PÅ_VENT
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: economicrunnerWaitFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Cannot execute treatment step while waiting
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Cannot execute treatment step while waiting
+        step: runnerWaitFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: economicrunnerMachineWaiting
+  kind: DECISION
+  condition:
+    predicate: status==SATT_PÅ_MASKINELL_VENT
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: economicrunnerMachineWaitFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Cannot execute machine waiting treatment
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Cannot execute machine waiting treatment
+        step: runnerMachineWaitFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: economicrunnerClosed
+  kind: DECISION
+  condition:
+    predicate: currentstep==BEHANDLING_AVSLUTTET
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: economicrunnerClosedFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Step process cannot reopen closed treatment
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Step process cannot reopen closed treatment
+        step: runnerClosedFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: economicrunnerTooFar
+  kind: DECISION
+  condition:
+    predicate: target is handler/beslutter step &&target.order>currentstep.order
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: economicrunnerTooFarFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Requested step comes after current source step
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Requested step comes after current source step
+        step: runnerTooFarFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: economicrunnerDecisionLocked
+  kind: DECISION
+  condition:
+    predicate: currentstep==BESLUTTE_VEDTAK &&target!=BESLUTTE_VEDTAK &&!(target==HENLEGG &&reasonTECHNICAL_MAINTENANCE)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: economicrunnerLockedFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Decision step locked for other changes
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Decision step locked for other changes
+        step: runnerLockedFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: economicsafetyExcluded
+  kind: DECISION
+  condition:
+    predicate: treatment.erMigrering() ||erTekniskEndring() ||erSatsendring()
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+      handler: validerAtIngenUtbetalingerOverstiger100Prosent
+      lines:
+        start: 24
+        end: 32
+  then:
+  - id: economicsafetySkip
+    kind: ACTION
+    action: COMPUTE
+    target: Return from100percentvalidator before totrinnskontroll query
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+      handler: validerAtIngenUtbetalingerOverstiger100Prosent
+      lines:
+        start: 24
+        end: 32
+  else:
+  - id: economicsafetyControl
+    kind: ACTION
+    action: READ
+    target: TotrinnskontrollService.hentAktivForBehandling nullable
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+      handler: validerAtIngenUtbetalingerOverstiger100Prosent
+      lines:
+        start: 24
+        end: 32
+    result:
+      control:
+        type: Totrinnskontroll?
+  - id: economicsafetyApproved
+    kind: DECISION
+    condition:
+      predicate: control?.godkjent==true
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+        handler: validerAtIngenUtbetalingerOverstiger100Prosent
+        lines:
+          start: 24
+          end: 32
+    then:
+    - id: economicsafetyCurrentAward
+      kind: ACTION
+      action: READ
+      target: Required current award +activebasis applicant/children
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+        handler: validerAtIngenUtbetalingerOverstiger100Prosent
+        lines:
+          start: 24
+          end: 32
+    - id: economicsafetyChildren
+      kind: ACTION
+      action: READ
+      target: Active applicant/children.barn; for each child sourceothercaseawardselection
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+        handler: validerAtIngenUtbetalingerOverstiger100Prosent
+        lines:
+          start: 24
+          end: 32
+      result:
+        children:
+          type: List<Person>
+    - id: economicsafetyChildCases
+      kind: LOOP
+      over:
+        ref: $steps.economicsafetyChildren.result.children
+      item: item
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: economicsafetyOtherCases
+        kind: ACTION
+        action: READ
+        target: PersonRepository.findFagsakerByAktør activebasis only (no treatmentactive/casearchivefilter here);
+          filter caseid!=current
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+          handler: hentRelevanteTilkjentYtelserForBarn
+          lines:
+            start: 94
+            end: 128
+        result:
+          cases:
+            type: List<Fagsak>
+      - id: economicsafetyCases
+        kind: LOOP
+        over:
+          ref: $steps.economicsafetyOtherCases.result.cases
+        item: item
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: economicsafetySelectTreatment
+          kind: ACTION
+          action: READ
+          target: Query treatments lateststep BESLUTTE notperformed .singleOrNull; null(includingmultiple) ->query
+            statusIVERKSETTER .singleOrNull; nullagain ->latestdecidednondismissed; missing all skipcase. No additional
+            equality/oneactiveassertion.
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+            handler: hentRelevanteTilkjentYtelserForBarn
+            lines:
+              start: 94
+              end: 128
+          result:
+            treatment:
+              type: Behandling?
+        - id: economicsafetyOtherAward
+          kind: ACTION
+          action: READ
+          target: For selectedtreatment require award; keep only if activebasis applicant/childactors .barn contains
+            currentchild; no award return if childremoved
+          with: {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+            handler: hentRelevanteTilkjentYtelserForBarn
+            lines:
+              start: 94
+              end: 128
+        onEmpty:
+          flow: []
+          meaning: No items evaluated; continue to next sibling
+        exit:
+          normal: After last item, continue
+          early: No source break unless explicit body control
+        onItemFailure:
+          handling: PROPAGATE
+          remaining: Not evaluated
+          completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+          handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+          lines:
+            start: 164
+            end: 200
+      onEmpty:
+        flow: []
+        meaning: No items evaluated; continue to next sibling
+      exit:
+        normal: After last item, continue
+        early: No source break unless explicit body control
+      onItemFailure:
+        handling: PROPAGATE
+        remaining: Not evaluated
+        completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+        handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+        lines:
+          start: 164
+          end: 200
+    - id: economicsafetyOverlap
+      kind: ACTION
+      action: COMPUTE
+      target: Sortcurrentchildren bybirth; perchildfilter current and other-casegrants; perYtelseType groupallgrants
+        bybehandlingId topercenttimelines; when noothergrants returnemptytimeline; foldsumpercent withnull0 ->>100;
+        combineanytype overlap; maptrueperiods. No amount comparison; percentages notrounded.
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+        handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+        lines:
+          start: 164
+          end: 200
+      result:
+        violations:
+          type: Map<Person,List<MånedPeriode>>
+    - id: economicsafetyViolation
+      kind: DECISION
+      condition:
+        predicate: violations.isNotEmpty()
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+          handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+          lines:
+            start: 164
+            end: 200
+      then:
+      - id: economicsafetyViolationFailure
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Combined child grant percentages exceed100
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Combined child grant percentages exceed100
+            step: safetyViolationFailure
+            exception: UtbetalingsikkerhetFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+              handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+              lines:
+                start: 164
+                end: 200
+          effectDisposition: []
+        raise:
+          type: UtbetalingsikkerhetFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+            handler: validerAtBarnIkkeFårFlereUtbetalingerSammePeriode
+            lines:
+              start: 164
+              end: 200
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: economiceconomicControl
+  kind: ACTION
+  action: READ
+  target: Totrinnskontroll active required elseFeil; erUgyldig if approved &&samehandlerID/decisionID unless bothSystemnames
+    ORbothSystemIDs; invalid->Feil; !approved->Feil
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+    handler: preValiderSteg
+    lines:
+      start: 32
+      end: 55
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/domene/Totrinnskontroll.kt
+    handler: erUgyldig
+    lines:
+      start: 64
+      end: 69
+- id: economiceconomicDecision
+  kind: ACTION
+  action: READ
+  target: VedtakService.hent(data.vedtaksId) getById; source doesnotcompare this decision.treatment.id with worker
+    treatmentargument.id
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+    handler: utførStegOgAngiNeste
+    lines:
+      start: 56
+      end: 81
+  result:
+    decision:
+      type: Vedtak
+- id: economiceconomicGeneration
+  kind: ACTION
+  action: WRITE
+  target: 'ØkonomiService.oppdaterTilkjentYtelseMedUtbetalingsoppdragOgIverksett(decision,DTO.saksbehandlerId,AndelTilkjentYtelseForIverksettingFactory):
+    fullgenerator/toggle/validation/populate/remote409source attached'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+    handler: utførStegOgAngiNeste
+    lines:
+      start: 56
+      end: 81
+  sourceTrace:
+    artifactKind: SOURCE_TRACE_EVIDENCE
+    baselineRef: source-manifest.yaml
+    treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+    status: SOURCE_TRACED_FOR_VISIBLE_GENERATION_SUBTREE
+    scope: Shared source evidence only. Endpoint/continuation definitions remain authority; caller binds actual
+      vedtak, handler and wrapper/simulation context. No new endpoint or Behavior.
+    functions:
+    - name: ØkonomiService.oppdaterTilkjentYtelseMedUtbetalingsoppdragOgIverksett
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt
+        handler: ØkonomiService
+        lines:
+          start: 35
+          end: 100
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+        handler: TilkjentYtelseValideringService
+        lines:
+          start: 59
+          end: 73
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+        handler: ØkonomiKlient
+        lines:
+          start: 30
+          end: 39
+      ordered:
+      - Capture vedtak.behandling; evaluate Unleash BRUK_NY_UTBETALINGSGENERATOR with FAGSAK_ID string context (not
+        FeatureToggleService default)
+      - 'If first flag false: call KontrollerNyUtbetalingsgeneratorService outer overload first. Its initial old
+        generator and old remote simulation precede inner Exception catch and may propagate; default erSimulering=false,
+        simulation wrappers passed. Complete comparison evidence reviews/stage-1-shared-simulation.yaml.'
+      - 'Branch first flag true: cross-bean new overload (erSimulering=false default), convert external generated
+        order via local tilRest...; false: cross-bean old overload with caller factory (erSimulering=false,skalValideres=true
+        defaults), then BeregningService.oppdaterTilkjentYtelseMedUtbetalingsoppdrag.'
+      - After either branch, validerIngenAndelerTilkjentYtelseMedSammeOffsetIBehandling reads benefit; mapNotNull
+        periodeOffset then size != distinct.size -> Feil. Null offsets ignored by duplicate test.
+      - 'Private iverksett: order periods empty ->return without remote call; else POST /oppdrag common Ressurs
+        helper. Catch only Exception; RessursException && httpStatus409 increments metric and returns, all others
+        rethrow. No generic compensation/retry.'
+      transaction: ØkonomiService has no method/class @Transactional. Generated service overloads cross-bean REQUIRED,
+        may join caller; private method self call no proxy. Remote request cannot be rolled back with local entity
+        transaction.
+    - name: UtbetalingsoppdragGeneratorService.new-overload
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragGeneratorService.kt
+        handler: UtbetalingsoppdragGeneratorService
+        lines:
+          start: 42
+          end: 99
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragGeneratorService.kt
+        handler: UtbetalingsoppdragGeneratorService
+        lines:
+          start: 185
+          end: 259
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/Behandlingutils.kt
+        handler: Behandlingutils
+        lines:
+          start: 29
+          end: 51
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingMigreringsinfoRepository.kt
+        handler: BehandlingMigreringsinfoRepository
+        lines:
+          start: 9
+          end: 15
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelseRepository.kt
+        handler: AndelTilkjentYtelseRepository
+        lines:
+          start: 89
+          end: 106
+      ordered:
+      - Find previous payment-implemented treatment before current activation via HentOgPersister->Behandlingutils;
+        optional previous benefit only with nonnull stored order. Read current benefit required.
+      - 'Compute changed migration: same-case treatment list.any type MIGRERING_FRA_INFOTRYGD (short circuit). If
+        none->null. Else repository SQL MIN date ->month+1; override only previous minimum grant fom and new month
+        nonnull && previousFom>newMonth.'
+      - Read last grant per actor/type via repository ROW_NUMBER ORDER BY periode_offset DESC where same case, stored
+        order nonnull, offsetnonnull, treatment statusAVSLUTTET; associateBy activeFNR+type (later duplicate key
+        overwrites).
+      - Call local new generator wrapper (external library algorithm boundary below). Reevaluate !erSimulering &&
+        Unleash BRUK_NY... after generation. When false do not write. When true populate benefit, update offsets,
+        save benefit. This second feature evaluation may differ from first; do not collapse.
+      - 'Populate: nonempty && all stop periods =>pureStop; min stop date for pureStop. REVURDERING nonempty stop
+        subset overrides date with max. Serialize generated external domain order directly, tom=max current grant.tom,
+        fom=null for pureStop else min grant.fom, endretDato=LocalDate.now, opphørFom=selected stop date.month.'
+      - Offset update associateBy external grant.id, filter local calculatedAmount!=0, size mismatch ->IllegalStateException.
+        Sequential foreach each nonzero localgrant require matching id elseerror; set periodeOffset,forrigePeriodeOffset,kildeBehandlingId
+        then save benefit (cascade MERGE). Failure midloop leaves in-memory prior mutations; transaction outcome
+        depends actual proxy/context.
+    - name: UtbetalingsoppdragGenerator.new wrapper -> external Utbetalingsgenerator
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragGenerator.kt
+        handler: UtbetalingsoppdragGenerator
+        lines:
+          start: 35
+          end: 105
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+        handler: AndelTilkjentYtelse
+        lines:
+          start: 267
+          end: 271
+      ordered:
+      - Build Behandlingsinformasjon handler id; current treatment id string and external Long, case Long, fagsystemBA,
+        owner activeFNR, vedtaksdate ?:LocalDate.now.
+      - 'opphørAlleKjederFra: previousBenefit null OR lastGrantMap empty ->null; else changedMigration nonnull ->that
+        month; else null.'
+      - 'Recipient: INSTITUSJON requires institution.tssEksternId orerror; other case types owner activeFNR.'
+      - 'opphørKjederFraFørsteUtbetaling = changedMigration!=null ? false : erSimulering.'
+      - Map ALL current/previous grants (does not filter zero here) to external AndelDataLongId(id,monthfom/tom,calculatedAmount,FNR,type,offsets,sourceid).
+        New wrapper passes latest grants map similarly. Call external Utbetalingsgenerator().lagUtbetalingsoppdrag;
+        internal algorithm unavailable.
+      unknown: Pinned external utbetalingsgenerator implementation/version absent, so generated algorithm internals/results/exception
+        behavior are bounded UNKNOWN; all visible adapter inputs/guards and local writes traced.
+    - name: UtbetalingsoppdragGeneratorService.old-overload
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragGeneratorService.kt
+        handler: UtbetalingsoppdragGeneratorService
+        lines:
+          start: 101
+          end: 183
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+        handler: BeregningService
+        lines:
+          start: 65
+          end: 85
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragValidator.kt
+        handler: UtbetalingsoppdragValidator
+        lines:
+          start: 13
+          end: 54
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+        handler: ØkonomiUtils
+        lines:
+          start: 211
+          end: 216
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+        handler: AndelTilkjentYtelse
+        lines:
+          start: 189
+          end: 195
+      ordered:
+      - Read current nonzero grants, caller-specific wrappers; group by IdentOgYtelse(activeFNR,type). More than
+        one SMA person-group ->IllegalArgumentException.
+      - Read historical latest actor/type grants through BeregningService.hentSisteAndelPerIdent; group activeFNR/type,
+        SimuleringFactory, require single per group. isEmpty determines FIRST payment implementation, not current
+        treatment.type.
+      - 'FIRST: local old generator with previousMap/lastMap empty. ELSE: previous implemented treatment required
+        orerror, read previous nonzero grants with same caller factory/group; read last actor/type map.'
+      - 'ELSE if current wrappers nonempty: copy existing offsets/source from equivalent previous grants via ØkonomiUtils
+        then save current benefit BEFORE actual generator; this save is present even with erSimulering=true, but
+        SimuleringFactory offset mutation is wrapper-only. Do not infer read-only simulation from name.'
+      - Call old generator using previous/current groups, lastgrantmap, erSimulering and migration override.
+      - ELSE only, !erSimulering && (type MIGRERING_FRA_INFOTRYGD_OPPHØRT OR required reread treatment.resultatOPPHØRT)
+        triggers validerOpphørsoppdrag. Running payment guard first, then nonempty && none stop. Both canerror.
+      - 'After FIRST/ELSE merge: skalValideres true ->validerNullutbetaling. Empty order is allowed only kategoriEØS
+        && any localgrant calculatedAmount0 && differentialamountnonnull<=0, elseFunksjonellFeil. Nonempty skips
+        kanHaNullutbetaling short circuit.'
+      - Warning formatter for FORTSATT_INNVILGET with periods and cause!=ENDRE_MIGRERINGSDATO is log-only, not modeled
+        as independent business guard.
+    - name: ØkonomiUtils equivalence/standing-chain/copy/create/stop
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiUtils.kt
+        handler: ØkonomiUtils
+        lines:
+          start: 18
+          end: 209
+      ordered:
+      - Group grants by activeFNR,type; SMA groups count>1 throws. Equivalence for set comparisons compares actor,fom,tom,calculatedAmount,type
+        ONLY (not offset/percent/id).
+      - Keys union previous/current. Symmetric difference minfom. If change exists, intersect equivalent grants
+        from previous receiver and retain fom<firstChange; else previous list or empty. Sort retained by nullable
+        periodeOffset, lastOrNull per chain.
+      - 'Copy standing previous offset/source into first equivalent current wrapper orerror, sequential per grouped
+        current/previous chain. Wrapper backing matters: SimuleringFactory copies fields, IverksettingFactory forwards
+        setters to managed grant.'
+      - Creation groups current grants where no standing OR fom>standing.tom; omit empty groups.
+      - Stop groups previous grants where standing=null OR grant.fom>standing.tom; omit empty groups; select last
+        historical actor/type map grant (required,error ifmissing), stopDate=changedMigration ?:min grant.fom. This
+        is actual generation algorithm; Forvalter validator uses its separate legacy last-by-fom approximation.
+      - 'All collections empty: no stop/create periods. No external calls here; memory mutations only until caller
+        save.'
+    - name: UtbetalingsoppdragGenerator.old algorithm
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragGenerator.kt
+        handler: UtbetalingsoppdragGenerator
+        lines:
+          start: 125
+          end: 269
+      ordered:
+      - Order action code NY iff FIRST elseENDR. erSimulering OR changedMigration!=null =>all union keys standing=null
+        (force rebuilt); otherwise real standing algorithm.
+      - Compute stop pairs first then creation groups; ACTUAL generation computes CREATE periods before STOP periods,
+        but returned list is STOP then CREATE. Preserve execution order.
+      - 'CREATE nonempty: historical offsets require nonnull and convertLongToInt; global offset=FIRST?0:maxExisting+1,
+        missing max when nonfirst throws. For each nonempty chain choose first FNR/type, initial prioroffset from
+        lastmap ifnonfirst, sort grants.fom then mapIndexed. First uses chain prioroffset; subsequent prior=offset-1.
+        Build period, set wrapper offset/prior/source=current wrapper.behandlingId, increment global offset across
+        chains.'
+      - 'After CREATE map: if !erSimulering require first flattened grant (elseFeil) then BeregningService.lagreTilkjentYtelseMedOppdaterteAndeler.
+        This runs after all creation wrappers set; IverksettingFactory already mutated backing grants before save.'
+      - 'STOP nonempty: template erEndring=true; for each pair require latestgrant.periodeOffset!!, optional prioroffset;
+        use stop month firstday; no offset mutation from stop template.'
+      - Return external Utbetalingsoppdrag(handler,NY/ENDR,BA,caseId.toString,owner activeFNR,stopPeriods+createPeriods).
+    - name: UtbetalingsperiodeMal + wrappers + conversion
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsperiodeMal.kt
+        handler: UtbetalingsperiodeMal
+        lines:
+          start: 21
+          end: 78
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragGenerator.kt
+        handler: UtbetalingsoppdragGenerator
+        lines:
+          start: 272
+          end: 343
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/UtbetalingsoppdragGenerator.kt
+        handler: UtbetalingsoppdragGenerator
+        lines:
+          start: 345
+          end: 391
+      ordered:
+      - Period erEndring source; true requires stopMonth and Opphør(firstDay), falseoppHørnull. Ids Long from supplied
+        Int, decisionDate ?:now, type classification, grant bounds tofirst/lastday, calculatedAmount BigDecimal,
+        satsTypeMND, recipient institutionTSSorownerFNR, treatmentIdLong.
+      - SimuleringFactory copies offset/prior/source into independent mutable fields. IverksettingFactory forwards
+        setters to original AndelTilkjentYtelse entity. Both abstractwrapper exposes underlying benefit, amount,
+        months, actor/type/treatmentId.
+      - tilRestUtbetalingsoppdrag maps code enum valueOf, fagsystem/case/actor/handler/avstemming/gOmregning and
+        periodlist. Eachperiod maps erEndring/nullableopphør/offsets/decisionDate/classification/monthbounds/rate/rateTypeEnum/recipient/treatmentId/utbetalingsgrad.
+        EnumvalueOf failures propagate.
+      - Recipient INSTITUSJON missing TSS fails rather than default owner.
+    - name: BeregningService.populate old order/save
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+        handler: BeregningService
+        lines:
+          start: 231
+          end: 238
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/BeregningService.kt
+        handler: BeregningService
+        lines:
+          start: 287
+          end: 315
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt
+        handler: TilkjentYtelse
+        lines:
+          start: 30
+          end: 76
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+        handler: RollestyringMotDatabase
+        lines:
+          start: 18
+          end: 34
+      ordered:
+      - 'populerTilkjentYtelse287-315: pureStop nonempty&&allstop, min stop; REVURDERING any stop override max date;
+        read benefit by current.id, serialize passed REST order; tommaxgrants, fomnull forpurestop elsemingrants,
+        endretDato now, opphørFom selected.month.'
+      - save populated benefit; entity has cascade PERSIST,REFRESH,MERGE,REMOVE and orphanRemoval for grant collection;
+        this path mutates existing collection fields, does not intentionally clear/delete grants.
+      - No callback publication in this save helper; unlike genererOgLagreTilkjentYtelse, it does NOT iterate tilkjentYtelseEndretAbonnenter.
+        Do not import callbacks from different save method.
+    failureAndTransaction:
+      proxy: Both public generator overloads annotated REQUIRED, calls from external service cross-bean. Private
+        helper calls are self-calls; no extra independent transaction. Caller may already have REQUIRED/REQUIRES_NEW
+        scope.
+      localEffects: Benefit JSON/date/range and real-wrapper grant offsets/source writes, entity role listener and
+        cascades. Pending until actual local commit; proxy participation/build/runtime unknown.
+      remoteEffects: Comparison may issue simulation POST(s) before real generation; implementation POST only nonempty
+        periods. 409 RessursException swallowed but other clienterrors not automatically equivalent. Remote timeout
+        may retain effect. No compensation source.
+      asyncEffects: No persisted task created by economy generator subtree itself; caller may schedule later.
+      loops: Zero/first/middle/last/ambiguous/nullable offsets and failure positions reviewed; sequential wrappers
+        may be mutated before save/failure, local durability depends caller transaction.
+    sharedEvidence:
+    - reviews/stage-1-shared-simulation.yaml
+    - reviews/stage-1-shared-access.yaml
+    unresolved:
+    - id: DEPENDENCY_RUNTIME
+      question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token
+        registration unavailable
+      evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+      blocking: false
+      scope: Only library/runtime semantics, not unread application source
+      next: Resolve pinned dependency/runtime metadata
+      status: OPEN
+    - id: GENERATOR_LIBRARY
+      question: External Utbetalingsgenerator implementation and DTO versions absent
+      evidenceBoundary: Visible adapters/guards/calls/writes fully traced
+      blocking: false
+      scope: Only unavailable library algorithm internals/serialization; do not invent exact generated periods
+      next: Pinned external dependency
+      status: OPEN
+    externalReview:
+      status: NOT_REQUESTED
+      evidence: null
+  localEffects:
+  - id: economiceconomicGeneration_economicAwardWrite
+    target: TILKJENT_YTELSE/ANDEL_TILKJENT_YTELSE
+    action: populate generated assignment/offset/version/bounds
+    when: Sourcegen branch
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 56
+        end: 81
+    phase: UNKNOWN
+    transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+  externalEffects:
+  - id: economiceconomicGeneration_economicAssignment
+    target: familie-oppdrag
+    action: POST assignment; HTTP409 distinction peractualclient; timeout remains UNKNOWNremoteeffect
+    when: After generation/validation
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 56
+        end: 81
+  evidenceRef: reviews/stage-1-shared-economy-generation.yaml
+- id: economiceconomicPrevious
+  kind: ACTION
+  action: READ
+  target: hentForrigeBehandlingSomErIverksatt(worker treatment)
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+    handler: utførStegOgAngiNeste
+    lines:
+      start: 56
+      end: 81
+  result:
+    prior:
+      type: Behandling?
+- id: economiceconomicFeed
+  kind: DECISION
+  condition:
+    predicate: prior==null ||prior.type==MIGRERING_FRA_INFOTRYGD_OPPHØRT ||worker.erManuellMigrering()
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 56
+        end: 81
+  then:
+  - id: economiceconomicDecisionFeed
+    kind: ASYNC_SCHEDULE
+    continuationRef: task.send-vedtak-infotrygd
+    with:
+      task:
+        transform: SendVedtakTilInfotrygdTask.opprettTask
+        args:
+        - ref: $steps.treatmentCreated.result.treatment
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 56
+            end: 81
+    mechanism: Taskconstructor activeFNR +worker treatment.id ->TaskRepositoryWrapper.save
+    durability: PERSISTED_TASK
+    schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+      pending transaction commit
+    activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+    result:
+      task:
+        type: Task
+        identity: Dependency-generated persisted task identity; not HTTP output
+    asyncEffects:
+    - id: economiceconomicDecisionFeed_economicDecisionFeedSchedule
+      target: TASK
+      action: Persist task pending transaction commit
+      when: Constructor and save succeed
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 56
+          end: 81
+      phase: UNKNOWN
+      transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 56
+        end: 81
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: economiceconomicNext
+  kind: ACTION
+  action: COMPUTE
+  target: Normal nextstep IVERKSETT_MOT_OPPDRAG→VENTE_PÅ_STATUS_FRA_ØKONOMI; sourcecauseunsupported rejects
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BehandlingSteg.kt
+    handler: hentNesteSteg
+    lines:
+      start: 188
+      end: 377
+  result:
+    next:
+      type: StegType
+- id: economicrunnerReload
+  kind: ACTION
+  action: READ
+  target: Reload required treatment after target pre/execute/post; validate returned nextstep valid for reloadedstatus
+    elseFeil
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  result:
+    treatment:
+      type: Behandling
+- id: economicrunnerProgress
+  kind: ACTION
+  action: WRITE
+  target: 'BehandlingService.leggTilStegPåBehandlingOgSettTidligereStegSomUtført: requiredreload, entity removes
+    laterstates exceptHENLEGG, previous laststate performed unlesssamestep thennotperformed, addtargetifabsent,
+    laststate required; repository.save THENsyncstats; no generic undo of remote'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  localEffects:
+  - id: economicrunnerProgress_progressState
+    target: BEHANDLING/BEHANDLING_STEG_TILSTAND
+    action: save step states
+    when: Nextstep valid
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    phase: UNKNOWN
+    transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+  - id: economicrunnerProgress_progressStats
+    target: SAKSSTATISTIKK_MELLOMLAGRING
+    action: save event
+    when: Progress save completed and mapper succeeds
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    phase: UNKNOWN
+    transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+  evidenceRef: reviews/stage-1-shared-reset-progression.yaml
+  result:
+    treatment:
+      type: Behandling
+transaction: Public injected StegService@Transactional normallyjoinsworker/outer; decision/economy remote effects
+  cannot be localrolledback;100percentpre runs before remote generation. Genericprogresssaveevent follows remoteassignment
+  and conditionalfeedtask.
+ownership: DTO.vedtaksId decision used for economicgeneration; worker behandlingId used for genericguards/prior/feed/progression.
+  Source has no explicitcross-check of those IDs; don'tinferownership.
+continuationRefs:
+- task.send-vedtak-infotrygd
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

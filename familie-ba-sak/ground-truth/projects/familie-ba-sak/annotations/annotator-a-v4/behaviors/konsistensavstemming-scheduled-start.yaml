@@ -1,0 +1,101 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.konsistensavstemming-scheduled-start
+  projectRef: familie-ba-sak
+  name: Claim scheduled reconciliation Batch
+  goal: Persist the scheduled start task and atomically mark the selected Batch TATT.
+  triggers:
+  - operationRef: op.scheduled-job.konsistensavstemming-scheduler.utfor-konsistensavstemming
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#utførKonsistensavstemming
+  scenarios:
+  - id: claim-available-batch
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: scheduledKonsistensStartTask
+        stateDimension: taskState
+      batch:
+        aggregateRef: KonsistensBatch
+        instanceRef: availableBatch
+        stateDimension: status
+    initialState: &id002
+      task: NON_EXISTENT
+      batch: LEDIG
+    steps:
+    - id: persist-scheduled-start
+      kind: CREATE_TASK
+      interactionRef: oi.persistent-task.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-okonomi-konsistensavstemmingscheduler.39.save
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#utførKonsistensavstemming
+    - id: transition-1-task
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm.konsistens.scheduler-enqueue-start
+      from: NON_EXISTENT
+      to: PENDING
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#utførKonsistensavstemming
+    - id: transition-2-batch
+      kind: TRANSITION
+      stateRef: batch
+      stateMutationRef: sm.konsistens.batch-mark-taken
+      from: LEDIG
+      to: TATT
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt#lagreNyStatus
+    finalState:
+      task: PENDING
+      batch: TATT
+    outcome:
+      kind: ACCEPTED
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#utførKonsistensavstemming
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt#lagreNyStatus
+  - id: no-available-batch
+    kind: ALTERNATIVE
+    stateBindings:
+      batch:
+        aggregateRef: KonsistensBatch
+        instanceRef: availableBatch
+        stateDimension: status
+    initialState: &id004
+      batch: NO_AVAILABLE_BATCH
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: batchRepository.findLedigBatch returns null and no task is saved.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#utførKonsistensavstemming
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#utførKonsistensavstemming
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt#lagreNyStatus
+    finalState:
+      batch: NO_AVAILABLE_BATCH
+    outcome:
+      kind: SUCCESS
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-claim-available-batch
+    condition: Source path for claim-available-batch
+    sourceCondition: scenario arm claim-available-batch
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - claim-available-batch
+    evidence: *id003
+  - id: branch-2-no-available-batch
+    condition: Source path for no-available-batch
+    sourceCondition: scenario arm no-available-batch
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - no-available-batch
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt#utførKonsistensavstemming
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt#lagreNyStatus
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

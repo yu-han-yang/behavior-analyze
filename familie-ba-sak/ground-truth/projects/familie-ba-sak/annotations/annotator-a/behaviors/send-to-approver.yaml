@@ -1,0 +1,60 @@
+---
+behavior:
+  id: gt.familie-ba-sak.send-to-approver
+  projectRef: familie-ba-sak
+  name: Send treatment to approver
+  goal: Create an approval-control record and move an investigated treatment to the
+    approver phase.
+  trigger:
+    operationRef: op.http.behandling-steg-controller.send-til-beslutter
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#sendTilBeslutter
+  scenarios:
+  - id: submit-for-approval
+    kind: MAIN
+    initialState:
+      Behandling: UTREDES
+      Totrinnskontroll: NON_EXISTENT
+    steps:
+    - id: validate-result
+      kind: VALIDATE
+      detail: Validate treatment result and approval prerequisites.
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste
+    - id: create-approval-control
+      kind: TRANSITION
+      aggregateRef: Totrinnskontroll
+      from: NON_EXISTENT
+      to: PENDING
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste
+    - id: move-to-approver
+      kind: TRANSITION
+      aggregateRef: Behandling
+      from: UTREDES
+      to: FATTER_VEDTAK
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter
+    - id: create-approval-task
+      kind: CREATE_TASK
+      detail: Create the durable/manual approval task.
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste
+    finalState:
+      Behandling: FATTER_VEDTAK
+      Totrinnskontroll: PENDING
+    outcome:
+      kind: ACCEPTED
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#sendTilBeslutter
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter
+  review:
+    status: VERIFIED
+    annotationStatus: ANNOTATOR_A_VERIFIED
+    contaminationStatus: CLEAN
+
+

@@ -1,0 +1,5920 @@
+dslVersion: '2.0'
+profiles:
+- core
+- batch
+- configuration
+- consistency
+- errors
+- human-workflow
+- messaging
+- observability
+- projections
+- resilience
+- rules
+- security
+- temporal
+- test-coverage
+model:
+  id: model.familie-ba-sak
+  name: familie-ba-sak
+  description: 从 src/ 恢复的挪威儿童福利案件处理业务行为模型。
+  domain: child-benefit-case-management
+  language: Chinese
+analysisScope:
+  repositories:
+  - familie-ba-sak
+  includedPaths:
+  - src/main/kotlin
+  - src/main/resources
+  - src/test
+  excludedPaths: []
+  entrypointKinds:
+  - HTTP
+  - EVENT_CONSUMER
+  - SCHEDULED_JOB
+  - TASK_HANDLER
+  inputs:
+  - source:src
+  missingInputs: []
+  assumptions:
+  - 外部服务实现不在当前 src 目录内；只保留本服务源码可观察到的调用与终态。
+  - Satskjøring 的 STARTED、BLOCKED、COMPLETED 由 ferdigTidspunkt 与 feiltype 字段组合推导。
+  - Journalpost 与外部 oppgave 的状态仅使用当前源码显式读取或请求的状态，不推断远端内部流程。
+services:
+- id: svc.familie-ba-sak
+  name: familie-ba-sak
+  kind: OWNED
+  domain: child-benefit-case-management
+  operations:
+  - id: op.fagsak.get-or-create
+    name: 获取或创建专业案件
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/fagsaker
+      signature: FagsakController.hentEllerOpprettFagsak
+    evidenceRefs:
+    - ev.fagsak.controller
+    - ev.fagsak.service
+  - id: op.fagsak.get
+    name: 获取专业案件
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: GET
+      path: /api/fagsaker/{fagsakId}
+      signature: FagsakController.hentRestFagsak
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.fagsak.search
+    name: 搜索专业案件
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/fagsaker/sok
+      signature: FagsakController.søkFagsak
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.fagsak.update-statuses
+    name: 更新已过期专业案件状态
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/forvalter/oppdaterLøpendeStatusPåFagsaker
+      signature: ForvalterController.oppdaterLøpendeStatusPåFagsaker
+    evidenceRefs:
+    - ev.fagsak.service
+    - ev.fagsak.scheduler
+  - id: op.behandling.create
+    name: 创建处理
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/behandlinger
+      signature: BehandlingController.opprettBehandling
+    evidenceRefs:
+    - ev.behandling.controller
+    - ev.behandling.service
+  - id: op.behandling.create-or-update-event
+    name: 从事件创建或更新处理
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: PUT
+      path: /api/behandlinger
+      signature: BehandlingController.opprettEllerOppdaterBehandlingFraHendelse
+    evidenceRefs:
+    - ev.behandling.controller
+  - id: op.behandling.get
+    name: 获取扩展处理视图
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: GET
+      path: /api/behandlinger/{behandlingId}
+      signature: UtvidetBehandlingController.hentUtvidetBehandling
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.behandling.register-application
+    name: 登记申请
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/behandlinger/{behandlingId}/steg/registrer-søknad
+      signature: BehandlingStegController.registrereSøknadOgHentPersongrunnlag
+    evidenceRefs:
+    - ev.behandling.step-controller
+  - id: op.behandling.evaluate-eligibility
+    name: 校验资格评估
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/behandlinger/{behandlingId}/steg/vilkårsvurdering
+      signature: BehandlingStegController.validerVilkårsvurdering
+    evidenceRefs:
+    - ev.behandling.step-controller
+  - id: op.behandling.derive-result
+    name: 推导处理结果
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/behandlinger/{behandlingId}/steg/behandlingsresultat
+      signature: BehandlingStegController.utledBehandlingsresultat
+    evidenceRefs:
+    - ev.behandling.step-controller
+  - id: op.behandling.assess-recovery
+    name: 评估追偿
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/behandlinger/{behandlingId}/steg/tilbakekreving
+      signature: BehandlingStegController.lagreTilbakekrevingOgGåVidereTilNesteSteg
+    evidenceRefs:
+    - ev.behandling.step-controller
+  - id: op.behandling.submit-decision
+    name: 提交决定审批
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/behandlinger/{behandlingId}/steg/send-til-beslutter
+      signature: BehandlingStegController.sendTilBeslutter
+    evidenceRefs:
+    - ev.behandling.step-controller
+    - ev.submit.service
+  - id: op.behandling.decide
+    name: 审批并启动决定执行
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/behandlinger/{behandlingId}/steg/iverksett-vedtak
+      signature: BehandlingStegController.iverksettVedtak
+    evidenceRefs:
+    - ev.behandling.step-controller
+    - ev.decision.service
+  - id: op.behandling.dismiss
+    name: 终止处理
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: PUT
+      path: /api/behandlinger/{behandlingId}/steg/henlegg
+      signature: BehandlingStegController.henleggBehandlingOgSendBrev
+    evidenceRefs:
+    - ev.behandling.step-controller
+    - ev.dismiss.service
+  - id: op.behandling.pause
+    name: 暂停处理
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/sett-på-vent/{behandlingId}
+      signature: SettPåVentController.settBehandlingPåVent
+    evidenceRefs:
+    - ev.pause.controller
+    - ev.pause.service
+  - id: op.behandling.update-pause
+    name: 更新暂停期限
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: PUT
+      path: /api/sett-på-vent/{behandlingId}
+      signature: SettPåVentController.oppdaterSettBehandlingPåVent
+    evidenceRefs:
+    - ev.pause.controller
+    - ev.pause.service
+  - id: op.behandling.resume
+    name: 恢复处理
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: PUT
+      path: /api/sett-på-vent/{behandlingId}/fortsettbehandling
+      signature: SettPåVentController.gjenopptaBehandling
+    evidenceRefs:
+    - ev.pause.controller
+    - ev.pause.service
+  - id: op.journal.get
+    name: 获取来文
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: GET
+      path: /api/journalpost/{journalpostId}/hent
+      signature: JournalføringController.hentJournalpost
+    evidenceRefs:
+    - ev.journal.controller
+  - id: op.journal.list-for-person
+    name: 查询人员来文
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/journalpost/for-bruker
+      signature: JournalføringController.hentJournalposterForBruker
+    evidenceRefs:
+    - ev.journal.controller
+  - id: op.journal.get-document
+    name: 获取来文文档
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: GET
+      path: /api/journalpost/{journalpostId}/hent/{dokumentInfoId}
+      signature: JournalføringController.hentDokument
+    evidenceRefs:
+    - ev.journal.controller
+  - id: op.journal.archive
+    name: 归档来文并完成任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/journalpost/{journalpostId}/journalfør/{oppgaveId}
+      signature: JournalføringController.journalførV2
+    evidenceRefs:
+    - ev.journal.controller
+    - ev.journal.service
+  - id: op.work-item.search
+    name: 查询工作任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/oppgave/hent-oppgaver
+      signature: OppgaveController.hentOppgaver
+    evidenceRefs:
+    - ev.work-item.controller
+  - id: op.work-item.assign
+    name: 分配工作任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/oppgave/{oppgaveId}/fordel
+      signature: OppgaveController.fordelOppgave
+    evidenceRefs:
+    - ev.work-item.controller
+    - ev.work-item.service
+  - id: op.work-item.reset-assignment
+    name: 撤销工作任务分配
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/oppgave/{oppgaveId}/tilbakestill
+      signature: OppgaveController.tilbakestillFordelingPåOppgave
+    evidenceRefs:
+    - ev.work-item.controller
+    - ev.work-item.service
+  - id: op.work-item.complete
+    name: 完成工作任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: GET
+      path: /api/oppgave/{oppgaveId}/ferdigstill
+      signature: OppgaveController.ferdigstillOppgave
+    evidenceRefs:
+    - ev.work-item.controller
+    - ev.work-item.service
+  - id: op.work-item.complete-and-link-journal
+    name: 完成任务并关联来文
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/oppgave/{oppgaveId}/ferdigstillOgKnyttjournalpost
+      signature: OppgaveController.ferdigstillOppgaveOgKnyttJournalpostTilBehandling
+    evidenceRefs:
+    - ev.work-item.controller
+    - ev.journal.service
+  - id: op.reconciliation.run
+    name: 手动执行一致性对账
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/konsistensavstemming/run
+      signature: KonsistensavstemmingController.kjørKonsistensavstemming
+    evidenceRefs:
+    - ev.reconciliation.controller
+  - id: op.reconciliation.dry-run
+    name: 试运行一致性对账
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/konsistensavstemming/dryrun
+      signature: KonsistensavstemmingController.kjørKonsistensavstemmingUtenSendingTilØkonomi
+    evidenceRefs:
+    - ev.reconciliation.controller
+  - id: op.rate-change.trigger-one
+    name: 为一个案件触发费率变更任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: GET
+      path: /api/satsendring/kjorsatsendring/{fagsakId}
+      signature: SatsendringController.utførSatsendringITaskPåFagsak
+    evidenceRefs:
+    - ev.rate.controller
+  - id: op.rate-change.trigger-many
+    name: 批量触发费率变更任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/satsendring/kjorsatsendring
+      signature: SatsendringController.utførSatsendringITaskPåFagsaker
+    evidenceRefs:
+    - ev.rate.controller
+  - id: op.rate-change.run-sync
+    name: 同步执行费率变更
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: PUT
+      path: /api/satsendring/{fagsakId}/kjor-satsendring-synkront
+      signature: SatsendringController.utførSatsendringSynkrontPåFagsak
+    evidenceRefs:
+    - ev.rate.controller
+    - ev.rate.service
+  - id: op.rate-change.check
+    name: 检查案件能否费率变更
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: GET
+      path: /api/satsendring/{fagsakId}/kan-kjore-satsendring
+      signature: SatsendringController.kanKjøreSatsendringPåFagsak
+    evidenceRefs:
+    - ev.rate.controller
+  - id: op.eligibility.update
+    name: 更新资格期间
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: PUT
+      path: /api/vilkaarsvurdering/{behandlingId}/{vilkaarId}
+      signature: VilkårController.endreVilkår
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.eligibility.create
+    name: 新增资格期间
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/vilkaarsvurdering/{behandlingId}
+      signature: VilkårController.nyttVilkår
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.eligibility.delete
+    name: 删除资格期间
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: DELETE
+      path: /api/vilkaarsvurdering/{behandlingId}/{vilkaarId}
+      signature: VilkårController.slettVilkårsperiode
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.payment-adjustment.create
+    name: 新增调整支付份额
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/endretutbetalingandel/{behandlingId}
+      signature: EndretUtbetalingAndelController.lagreEndretUtbetalingAndelOgOppdaterTilkjentYtelse
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.payment-adjustment.update
+    name: 更新调整支付份额
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: PUT
+      path: /api/endretutbetalingandel/{behandlingId}/{endretUtbetalingAndelId}
+      signature: EndretUtbetalingAndelController.oppdaterEndretUtbetalingAndelOgOppdaterTilkjentYtelse
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.payment-adjustment.delete
+    name: 删除调整支付份额
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: DELETE
+      path: /api/endretutbetalingandel/{behandlingId}/{endretUtbetalingAndelId}
+      signature: EndretUtbetalingAndelController.fjernEndretUtbetalingAndelOgOppdaterTilkjentYtelse
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.document.send-treatment
+    name: 按处理发送人工信函
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/dokument/send-brev/{behandlingId}
+      signature: DokumentController.sendBrev
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.document.send-case
+    name: 按案件发送人工信函
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/dokument/fagsak/{fagsakId}/send-brev
+      signature: DokumentController.sendBrevPåFagsak
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.work-unit.change
+    name: 更改处理单位
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: PUT
+      path: /api/arbeidsfordeling/{behandlingId}
+      signature: ArbeidsfordelingController.endreBehandlendeEnhet
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.event.ident-change
+    name: 处理身份变更事件
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/ident
+      signature: IdentController.håndterPdlHendelse
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.event.transition-benefit
+    name: 处理过渡津贴决定
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      method: POST
+      path: /api/overgangsstonad
+      signature: VedtakOmOvergangsstønadController.håndterVedtakOmOvergangsstønad
+    evidenceRefs:
+    - ev.http.entrypoints
+  - id: op.task.implement-payment
+    name: 向经济系统执行支付决定
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: iverksettMotOppdrag
+      signature: IverksettMotOppdragTask.doTask
+    evidenceRefs:
+    - ev.payment.task
+    - ev.payment.service
+  - id: op.task.poll-payment-status
+    name: 查询支付执行状态
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: statusFraOppdrag
+      signature: StatusFraOppdragTask.doTask
+    evidenceRefs:
+    - ev.payment-status.task
+    - ev.payment-status.step
+  - id: op.task.journal-decision-letter
+    name: 归档决定信
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: journalførTilJoark
+      signature: JournalførVedtaksbrevTask.doTask
+    evidenceRefs:
+    - ev.letter-journal.task
+    - ev.letter-journal.step
+  - id: op.task.distribute-decision-letter
+    name: 分发决定信
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: distribuerDokument
+      signature: DistribuerDokumentTask.doTask
+    evidenceRefs:
+    - ev.letter-distribute.step
+  - id: op.task.finish-treatment
+    name: 完成处理
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: ferdigstillBehandling
+      signature: FerdigstillBehandlingTask.doTask
+    evidenceRefs:
+    - ev.finish.task
+    - ev.finish.step
+  - id: op.task.reconciliation-start
+    name: 启动一致性对账
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: konsistensavstemMotOppdragStart
+      signature: KonsistensavstemMotOppdragStartTask.doTask
+    evidenceRefs:
+    - ev.reconciliation.tasks
+  - id: op.task.reconciliation-data
+    name: 发送一致性对账数据块
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: konsistensavstemMotOppdragData
+      signature: KonsistensavstemMotOppdragDataTask.doTask
+    evidenceRefs:
+    - ev.reconciliation.tasks
+  - id: op.task.reconciliation-finish
+    name: 完成一致性对账
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: konsistensavstemMotOppdragAvslutt
+      signature: KonsistensavstemMotOppdragAvsluttTask.doTask
+    evidenceRefs:
+    - ev.reconciliation.tasks
+  - id: op.task.rate-change
+    name: 执行费率变更
+    kind: TASK_HANDLER
+    entrypoint:
+      protocol: TASK
+      channel: satsendring
+      signature: SatsendringTask.doTask
+    evidenceRefs:
+    - ev.rate.task
+    - ev.rate.service
+  - id: op.schedule.reconciliation
+    name: 每日触发一致性对账
+    kind: SCHEDULED_JOB
+    entrypoint:
+      protocol: SCHEDULE
+      schedule: 0 0 22 * * *
+      signature: KonsistensavstemmingScheduler.utførKonsistensavstemming
+    evidenceRefs:
+    - ev.reconciliation.scheduler
+  - id: op.schedule.case-status
+    name: 定期关闭无持续支付案件
+    kind: SCHEDULED_JOB
+    entrypoint:
+      protocol: SCHEDULE
+      schedule: ${CRON_FAGSAKSTATUS_SCHEDULER}
+      signature: FagsakStatusScheduler.oppdaterFagsakStatuser
+    evidenceRefs:
+    - ev.fagsak.scheduler
+  - id: op.schedule.rate-change
+    name: 工作日每十分钟触发费率变更
+    kind: SCHEDULED_JOB
+    entrypoint:
+      protocol: SCHEDULE
+      schedule: CRON_HVERT_10_MIN_UKEDAG
+      signature: AutovedtakSatsendringScheduler.triggSatsendringJuli2023
+    evidenceRefs:
+    - ev.rate.scheduler
+  - id: op.schedule.resume-paused
+    name: 每日恢复到期暂停处理
+    kind: SCHEDULED_JOB
+    entrypoint:
+      protocol: SCHEDULE
+      schedule: 0 0 7 * * *
+      signature: SettPåVentScheduler.taBehandlingerEtterVentefristAvVent
+    evidenceRefs:
+    - ev.pause.scheduler
+  evidenceRefs:
+  - ev.application
+- id: svc.oppgave
+  name: Oppgave service
+  kind: EXTERNAL
+  domain: work-management
+  operations:
+  - id: op.external.oppgave.create
+    name: 创建工作任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: IntegrasjonClient.opprettOppgave
+    evidenceRefs:
+    - ev.work-item.service
+  - id: op.external.oppgave.complete
+    name: 完成工作任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: IntegrasjonClient.ferdigstillOppgave
+    evidenceRefs:
+    - ev.work-item.service
+  - id: op.external.oppgave.update
+    name: 更新工作任务
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: IntegrasjonClient.oppdaterOppgave
+    evidenceRefs:
+    - ev.work-item.service
+  evidenceRefs:
+  - ev.work-item.service
+- id: svc.journal-archive
+  name: Journal archive
+  kind: EXTERNAL
+  domain: document-management
+  operations:
+  - id: op.external.journal.get
+    name: 获取来文
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: IntegrasjonClient.hentJournalpost
+    evidenceRefs:
+    - ev.journal.service
+  - id: op.external.journal.update
+    name: 更新来文元数据
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: IntegrasjonClient.oppdaterJournalpost
+    evidenceRefs:
+    - ev.journal.service
+  - id: op.external.journal.complete
+    name: 完成来文
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: IntegrasjonClient.ferdigstillJournalpost
+    evidenceRefs:
+    - ev.journal.service
+  - id: op.external.journal.archive-outgoing
+    name: 归档发出文档
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: IntegrasjonClient.journalførDokument
+    evidenceRefs:
+    - ev.letter-journal.step
+  evidenceRefs:
+  - ev.journal.service
+- id: svc.economy
+  name: Oppdrag economy
+  kind: EXTERNAL
+  domain: payment
+  operations:
+  - id: op.external.economy.implement
+    name: 执行支付指令
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: ØkonomiKlient.iverksettOppdrag
+    evidenceRefs:
+    - ev.payment.service
+  - id: op.external.economy.status
+    name: 查询支付指令状态
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: ØkonomiKlient.hentStatus
+    evidenceRefs:
+    - ev.payment-status.step
+  - id: op.external.economy.reconcile-start
+    name: 发送对账开始消息
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: AvstemmingService.sendKonsistensavstemmingStart
+    evidenceRefs:
+    - ev.reconciliation.tasks
+  - id: op.external.economy.reconcile-data
+    name: 发送对账数据
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: AvstemmingService.konsistensavstemOppdragData
+    evidenceRefs:
+    - ev.reconciliation.tasks
+  - id: op.external.economy.reconcile-finish
+    name: 发送对账结束消息
+    kind: HTTP
+    entrypoint:
+      protocol: HTTP
+      signature: AvstemmingService.konsistensavstemOppdragAvslutt
+    evidenceRefs:
+    - ev.reconciliation.tasks
+  evidenceRefs:
+  - ev.payment.service
+contracts:
+- id: ct.fagsak.request
+  name: FagsakRequest
+  kind: REQUEST
+  schemaRef: FagsakRequest
+  fields:
+  - name: personIdent
+    meaning: 稳定关联人员与案件的身份标识
+  - name: fagsakType
+    meaning: NORMAL、BARN_ENSLIG_MINDREÅRIG 或 INSTITUSJON
+  - name: institusjon.orgNummer
+    meaning: 机构案件的必填业务标识
+  evidenceRefs:
+  - ev.fagsak.controller
+  - ev.fagsak.service
+- id: ct.behandling.new
+  name: NyBehandling
+  kind: REQUEST
+  schemaRef: NyBehandling
+  fields:
+  - name: fagsakId
+    meaning: 新处理所属案件
+  - name: behandlingType
+    meaning: 处理类型
+  - name: behandlingÅrsak
+    meaning: 决定工作流分支的创建原因
+  - name: skalBehandlesAutomatisk
+    meaning: 是否走自动处理分支
+  evidenceRefs:
+  - ev.behandling.controller
+  - ev.behandling.service
+- id: ct.pause.request
+  name: SettPåVentDTO
+  kind: REQUEST
+  schemaRef: SettPåVentDTO
+  fields:
+  - name: frist
+    meaning: 暂停截止日期
+  - name: årsak
+    meaning: 暂停原因
+  evidenceRefs:
+  - ev.pause.controller
+- id: ct.decision.request
+  name: RestBeslutningPåVedtak
+  kind: REQUEST
+  schemaRef: RestBeslutningPåVedtak
+  fields:
+  - name: beslutning
+    meaning: GODKJENT 或 UNDERKJENT 决定分支
+  - name: kontrollerteSider
+    meaning: 审批已检查页面
+  evidenceRefs:
+  - ev.decision.service
+- id: ct.journal.request
+  name: RestJournalføring
+  kind: REQUEST
+  schemaRef: RestJournalføring
+  fields:
+  - name: tilknyttedeBehandlingIder
+    meaning: 来文关联的处理标识集合
+  - name: opprettOgKnyttTilNyBehandling
+    meaning: 是否同时创建处理
+  - name: dokumenter.dokumentTittel
+    meaning: 每个文档必须有标题
+  evidenceRefs:
+  - ev.journal.controller
+  - ev.journal.service
+- id: ct.task.payment-implementation
+  name: IverksettingTaskDTO
+  kind: COMMAND
+  schemaRef: IverksettingTaskDTO
+  evidenceRefs:
+  - ev.payment.task
+- id: ct.task.payment-status
+  name: StatusFraOppdragDTO
+  kind: COMMAND
+  schemaRef: StatusFraOppdragDTO
+  evidenceRefs:
+  - ev.payment-status.task
+- id: ct.task.reconciliation-start
+  name: KonsistensavstemmingStartTaskDTO
+  kind: COMMAND
+  schemaRef: KonsistensavstemmingStartTaskDTO
+  evidenceRefs:
+  - ev.reconciliation.tasks
+- id: ct.task.reconciliation-data
+  name: KonsistensavstemmingDataTaskDTO
+  kind: COMMAND
+  schemaRef: KonsistensavstemmingDataTaskDTO
+  evidenceRefs:
+  - ev.reconciliation.tasks
+- id: ct.task.rate-change
+  name: SatsendringTaskDto
+  kind: COMMAND
+  schemaRef: SatsendringTaskDto
+  evidenceRefs:
+  - ev.rate.task
+- id: ct.kafka.decision-v2
+  name: VedtakDVHV2
+  kind: EVENT
+  schemaRef: VedtakDVHV2
+  evidenceRefs:
+  - ev.kafka.producer
+- id: ct.error.resource
+  name: Ressurs error envelope
+  kind: ERROR
+  schemaRef: Ressurs
+  evidenceRefs:
+  - ev.error.mapping
+aggregates:
+- id: agg.fagsak
+  name: Fagsak
+  identityFields:
+  - fagsakId
+  states:
+  - ABSENT
+  - OPPRETTET
+  - LØPENDE
+  - AVSLUTTET
+  invariants:
+  - id: inv.fagsak.unique-owner-type
+    statement: 同一 aktør 与 fagsakType 只返回一个未归档案件；机构案件还以组织号区分。
+    evidenceRefs:
+    - ev.fagsak.service
+    - ev.fagsak.schema
+  - id: inv.fagsak.rate-change-running
+    statement: 只有 LØPENDE 案件可执行费率变更。
+    evidenceRefs:
+    - ev.rate.service
+  transitions:
+  - id: tr.fagsak.create
+    from: ABSENT
+    to: OPPRETTET
+    triggerOperationRef: op.fagsak.get-or-create
+    effect: 为人员创建并持久化新专业案件。
+    evidenceRefs:
+    - ev.fagsak.service
+  - id: tr.fagsak.mark-running
+    from: ANY
+    to: LØPENDE
+    triggerOperationRef: op.task.finish-treatment
+    effect: 最新决定仍含当前或未来支付时将案件标记为持续。
+    evidenceRefs:
+    - ev.finish.step
+  - id: tr.fagsak.close-after-treatment
+    from: ANY
+    to: AVSLUTTET
+    triggerOperationRef: op.task.finish-treatment
+    effect: 最新决定没有持续支付或唯一处理被终止时关闭案件。
+    evidenceRefs:
+    - ev.finish.step
+  - id: tr.fagsak.close-expired
+    from: LØPENDE
+    to: AVSLUTTET
+    triggerOperationRef: op.fagsak.update-statuses
+    effect: 定期关闭已无持续支付的案件。
+    evidenceRefs:
+    - ev.fagsak.service
+    - ev.fagsak.scheduler
+  evidenceRefs:
+  - ev.fagsak.entity
+  - ev.fagsak.schema
+- id: agg.behandling
+  name: Behandling
+  identityFields:
+  - behandlingId
+  states:
+  - ABSENT
+  - UTREDES
+  - SATT_PÅ_VENT
+  - SATT_PÅ_MASKINELL_VENT
+  - FATTER_VEDTAK
+  - IVERKSETTER_VEDTAK
+  - AVSLUTTET
+  invariants:
+  - id: inv.behandling.one-active
+    statement: 新处理创建时旧活动处理被停用；已进入决定阶段的活动处理会阻止再次创建。
+    evidenceRefs:
+    - ev.behandling.service
+  - id: inv.behandling.editable
+    statement: 只有 UTREDES 状态可继续普通编辑或进入人工暂停。
+    evidenceRefs:
+    - ev.behandling.entity
+    - ev.pause.validation
+  - id: inv.behandling.separate-approver
+    statement: 提案处理人与决定人不得相同。
+    evidenceRefs:
+    - ev.approval.service
+  transitions:
+  - id: tr.behandling.create
+    from: ABSENT
+    to: UTREDES
+    triggerOperationRef: op.behandling.create
+    effect: 创建活动处理并初始化第一工作步骤与决定草稿。
+    evidenceRefs:
+    - ev.behandling.entity
+    - ev.behandling.service
+  - id: tr.behandling.reset-active
+    from: ANY
+    to: UTREDES
+    triggerOperationRef: op.behandling.create
+    effect: 对尚未进入决定阶段的活动处理重置步骤并继续调查。
+    evidenceRefs:
+    - ev.behandling.service
+  - id: tr.behandling.pause
+    from: UTREDES
+    to: SATT_PÅ_VENT
+    triggerOperationRef: op.behandling.pause
+    effect: 激活暂停记录并延长未完成任务期限。
+    evidenceRefs:
+    - ev.pause.service
+    - ev.pause.validation
+  - id: tr.behandling.resume
+    from: SATT_PÅ_VENT
+    to: UTREDES
+    triggerOperationRef: op.behandling.resume
+    effect: 关闭暂停记录并恢复处理。
+    evidenceRefs:
+    - ev.pause.service
+  - id: tr.behandling.submit
+    from: UTREDES
+    to: FATTER_VEDTAK
+    triggerOperationRef: op.behandling.submit-decision
+    effect: 创建双人控制记录并锁定处理等待决定。
+    evidenceRefs:
+    - ev.submit.service
+    - ev.behandling.service
+  - id: tr.behandling.approve
+    from: FATTER_VEDTAK
+    to: IVERKSETTER_VEDTAK
+    triggerOperationRef: op.behandling.decide
+    effect: 批准决定并接受异步执行。
+    evidenceRefs:
+    - ev.approval.service
+    - ev.decision.service
+  - id: tr.behandling.reject
+    from: FATTER_VEDTAK
+    to: UTREDES
+    triggerOperationRef: op.behandling.decide
+    effect: 驳回决定并退回处理人修订。
+    evidenceRefs:
+    - ev.approval.service
+    - ev.decision.service
+  - id: tr.behandling.finish
+    from: IVERKSETTER_VEDTAK
+    to: AVSLUTTET
+    triggerOperationRef: op.task.finish-treatment
+    effect: 外部执行、信函与后续步骤完成后关闭处理。
+    evidenceRefs:
+    - ev.finish.step
+  - id: tr.behandling.dismiss
+    from: ANY
+    to: AVSLUTTET
+    triggerOperationRef: op.behandling.dismiss
+    effect: 保存终止原因并经结束步骤关闭处理。
+    evidenceRefs:
+    - ev.dismiss.service
+    - ev.finish.step
+  evidenceRefs:
+  - ev.behandling.entity
+  - ev.behandling.schema
+- id: agg.pause-record
+  name: SettPåVent
+  identityFields:
+  - id
+  - behandlingId
+  states:
+  - ABSENT
+  - ACTIVE
+  - UPDATED
+  - CLOSED
+  invariants:
+  - id: inv.pause.future-deadline
+    statement: 暂停截止日期不得早于当前日期。
+    evidenceRefs:
+    - ev.pause.validation
+  transitions:
+  - id: tr.pause-record.create
+    from: ABSENT
+    to: ACTIVE
+    triggerOperationRef: op.behandling.pause
+    effect: 保存活动暂停原因与期限。
+    evidenceRefs:
+    - ev.pause.service
+  - id: tr.pause-record.update
+    from: ACTIVE
+    to: UPDATED
+    triggerOperationRef: op.behandling.update-pause
+    effect: 更新原因或期限。
+    evidenceRefs:
+    - ev.pause.service
+  - id: tr.pause-record.close
+    from: ANY
+    to: CLOSED
+    triggerOperationRef: op.behandling.resume
+    effect: 标记暂停记录非活动并记录恢复日期。
+    evidenceRefs:
+    - ev.pause.service
+  evidenceRefs:
+  - ev.pause.entity
+- id: agg.approval
+  name: Totrinnskontroll
+  identityFields:
+  - id
+  - behandlingId
+  states:
+  - ABSENT
+  - PROPOSED
+  - APPROVED
+  - REJECTED
+  invariants:
+  - id: inv.approval.different-person
+    statement: saksbehandlerId 与 beslutterId 必须不同。
+    evidenceRefs:
+    - ev.approval.service
+  transitions:
+  - id: tr.approval.propose
+    from: ABSENT
+    to: PROPOSED
+    triggerOperationRef: op.behandling.submit-decision
+    effect: 记录提案处理人。
+    evidenceRefs:
+    - ev.submit.service
+    - ev.approval.service
+  - id: tr.approval.approve
+    from: PROPOSED
+    to: APPROVED
+    triggerOperationRef: op.behandling.decide
+    effect: 记录批准决定与决定人。
+    evidenceRefs:
+    - ev.approval.service
+  - id: tr.approval.reject
+    from: PROPOSED
+    to: REJECTED
+    triggerOperationRef: op.behandling.decide
+    effect: 记录驳回决定与决定人。
+    evidenceRefs:
+    - ev.approval.service
+  evidenceRefs:
+  - ev.approval.service
+- id: agg.vedtak
+  name: Vedtak
+  identityFields:
+  - vedtakId
+  - behandlingId
+  states:
+  - ABSENT
+  - DRAFT
+  - DECIDED
+  - SUPERSEDED
+  invariants: []
+  transitions:
+  - id: tr.vedtak.create-draft
+    from: ABSENT
+    to: DRAFT
+    triggerOperationRef: op.behandling.create
+    effect: 为新处理创建活动决定草稿。
+    evidenceRefs:
+    - ev.behandling.service
+  - id: tr.vedtak.decide
+    from: DRAFT
+    to: DECIDED
+    triggerOperationRef: op.behandling.decide
+    effect: 批准时设置决定日期并生成信函。
+    evidenceRefs:
+    - ev.decision.service
+  - id: tr.vedtak.supersede
+    from: DRAFT
+    to: SUPERSEDED
+    triggerOperationRef: op.behandling.decide
+    effect: 驳回时停用旧草稿并创建新的活动草稿。
+    evidenceRefs:
+    - ev.decision.service
+  evidenceRefs:
+  - ev.vedtak.entity
+  - ev.behandling.service
+- id: agg.journal-link
+  name: DbJournalpost
+  identityFields:
+  - id
+  - behandlingId
+  - journalpostId
+  states:
+  - ABSENT
+  - LINKED
+  invariants:
+  - id: inv.journal.same-case
+    statement: 一次归档请求中的全部处理必须属于同一专业案件。
+    evidenceRefs:
+    - ev.journal.service
+  transitions:
+  - id: tr.journal-link.create
+    from: ABSENT
+    to: LINKED
+    triggerOperationRef: op.journal.archive
+    effect: 为每个处理保存来文关联。
+    evidenceRefs:
+    - ev.journal.service
+    - ev.journal.test
+  evidenceRefs:
+  - ev.journal.entity
+  - ev.journal.service
+- id: agg.external-journalpost
+  name: External Journalpost
+  identityFields:
+  - journalpostId
+  states:
+  - ANY
+  - FERDIGSTILT
+  invariants: []
+  transitions:
+  - id: tr.external-journalpost.complete
+    from: ANY
+    to: FERDIGSTILT
+    triggerOperationRef: op.journal.archive
+    effect: 更新来文、生成日志并请求外部归档系统完成来文。
+    evidenceRefs:
+    - ev.journal.service
+  evidenceRefs:
+  - ev.journal.service
+- id: agg.external-work-item
+  name: External Oppgave
+  identityFields:
+  - oppgaveId
+  states:
+  - OPEN
+  - COMPLETED
+  invariants: []
+  transitions:
+  - id: tr.external-work-item.complete
+    from: OPEN
+    to: COMPLETED
+    triggerOperationRef: op.journal.archive
+    effect: 完成与来文或处理关联的工作任务。
+    evidenceRefs:
+    - ev.journal.service
+    - ev.work-item.service
+  evidenceRefs:
+  - ev.work-item.service
+- id: agg.reconciliation-batch
+  name: Batch
+  identityFields:
+  - batchId
+  - kjøreDato
+  states:
+  - ABSENT
+  - LEDIG
+  - TATT
+  - MANUELL
+  - FERDIG
+  invariants: []
+  transitions:
+  - id: tr.batch.claim
+    from: LEDIG
+    to: TATT
+    triggerOperationRef: op.schedule.reconciliation
+    effect: 领取当天可运行批次并创建开始任务。
+    evidenceRefs:
+    - ev.reconciliation.scheduler
+    - ev.batch.service
+  - id: tr.batch.create-manual
+    from: ABSENT
+    to: MANUELL
+    triggerOperationRef: op.reconciliation.run
+    effect: 为手动或试运行创建批次并排队开始任务。
+    evidenceRefs:
+    - ev.reconciliation.controller
+  - id: tr.batch.finish-from-claimed
+    from: TATT
+    to: FERDIG
+    triggerOperationRef: op.task.reconciliation-finish
+    effect: 所有数据块发送后完成批次。
+    evidenceRefs:
+    - ev.reconciliation.finish-task
+  - id: tr.batch.finish-from-manual
+    from: MANUELL
+    to: FERDIG
+    triggerOperationRef: op.task.reconciliation-finish
+    effect: 手动对账完成后关闭批次。
+    evidenceRefs:
+    - ev.reconciliation.finish-task
+  evidenceRefs:
+  - ev.batch.entity
+  - ev.reconciliation.tasks
+- id: agg.reconciliation-chunk
+  name: DataChunk
+  identityFields:
+  - transaksjonsId
+  - chunkNr
+  states:
+  - PENDING
+  - SENT
+  invariants: []
+  transitions:
+  - id: tr.chunk.send
+    from: PENDING
+    to: SENT
+    triggerOperationRef: op.task.reconciliation-data
+    effect: 发送数据并将 erSendt 置为 true。
+    evidenceRefs:
+    - ev.reconciliation.tasks
+    - ev.reconciliation.test
+  evidenceRefs:
+  - ev.reconciliation.tasks
+- id: agg.rate-run
+  name: Satskjøring
+  identityFields:
+  - id
+  - fagsakId
+  - satsTidspunkt
+  states:
+  - ABSENT
+  - STARTED
+  - BLOCKED
+  - COMPLETED
+  invariants:
+  - id: inv.rate-run.unique-case-period
+    statement: 每个 fagsakId 与 satsTidspunkt 最多一个费率运行记录。
+    evidenceRefs:
+    - ev.rate.entity
+    - ev.rate.schema
+  transitions:
+  - id: tr.rate-run.start
+    from: ABSENT
+    to: STARTED
+    triggerOperationRef: op.task.rate-change
+    effect: 创建费率运行记录。
+    evidenceRefs:
+    - ev.rate.service
+  - id: tr.rate-run.block
+    from: STARTED
+    to: BLOCKED
+    triggerOperationRef: op.task.rate-change
+    effect: 开放处理中断费率变更并保存具体 feiltype。
+    evidenceRefs:
+    - ev.rate.service
+  - id: tr.rate-run.complete
+    from: STARTED
+    to: COMPLETED
+    triggerOperationRef: op.task.rate-change
+    effect: 已完成或已接受下游执行时设置 ferdigTidspunkt。
+    evidenceRefs:
+    - ev.rate.service
+  evidenceRefs:
+  - ev.rate.entity
+  - ev.rate.schema
+interactions:
+- id: ix.ba-to-oppgave.create
+  name: 创建处理任务
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.oppgave
+  targetOperationRef: op.external.oppgave.create
+  mode: TASK
+  transport: processering-task-to-HTTP
+  evidenceRefs:
+  - ev.behandling.service
+  - ev.work-item.service
+- id: ix.ba-to-oppgave.complete
+  name: 完成工作任务
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.oppgave
+  targetOperationRef: op.external.oppgave.complete
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.work-item.service
+- id: ix.ba-to-oppgave.update
+  name: 更新任务期限
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.oppgave
+  targetOperationRef: op.external.oppgave.update
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.pause.service
+  - ev.work-item.service
+- id: ix.ba-to-journal.get
+  name: 获取外部来文
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.journal-archive
+  targetOperationRef: op.external.journal.get
+  mode: SYNC
+  transport: HTTP
+  correlation:
+    key: journalpostId
+    propagation: 请求路径到外部查询
+  evidenceRefs:
+  - ev.journal.service
+- id: ix.ba-to-journal.update
+  name: 更新外部来文
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.journal-archive
+  targetOperationRef: op.external.journal.update
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.journal.service
+- id: ix.ba-to-journal.complete
+  name: 完成外部来文
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.journal-archive
+  targetOperationRef: op.external.journal.complete
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.journal.service
+- id: ix.ba-to-journal.archive-outgoing
+  name: 归档外发决定信
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.journal-archive
+  targetOperationRef: op.external.journal.archive-outgoing
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.letter-journal.step
+- id: ix.ba-to-economy.implement
+  name: 执行支付指令
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.economy
+  targetOperationRef: op.external.economy.implement
+  mode: SYNC
+  transport: HTTP
+  failureMapping:
+    conflict409: IDEMPOTENT_SUCCESS
+  evidenceRefs:
+  - ev.payment.service
+- id: ix.ba-to-economy.status
+  name: 轮询支付指令状态
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.economy
+  targetOperationRef: op.external.economy.status
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.payment-status.step
+- id: ix.ba-to-economy.reconcile-start
+  name: 对账开始
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.economy
+  targetOperationRef: op.external.economy.reconcile-start
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.reconciliation.tasks
+- id: ix.ba-to-economy.reconcile-data
+  name: 对账数据
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.economy
+  targetOperationRef: op.external.economy.reconcile-data
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.reconciliation.tasks
+- id: ix.ba-to-economy.reconcile-finish
+  name: 对账结束
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.economy
+  targetOperationRef: op.external.economy.reconcile-finish
+  mode: SYNC
+  transport: HTTP
+  evidenceRefs:
+  - ev.reconciliation.tasks
+- id: ix.ba-task-payment
+  name: 异步支付执行
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.familie-ba-sak
+  targetOperationRef: op.task.implement-payment
+  mode: TASK
+  transport: processering-task
+  correlation:
+    key: behandlingId
+    propagation: task payload and metadata
+  evidenceRefs:
+  - ev.decision.service
+  - ev.payment.task
+- id: ix.ba-task-payment-status
+  name: 异步支付状态轮询
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.familie-ba-sak
+  targetOperationRef: op.task.poll-payment-status
+  mode: TASK
+  transport: processering-task
+  correlation:
+    key: behandlingId
+    propagation: task payload and metadata
+  evidenceRefs:
+  - ev.payment.task
+  - ev.payment-status.task
+- id: ix.ba-task-letter-journal
+  name: 异步决定信归档
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.familie-ba-sak
+  targetOperationRef: op.task.journal-decision-letter
+  mode: TASK
+  transport: processering-task
+  evidenceRefs:
+  - ev.decision.service
+  - ev.letter-journal.task
+- id: ix.ba-task-finish
+  name: 异步完成处理
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.familie-ba-sak
+  targetOperationRef: op.task.finish-treatment
+  mode: TASK
+  transport: processering-task
+  evidenceRefs:
+  - ev.finish.task
+- id: ix.ba-task-reconciliation
+  name: 异步一致性对账链
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.familie-ba-sak
+  targetOperationRef: op.task.reconciliation-start
+  mode: TASK
+  transport: processering-task
+  correlation:
+    key: transaksjonsId
+    propagation: all reconciliation task DTOs
+  evidenceRefs:
+  - ev.reconciliation.scheduler
+  - ev.reconciliation.tasks
+- id: ix.ba-task-rate-change
+  name: 异步费率变更
+  callerServiceRef: svc.familie-ba-sak
+  calleeServiceRef: svc.familie-ba-sak
+  targetOperationRef: op.task.rate-change
+  mode: TASK
+  transport: processering-task
+  correlation:
+    key: fagsakId+satsTidspunkt
+    propagation: SatsendringTaskDto
+  evidenceRefs:
+  - ev.rate.task
+  - ev.rate.service
+behaviors:
+- id: B01
+  name: 获取或创建专业案件
+  goal: 为人员和案件类型返回唯一的活动专业案件；不存在时创建初始案件。
+  trigger:
+    kind: OPERATION
+    operationRef: op.fagsak.get-or-create
+  serviceScope:
+  - svc.familie-ba-sak
+  aggregateScope:
+  - agg.fagsak
+  stateChain:
+    initial: {}
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.fagsak.create
+      outcomeRef: outcome.case.created
+    - scenarioRef: existing-case
+      transitionRefs: []
+      outcomeRef: outcome.case.reused
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.fagsak.get-or-create
+      action: 按 aktør、案件类型及可选机构号查找未归档案件。
+      evidenceRefs:
+      - ev.fagsak.controller
+      - ev.fagsak.service
+    - id: s2-require
+      kind: VALIDATE
+      condition: 机构案件必须提供组织号，且请求满足案件唯一性约束。
+      aggregateRef: agg.fagsak
+      invariantRef: inv.fagsak.unique-owner-type
+      evidenceRefs:
+      - ev.fagsak.service
+      - ev.fagsak.schema
+    - id: create-case
+      kind: STATE_CHANGE
+      transitionRef: tr.fagsak.create
+      aggregateRef: agg.fagsak
+      operationRef: op.fagsak.get-or-create
+      action: 创建并持久化初始专业案件；需要时同时触发影子案件创建。
+      effects:
+      - agg.fagsak=OPPRETTET
+      stateBefore: ABSENT
+      stateAfter: OPPRETTET
+      evidenceRefs:
+      - ev.fagsak.service
+    - id: s4-return
+      kind: RETURN
+      outcomeRef: outcome.case.created
+      evidenceRefs:
+      - ev.fagsak.controller
+    edges:
+    - from: s1-observe
+      to: s2-require
+      kind: SEQUENCE
+    - from: s2-require
+      to: create-case
+      kind: SEQUENCE
+    - from: create-case
+      to: s4-return
+      kind: SEQUENCE
+  - id: existing-case
+    name: 已存在匹配案件
+    type: ALTERNATIVE
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.fagsak.get-or-create
+      action: 找到已存在的匹配案件。
+      evidenceRefs:
+      - ev.fagsak.service
+    - id: s2-require
+      kind: VALIDATE
+      condition: 返回已有案件而不创建重复记录。
+      aggregateRef: agg.fagsak
+      invariantRef: inv.fagsak.unique-owner-type
+      evidenceRefs:
+      - ev.fagsak.service
+      - ev.fagsak.schema
+    - id: s3-return
+      kind: RETURN
+      outcomeRef: outcome.case.reused
+      evidenceRefs:
+      - ev.fagsak.controller
+      - ev.fagsak.service
+    edges:
+    - from: s1-observe
+      to: s2-require
+      kind: SEQUENCE
+    - from: s2-require
+      to: s3-return
+      kind: SEQUENCE
+    preconditions:
+    - 查找到同一所有者、案件类型和机构维度的未归档案件。
+  outcomes:
+  - id: outcome.case.created
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 新案件已创建并返回。
+    observable: 响应包含新 fagsakId，后续查询可见 OPPRETTET。
+    aggregateStates:
+      agg.fagsak: OPPRETTET
+    evidenceRefs:
+    - ev.fagsak.controller
+    - ev.fagsak.service
+  - id: outcome.case.reused
+    kind: SUCCESS
+    scenarioRefs:
+    - existing-case
+    result: 返回已有案件，没有新增重复案件。
+    observable: 响应使用已有 fagsakId。
+    aggregateStates: {}
+    evidenceRefs:
+    - ev.fagsak.service
+  evidenceRefs:
+  - ev.fagsak.controller
+  - ev.fagsak.service
+  - ev.fagsak.entity
+  confidence: HIGH
+  preconditions:
+  - id: pre.case.identity-resolved
+    statement: 请求中的 personIdent 可解析到稳定 aktør 标识。
+    directFixtureAllowed: false
+    evidenceRefs:
+    - ev.fagsak.service
+  bindings:
+  - id: binding.case-owner-type
+    from: trigger.request.personIdent+fagsakType+institusjon.orgNummer
+    to: create-case.aggregate.identity
+    meaning: 查找与创建使用同一业务唯一性维度。
+    evidenceRefs:
+    - ev.fagsak.controller
+    - ev.fagsak.service
+  invariantRefs:
+  - inv.fagsak.unique-owner-type
+- id: B02
+  name: 创建或重置案件处理
+  goal: 在专业案件上建立可调查的活动处理，或复用尚未进入决定阶段的活动处理。
+  trigger:
+    kind: OPERATION
+    operationRef: op.behandling.create
+  serviceScope:
+  - svc.familie-ba-sak
+  - svc.oppgave
+  aggregateScope:
+  - agg.fagsak
+  - agg.behandling
+  - agg.vedtak
+  stateChain:
+    initial: {}
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.behandling.create
+      - tr.vedtak.create-draft
+      outcomeRef: outcome.treatment.created
+    - scenarioRef: reset-early-active
+      transitionRefs:
+      - tr.behandling.reset-active
+      outcomeRef: outcome.treatment.reset
+    - scenarioRef: advanced-active-conflict
+      transitionRefs: []
+      outcomeRef: outcome.treatment.conflict
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.fagsak.get
+      action: 加载目标案件及其活动处理。
+      evidenceRefs:
+      - ev.behandling.service
+    - id: s2-require
+      kind: VALIDATE
+      condition: 目标案件存在且没有阻止新建的后期活动处理。
+      aggregateRef: agg.behandling
+      invariantRef: inv.behandling.one-active
+      evidenceRefs:
+      - ev.behandling.service
+    - id: create-treatment
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.create
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.create
+      action: 创建活动处理并初始化第一处理步骤。
+      effects:
+      - agg.behandling=UTREDES
+      stateBefore: ABSENT
+      stateAfter: UTREDES
+      evidenceRefs:
+      - ev.behandling.entity
+      - ev.behandling.service
+    - id: create-decision-draft
+      kind: STATE_CHANGE
+      transitionRef: tr.vedtak.create-draft
+      aggregateRef: agg.vedtak
+      operationRef: op.behandling.create
+      action: 创建该处理的活动决定草稿。
+      effects:
+      - agg.vedtak=DRAFT
+      stateBefore: ABSENT
+      stateAfter: DRAFT
+      evidenceRefs:
+      - ev.behandling.service
+      - ev.vedtak.entity
+    - id: s5-createTask
+      kind: CREATE_TASK
+      operationRef: op.external.oppgave.create
+      interactionRef: ix.ba-to-oppgave.create
+      action: 对非全自动分支创建处理工作任务。
+      evidenceRefs:
+      - ev.behandling.service
+      - ev.work-item.service
+    - id: s6-return
+      kind: RETURN
+      outcomeRef: outcome.treatment.created
+      evidenceRefs:
+      - ev.behandling.controller
+    edges:
+    - from: s1-observe
+      to: s2-require
+      kind: SEQUENCE
+    - from: s2-require
+      to: create-treatment
+      kind: SEQUENCE
+    - from: create-treatment
+      to: create-decision-draft
+      kind: SEQUENCE
+    - from: create-decision-draft
+      to: s5-createTask
+      kind: SEQUENCE
+    - from: s5-createTask
+      to: s6-return
+      kind: SEQUENCE
+  - id: reset-early-active
+    name: 重置较早阶段的活动处理
+    type: ALTERNATIVE
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.fagsak.get
+      action: 加载活动处理及当前步骤顺序。
+      evidenceRefs:
+      - ev.behandling.service
+    - id: reset-treatment
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.reset-active
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.create
+      action: 将活动处理重置到第一步骤并恢复调查状态。
+      effects:
+      - agg.behandling=UTREDES
+      stateBefore: ANY
+      stateAfter: UTREDES
+      evidenceRefs:
+      - ev.behandling.service
+    - id: s3-return
+      kind: RETURN
+      outcomeRef: outcome.treatment.reset
+      evidenceRefs:
+      - ev.behandling.controller
+      - ev.behandling.service
+    edges:
+    - from: s1-observe
+      to: reset-treatment
+      kind: SEQUENCE
+    - from: reset-treatment
+      to: s3-return
+      kind: SEQUENCE
+    preconditions:
+    - 已有活动处理尚未到 BESLUTTE_VEDTAK，允许返回第一步骤继续调查。
+  - id: advanced-active-conflict
+    name: 后期活动处理阻止创建
+    type: FAILURE
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.fagsak.get
+      action: 发现已进入决定阶段的活动处理。
+      evidenceRefs:
+      - ev.behandling.service
+    - id: check-active-treatment
+      kind: VALIDATE
+      condition: 不得并行创建另一个活动处理。
+      aggregateRef: agg.behandling
+      invariantRef: inv.behandling.one-active
+      evidenceRefs:
+      - ev.behandling.service
+    - id: s3-return
+      kind: RETURN
+      outcomeRef: outcome.treatment.conflict
+      evidenceRefs:
+      - ev.behandling.service
+      - ev.error.mapping
+    edges:
+    - from: s1-observe
+      to: check-active-treatment
+      kind: SEQUENCE
+    - from: check-active-treatment
+      to: s3-return
+      kind: SEQUENCE
+    preconditions:
+    - 活动处理已经进入决定或后续阶段。
+  outcomes:
+  - id: outcome.treatment.created
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 新活动处理与决定草稿已建立。
+    observable: 返回新 behandlingId，状态为 UTREDES。
+    aggregateStates:
+      agg.behandling: UTREDES
+      agg.vedtak: DRAFT
+    evidenceRefs:
+    - ev.behandling.controller
+    - ev.behandling.service
+  - id: outcome.treatment.reset
+    kind: SUCCESS
+    scenarioRefs:
+    - reset-early-active
+    result: 复用活动处理并回到调查状态。
+    observable: 返回已有 behandlingId，当前步骤为第一步骤。
+    aggregateStates:
+      agg.behandling: UTREDES
+    evidenceRefs:
+    - ev.behandling.service
+  - id: outcome.treatment.conflict
+    kind: BUSINESS_FAILURE
+    scenarioRefs:
+    - advanced-active-conflict
+    result: 未创建新处理，已有后期活动处理保持不变。
+    observable: API 返回映射后的 FunksjonellFeil。
+    aggregateStates: {}
+    evidenceRefs:
+    - ev.behandling.service
+    - ev.error.mapping
+    failure:
+      failingNodeRef: check-active-treatment
+      sourceDiscriminator: BehandlingService active treatment has reached BESLUTTE_VEDTAK or later
+      violatedRule: 同一案件不得并存两个活动处理。
+      condition: 案件上存在不可重置的活动处理。
+  evidenceRefs:
+  - ev.behandling.controller
+  - ev.behandling.service
+  - ev.behandling.entity
+  confidence: HIGH
+  bindings:
+  - id: binding.treatment-case
+    from: trigger.request.fagsakId
+    to: create-treatment.aggregate.fagsakId
+    meaning: 新处理、决定草稿和工作任务共享同一案件与处理标识。
+    evidenceRefs:
+    - ev.behandling.controller
+    - ev.behandling.service
+  invariantRefs:
+  - inv.behandling.one-active
+- id: B03
+  name: 暂停调查中的处理
+  goal: 将可暂停处理置于人工等待状态，同时保存等待期限并延长相关工作任务。
+  trigger:
+    kind: OPERATION
+    operationRef: op.behandling.pause
+  serviceScope:
+  - svc.familie-ba-sak
+  - svc.oppgave
+  aggregateScope:
+  - agg.behandling
+  - agg.pause-record
+  stateChain:
+    initial:
+      agg.behandling: UTREDES
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.pause-record.create
+      - tr.behandling.pause
+      outcomeRef: outcome.pause.active
+    - scenarioRef: pause-rejected
+      transitionRefs: []
+      outcomeRef: outcome.pause.rejected
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: validate-pause
+    nodes:
+    - id: validate-pause
+      kind: VALIDATE
+      condition: 处理处于 UTREDES、期限不早于今天且不存在活动暂停记录。
+      aggregateRef: agg.behandling
+      invariantRef: inv.behandling.editable
+      evidenceRefs:
+      - ev.pause.validation
+      - ev.pause.service
+    - id: create-pause-record
+      kind: STATE_CHANGE
+      transitionRef: tr.pause-record.create
+      aggregateRef: agg.pause-record
+      operationRef: op.behandling.pause
+      action: 保存活动暂停原因与截止日期。
+      effects:
+      - agg.pause-record=ACTIVE
+      stateBefore: ABSENT
+      stateAfter: ACTIVE
+      evidenceRefs:
+      - ev.pause.service
+      - ev.pause.entity
+    - id: pause-treatment
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.pause
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.pause
+      action: 将处理状态改为人工等待。
+      effects:
+      - agg.behandling=SATT_PÅ_VENT
+      stateBefore: UTREDES
+      stateAfter: SATT_PÅ_VENT
+      evidenceRefs:
+      - ev.pause.service
+    - id: s4-invoke
+      kind: INVOKE
+      operationRef: op.external.oppgave.update
+      interactionRef: ix.ba-to-oppgave.update
+      action: 将未完成工作任务期限至少延长到暂停期限。
+      evidenceRefs:
+      - ev.pause.service
+      - ev.work-item.service
+    - id: s5-return
+      kind: RETURN
+      outcomeRef: outcome.pause.active
+      evidenceRefs:
+      - ev.pause.controller
+    edges:
+    - from: validate-pause
+      to: create-pause-record
+      kind: SEQUENCE
+    - from: create-pause-record
+      to: pause-treatment
+      kind: SEQUENCE
+    - from: pause-treatment
+      to: s4-invoke
+      kind: SEQUENCE
+    - from: s4-invoke
+      to: s5-return
+      kind: SEQUENCE
+  - id: pause-rejected
+    name: 暂停前置条件不满足
+    type: FAILURE
+    entryNode: validate-pause-failure
+    nodes:
+    - id: validate-pause-failure
+      kind: VALIDATE
+      condition: 必须满足状态、唯一活动暂停和期限规则。
+      aggregateRef: agg.behandling
+      invariantRef: inv.behandling.editable
+      evidenceRefs:
+      - ev.pause.validation
+      - ev.pause.test
+    - id: s2-return
+      kind: RETURN
+      outcomeRef: outcome.pause.rejected
+      evidenceRefs:
+      - ev.pause.validation
+      - ev.error.mapping
+    edges:
+    - from: validate-pause-failure
+      to: s2-return
+      kind: SEQUENCE
+    preconditions:
+    - 处理不是 UTREDES、已有活动暂停或期限已过去。
+  outcomes:
+  - id: outcome.pause.active
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 暂停记录已激活，处理进入等待状态。
+    observable: 查询处理返回 SATT_PÅ_VENT 与等待期限。
+    aggregateStates:
+      agg.behandling: SATT_PÅ_VENT
+      agg.pause-record: ACTIVE
+    evidenceRefs:
+    - ev.pause.service
+    - ev.pause.test
+  - id: outcome.pause.rejected
+    kind: BUSINESS_FAILURE
+    scenarioRefs:
+    - pause-rejected
+    result: 处理和暂停记录均未改变。
+    observable: API 返回具体 FunksjonellFeil。
+    aggregateStates:
+      agg.behandling: UTREDES
+    evidenceRefs:
+    - ev.pause.validation
+    - ev.pause.test
+    failure:
+      failingNodeRef: validate-pause-failure
+      sourceDiscriminator: SettPåVentUtils validation failure
+      violatedRule: 只有符合期限规则且未暂停的 UTREDES 处理可人工暂停。
+      condition: 状态、期限或活动暂停唯一性条件不满足。
+  evidenceRefs:
+  - ev.pause.controller
+  - ev.pause.service
+  - ev.pause.validation
+  - ev.pause.test
+  confidence: HIGH
+  bindings:
+  - id: binding.pause-deadline
+    from: trigger.request.frist
+    to: create-pause-record.aggregate.frist
+    meaning: 暂停记录与外部任务延期使用同一截止日期。
+    evidenceRefs:
+    - ev.pause.controller
+    - ev.pause.service
+  invariantRefs:
+  - inv.behandling.editable
+  - inv.pause.future-deadline
+- id: B04
+  name: 恢复人工暂停处理
+  goal: 关闭活动人工暂停记录，将处理恢复为调查状态并重新设置工作任务期限。
+  trigger:
+    kind: OPERATION
+    operationRef: op.behandling.resume
+  serviceScope:
+  - svc.familie-ba-sak
+  - svc.oppgave
+  aggregateScope:
+  - agg.behandling
+  - agg.pause-record
+  stateChain:
+    initial:
+      agg.behandling: SATT_PÅ_VENT
+      agg.pause-record: ACTIVE
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.pause-record.close
+      - tr.behandling.resume
+      outcomeRef: outcome.resume.success
+    - scenarioRef: machine-wait-rejected
+      transitionRefs: []
+      outcomeRef: outcome.resume.rejected
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: validate-resume
+    nodes:
+    - id: validate-resume
+      kind: VALIDATE
+      condition: 存在活动人工暂停记录，且处理状态为 SATT_PÅ_VENT。
+      aggregateRef: agg.behandling
+      evidenceRefs:
+      - ev.pause.validation
+      - ev.pause.service
+    - id: close-pause-record
+      kind: STATE_CHANGE
+      transitionRef: tr.pause-record.close
+      aggregateRef: agg.pause-record
+      operationRef: op.behandling.resume
+      action: 将暂停标为非活动并记录恢复日期。
+      effects:
+      - agg.pause-record=CLOSED
+      stateBefore: ANY
+      stateAfter: CLOSED
+      evidenceRefs:
+      - ev.pause.service
+      - ev.pause.entity
+    - id: resume-treatment
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.resume
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.resume
+      action: 恢复处理调查状态。
+      effects:
+      - agg.behandling=UTREDES
+      stateBefore: SATT_PÅ_VENT
+      stateAfter: UTREDES
+      evidenceRefs:
+      - ev.pause.service
+    - id: s4-invoke
+      kind: INVOKE
+      operationRef: op.external.oppgave.update
+      interactionRef: ix.ba-to-oppgave.update
+      action: 将开放工作任务期限改为当前日期加一天。
+      evidenceRefs:
+      - ev.pause.service
+      - ev.work-item.service
+    - id: s5-return
+      kind: RETURN
+      outcomeRef: outcome.resume.success
+      evidenceRefs:
+      - ev.pause.controller
+    edges:
+    - from: validate-resume
+      to: close-pause-record
+      kind: SEQUENCE
+    - from: close-pause-record
+      to: resume-treatment
+      kind: SEQUENCE
+    - from: resume-treatment
+      to: s4-invoke
+      kind: SEQUENCE
+    - from: s4-invoke
+      to: s5-return
+      kind: SEQUENCE
+  - id: machine-wait-rejected
+    name: 机器暂停不能人工恢复
+    type: FAILURE
+    entryNode: validate-machine-wait
+    nodes:
+    - id: validate-machine-wait
+      kind: VALIDATE
+      condition: 人工恢复入口不接受机器暂停状态。
+      aggregateRef: agg.behandling
+      evidenceRefs:
+      - ev.pause.validation
+      - ev.pause.test
+    - id: s2-return
+      kind: RETURN
+      outcomeRef: outcome.resume.rejected
+      evidenceRefs:
+      - ev.pause.validation
+      - ev.error.mapping
+    edges:
+    - from: validate-machine-wait
+      to: s2-return
+      kind: SEQUENCE
+    preconditions:
+    - 处理状态为 SATT_PÅ_MASKINELL_VENT。
+  outcomes:
+  - id: outcome.resume.success
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 暂停关闭且处理恢复调查。
+    observable: 查询处理返回 UTREDES，暂停记录不再活动。
+    aggregateStates:
+      agg.behandling: UTREDES
+      agg.pause-record: CLOSED
+    evidenceRefs:
+    - ev.pause.service
+    - ev.pause.test
+  - id: outcome.resume.rejected
+    kind: BUSINESS_FAILURE
+    scenarioRefs:
+    - machine-wait-rejected
+    result: 机器暂停处理保持不变。
+    observable: API 返回不允许恢复机器暂停的 FunksjonellFeil。
+    aggregateStates:
+      agg.behandling: SATT_PÅ_MASKINELL_VENT
+    evidenceRefs:
+    - ev.pause.validation
+    - ev.pause.test
+    failure:
+      failingNodeRef: validate-machine-wait
+      sourceDiscriminator: SettPåVentUtils rejects SATT_PÅ_MASKINELL_VENT
+      violatedRule: 机器暂停必须由对应自动处理链恢复。
+      condition: 调用人工恢复入口处理机器暂停记录。
+  evidenceRefs:
+  - ev.pause.controller
+  - ev.pause.service
+  - ev.pause.validation
+  - ev.pause.test
+  confidence: HIGH
+  bindings:
+  - id: binding.resume-treatment
+    from: trigger.path.behandlingId
+    to: close-pause-record.aggregate.behandlingId
+    meaning: 关闭的暂停记录和恢复的处理必须属于同一 behandlingId。
+    evidenceRefs:
+    - ev.pause.controller
+    - ev.pause.service
+- id: B05
+  name: 提交决定给审批人
+  goal: 在业务资料完整时建立双人控制，并将调查中的处理移交给独立审批人。
+  trigger:
+    kind: OPERATION
+    operationRef: op.behandling.submit-decision
+  serviceScope:
+  - svc.familie-ba-sak
+  - svc.oppgave
+  aggregateScope:
+  - agg.behandling
+  - agg.approval
+  stateChain:
+    initial:
+      agg.behandling: UTREDES
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.approval.propose
+      - tr.behandling.submit
+      outcomeRef: outcome.submit.awaiting-approval
+    - scenarioRef: invalid-decision-basis
+      transitionRefs: []
+      outcomeRef: outcome.submit.rejected
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: validate-decision-basis
+    nodes:
+    - id: validate-decision-basis
+      kind: VALIDATE
+      condition: 收件人、资格评估、派生结果、步骤顺序与步骤完成状态全部有效。
+      aggregateRef: agg.behandling
+      invariantRef: inv.behandling.editable
+      evidenceRefs:
+      - ev.submit.service
+    - id: propose-approval
+      kind: STATE_CHANGE
+      transitionRef: tr.approval.propose
+      aggregateRef: agg.approval
+      operationRef: op.behandling.submit-decision
+      action: 保存提案处理人和待审批双人控制记录。
+      effects:
+      - agg.approval=PROPOSED
+      stateBefore: ABSENT
+      stateAfter: PROPOSED
+      evidenceRefs:
+      - ev.submit.service
+      - ev.approval.service
+    - id: submit-treatment
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.submit
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.submit-decision
+      action: 锁定普通编辑并进入决定审批阶段。
+      effects:
+      - agg.behandling=FATTER_VEDTAK
+      stateBefore: UTREDES
+      stateAfter: FATTER_VEDTAK
+      evidenceRefs:
+      - ev.submit.service
+      - ev.behandling.service
+    - id: s4-createTask
+      kind: CREATE_TASK
+      operationRef: op.external.oppgave.create
+      interactionRef: ix.ba-to-oppgave.create
+      action: 对非自动分支创建 GodkjenneVedtak 人工审批任务。
+      evidenceRefs:
+      - ev.submit.service
+      - ev.work-item.service
+    - id: s5-humanTask
+      kind: HUMAN_TASK
+      humanTaskRef: human-task.approve-decision
+      evidenceRefs:
+      - ev.submit.service
+      - ev.security
+    - id: s6-return
+      kind: RETURN
+      outcomeRef: outcome.submit.awaiting-approval
+      evidenceRefs:
+      - ev.submit.service
+    edges:
+    - from: validate-decision-basis
+      to: propose-approval
+      kind: SEQUENCE
+    - from: propose-approval
+      to: submit-treatment
+      kind: SEQUENCE
+    - from: submit-treatment
+      to: s4-createTask
+      kind: SEQUENCE
+    - from: s4-createTask
+      to: s5-humanTask
+      kind: SEQUENCE
+    - from: s5-humanTask
+      to: s6-return
+      kind: SEQUENCE
+  - id: invalid-decision-basis
+    name: 决定基础资料不完整
+    type: FAILURE
+    entryNode: validate-decision-basis-failure
+    nodes:
+    - id: validate-decision-basis-failure
+      kind: VALIDATE
+      condition: 所有决定基础校验均须通过。
+      aggregateRef: agg.behandling
+      evidenceRefs:
+      - ev.submit.service
+    - id: s2-return
+      kind: RETURN
+      outcomeRef: outcome.submit.rejected
+      evidenceRefs:
+      - ev.submit.service
+      - ev.error.mapping
+    edges:
+    - from: validate-decision-basis-failure
+      to: s2-return
+      kind: SEQUENCE
+    preconditions:
+    - 任一收件人、评估、结果或步骤校验失败。
+  outcomes:
+  - id: outcome.submit.awaiting-approval
+    kind: ACCEPTED
+    scenarioRefs:
+    - main
+    result: 处理已提交，等待独立审批人作出决定。
+    observable: 处理状态为 FATTER_VEDTAK，并存在 PROPOSED 双人控制记录和审批任务。
+    aggregateStates:
+      agg.behandling: FATTER_VEDTAK
+      agg.approval: PROPOSED
+    evidenceRefs:
+    - ev.submit.service
+    - ev.approval.service
+  - id: outcome.submit.rejected
+    kind: BUSINESS_FAILURE
+    scenarioRefs:
+    - invalid-decision-basis
+    result: 未建立审批记录，处理继续调查。
+    observable: 调用方收到具体业务校验错误。
+    aggregateStates:
+      agg.behandling: UTREDES
+    evidenceRefs:
+    - ev.submit.service
+    - ev.error.mapping
+    failure:
+      failingNodeRef: validate-decision-basis-failure
+      sourceDiscriminator: SendTilBeslutter validation of recipient assessments result or step state
+      violatedRule: 只有完整、一致且已处理的决定基础可以提交审批。
+      condition: 决定基础未达到可提交条件。
+  evidenceRefs:
+  - ev.submit.service
+  - ev.behandling.service
+  - ev.approval.service
+  confidence: HIGH
+  bindings:
+  - id: binding.approval-treatment
+    from: trigger.path.behandlingId
+    to: propose-approval.aggregate.behandlingId
+    meaning: 双人控制、审批任务和处理状态指向同一 behandlingId。
+    evidenceRefs:
+    - ev.submit.service
+  invariantRefs:
+  - inv.behandling.editable
+  - inv.behandling.separate-approver
+- id: B06
+  name: 审批处理决定
+  goal: 由不同审批人批准决定并启动执行，或驳回决定回到调查修订。
+  trigger:
+    kind: OPERATION
+    operationRef: op.behandling.decide
+  serviceScope:
+  - svc.familie-ba-sak
+  aggregateScope:
+  - agg.behandling
+  - agg.approval
+  - agg.vedtak
+  stateChain:
+    initial:
+      agg.behandling: FATTER_VEDTAK
+      agg.approval: PROPOSED
+      agg.vedtak: DRAFT
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.approval.approve
+      - tr.vedtak.decide
+      - tr.behandling.approve
+      outcomeRef: outcome.decision.approved-payment
+    - scenarioRef: approved-without-payment-change
+      transitionRefs:
+      - tr.approval.approve
+      - tr.vedtak.decide
+      - tr.behandling.approve
+      outcomeRef: outcome.decision.approved-no-payment
+    - scenarioRef: rejected-for-rework
+      transitionRefs:
+      - tr.approval.reject
+      - tr.vedtak.supersede
+      - tr.behandling.reject
+      outcomeRef: outcome.decision.rejected
+    - scenarioRef: same-person-forbidden
+      transitionRefs: []
+      outcomeRef: outcome.decision.forbidden
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: validate-separation
+    nodes:
+    - id: validate-separation
+      kind: VALIDATE
+      condition: 当前审批人与提案处理人不同，处理尚未执行或结束。
+      aggregateRef: agg.approval
+      invariantRef: inv.approval.different-person
+      evidenceRefs:
+      - ev.approval.service
+      - ev.decision.service
+    - id: approve-control
+      kind: STATE_CHANGE
+      transitionRef: tr.approval.approve
+      aggregateRef: agg.approval
+      operationRef: op.behandling.decide
+      action: 保存批准决定与审批人。
+      effects:
+      - agg.approval=APPROVED
+      stateBefore: PROPOSED
+      stateAfter: APPROVED
+      evidenceRefs:
+      - ev.approval.service
+    - id: decide-draft
+      kind: STATE_CHANGE
+      transitionRef: tr.vedtak.decide
+      aggregateRef: agg.vedtak
+      operationRef: op.behandling.decide
+      action: 设置决定日期并生成决定信内容。
+      effects:
+      - agg.vedtak=DECIDED
+      stateBefore: DRAFT
+      stateAfter: DECIDED
+      evidenceRefs:
+      - ev.decision.service
+      - ev.vedtak.entity
+    - id: accept-implementation
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.approve
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.decide
+      action: 接受异步支付执行。
+      effects:
+      - agg.behandling=IVERKSETTER_VEDTAK
+      stateBefore: FATTER_VEDTAK
+      stateAfter: IVERKSETTER_VEDTAK
+      evidenceRefs:
+      - ev.approval.service
+      - ev.decision.service
+    - id: s5-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.implement-payment
+      interactionRef: ix.ba-task-payment
+      action: 支付发生变化时排队经济系统执行任务。
+      evidenceRefs:
+      - ev.decision.service
+      - ev.payment.task
+    - id: s6-return
+      kind: RETURN
+      outcomeRef: outcome.decision.approved-payment
+      evidenceRefs:
+      - ev.decision.service
+    edges:
+    - from: validate-separation
+      to: approve-control
+      kind: SEQUENCE
+    - from: approve-control
+      to: decide-draft
+      kind: SEQUENCE
+    - from: decide-draft
+      to: accept-implementation
+      kind: SEQUENCE
+    - from: accept-implementation
+      to: s5-createTask
+      kind: SEQUENCE
+    - from: s5-createTask
+      to: s6-return
+      kind: SEQUENCE
+  - id: approved-without-payment-change
+    name: 批准但没有支付变化
+    type: ALTERNATIVE
+    entryNode: validate-separation-no-payment
+    nodes:
+    - id: validate-separation-no-payment
+      kind: VALIDATE
+      condition: 审批人与提案人不同，处理仍处于 FATTER_VEDTAK。
+      aggregateRef: agg.approval
+      invariantRef: inv.approval.different-person
+      evidenceRefs:
+      - ev.approval.service
+    - id: s2-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.approval.approve
+      aggregateRef: agg.approval
+      operationRef: op.behandling.decide
+      action: 保存批准决定。
+      effects:
+      - agg.approval=APPROVED
+      stateBefore: PROPOSED
+      stateAfter: APPROVED
+      evidenceRefs:
+      - ev.approval.service
+    - id: s3-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.vedtak.decide
+      aggregateRef: agg.vedtak
+      operationRef: op.behandling.decide
+      action: 完成决定并生成信函。
+      effects:
+      - agg.vedtak=DECIDED
+      stateBefore: DRAFT
+      stateAfter: DECIDED
+      evidenceRefs:
+      - ev.decision.service
+    - id: s4-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.approve
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.decide
+      action: 接受无支付变化的异步后处理。
+      effects:
+      - agg.behandling=IVERKSETTER_VEDTAK
+      stateBefore: FATTER_VEDTAK
+      stateAfter: IVERKSETTER_VEDTAK
+      evidenceRefs:
+      - ev.approval.service
+      - ev.decision.service
+    - id: s5-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.journal-decision-letter
+      interactionRef: ix.ba-task-letter-journal
+      action: 跳过支付执行，直接排队决定信归档。
+      evidenceRefs:
+      - ev.decision.service
+      - ev.decision.test
+    - id: s6-return
+      kind: RETURN
+      outcomeRef: outcome.decision.approved-no-payment
+      evidenceRefs:
+      - ev.decision.test
+    edges:
+    - from: validate-separation-no-payment
+      to: s2-transition
+      kind: SEQUENCE
+    - from: s2-transition
+      to: s3-transition
+      kind: SEQUENCE
+    - from: s3-transition
+      to: s4-transition
+      kind: SEQUENCE
+    - from: s4-transition
+      to: s5-createTask
+      kind: SEQUENCE
+    - from: s5-createTask
+      to: s6-return
+      kind: SEQUENCE
+    preconditions:
+    - 决定获批且无需向经济系统发送新支付指令。
+  - id: rejected-for-rework
+    name: 驳回并退回修订
+    type: ALTERNATIVE
+    entryNode: validate-separation-reject
+    nodes:
+    - id: validate-separation-reject
+      kind: VALIDATE
+      condition: 审批人与提案处理人不同。
+      aggregateRef: agg.approval
+      invariantRef: inv.approval.different-person
+      evidenceRefs:
+      - ev.approval.service
+    - id: s2-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.approval.reject
+      aggregateRef: agg.approval
+      operationRef: op.behandling.decide
+      action: 保存驳回决定与审批人。
+      effects:
+      - agg.approval=REJECTED
+      stateBefore: PROPOSED
+      stateAfter: REJECTED
+      evidenceRefs:
+      - ev.approval.service
+    - id: s3-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.vedtak.supersede
+      aggregateRef: agg.vedtak
+      operationRef: op.behandling.decide
+      action: 停用旧决定草稿并创建新的活动草稿。
+      effects:
+      - agg.vedtak=SUPERSEDED
+      stateBefore: DRAFT
+      stateAfter: SUPERSEDED
+      evidenceRefs:
+      - ev.decision.service
+    - id: s4-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.reject
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.decide
+      action: 退回处理人继续调查修订。
+      effects:
+      - agg.behandling=UTREDES
+      stateBefore: FATTER_VEDTAK
+      stateAfter: UTREDES
+      evidenceRefs:
+      - ev.approval.service
+      - ev.decision.service
+    - id: s5-return
+      kind: RETURN
+      outcomeRef: outcome.decision.rejected
+      evidenceRefs:
+      - ev.decision.test
+    edges:
+    - from: validate-separation-reject
+      to: s2-transition
+      kind: SEQUENCE
+    - from: s2-transition
+      to: s3-transition
+      kind: SEQUENCE
+    - from: s3-transition
+      to: s4-transition
+      kind: SEQUENCE
+    - from: s4-transition
+      to: s5-return
+      kind: SEQUENCE
+    preconditions:
+    - 审批决定为 UNDERKJENT。
+  - id: same-person-forbidden
+    name: 提案人与审批人相同
+    type: FAILURE
+    entryNode: validate-separation-failure
+    nodes:
+    - id: validate-separation-failure
+      kind: VALIDATE
+      condition: 提案处理人与决定审批人必须不同。
+      aggregateRef: agg.approval
+      invariantRef: inv.approval.different-person
+      evidenceRefs:
+      - ev.approval.service
+    - id: s2-return
+      kind: RETURN
+      outcomeRef: outcome.decision.forbidden
+      evidenceRefs:
+      - ev.approval.service
+      - ev.error.mapping
+    edges:
+    - from: validate-separation-failure
+      to: s2-return
+      kind: SEQUENCE
+    preconditions:
+    - 当前身份与双人控制中的 saksbehandlerId 相同。
+  outcomes:
+  - id: outcome.decision.approved-payment
+    kind: ACCEPTED
+    scenarioRefs:
+    - main
+    result: 决定已批准，支付执行已进入异步任务链。
+    observable: 处理为 IVERKSETTER_VEDTAK，双人控制 APPROVED，决定 DECIDED。
+    aggregateStates:
+      agg.behandling: IVERKSETTER_VEDTAK
+      agg.approval: APPROVED
+      agg.vedtak: DECIDED
+    evidenceRefs:
+    - ev.approval.service
+    - ev.decision.service
+  - id: outcome.decision.approved-no-payment
+    kind: ACCEPTED
+    scenarioRefs:
+    - approved-without-payment-change
+    result: 决定已批准并直接进入信函处理。
+    observable: 支付任务未创建，决定信归档任务已创建。
+    aggregateStates:
+      agg.behandling: IVERKSETTER_VEDTAK
+      agg.approval: APPROVED
+      agg.vedtak: DECIDED
+    evidenceRefs:
+    - ev.decision.service
+    - ev.decision.test
+  - id: outcome.decision.rejected
+    kind: SUCCESS
+    scenarioRefs:
+    - rejected-for-rework
+    result: 决定被驳回，处理回到调查修订。
+    observable: 处理为 UTREDES，旧草稿非活动并存在新的活动草稿。
+    aggregateStates:
+      agg.behandling: UTREDES
+      agg.approval: REJECTED
+      agg.vedtak: SUPERSEDED
+    evidenceRefs:
+    - ev.approval.service
+    - ev.decision.service
+    - ev.decision.test
+  - id: outcome.decision.forbidden
+    kind: BUSINESS_FAILURE
+    scenarioRefs:
+    - same-person-forbidden
+    result: 审批未记录，所有聚合保持待审批状态。
+    observable: API 返回职责分离业务错误。
+    aggregateStates:
+      agg.behandling: FATTER_VEDTAK
+      agg.approval: PROPOSED
+      agg.vedtak: DRAFT
+    evidenceRefs:
+    - ev.approval.service
+    - ev.error.mapping
+    failure:
+      failingNodeRef: validate-separation-failure
+      sourceDiscriminator: TotrinnskontrollService same saksbehandlerId and beslutterId
+      violatedRule: 双人控制要求职责分离。
+      condition: 同一身份尝试提案并审批。
+  evidenceRefs:
+  - ev.approval.service
+  - ev.decision.service
+  - ev.decision.test
+  confidence: HIGH
+  bindings:
+  - id: binding.decision-approval
+    from: trigger.path.behandlingId
+    to: approve-control.aggregate.behandlingId
+    meaning: 处理、决定草稿和双人控制使用同一 behandlingId。
+    evidenceRefs:
+    - ev.approval.service
+    - ev.decision.service
+  invariantRefs:
+  - inv.behandling.separate-approver
+  - inv.approval.different-person
+- id: B07
+  name: 异步执行决定并完成处理
+  goal: 将已批准决定送往经济系统，等待确认，归档并分发信函，最后关闭处理与更新案件状态。
+  trigger:
+    kind: OPERATION
+    operationRef: op.task.implement-payment
+  serviceScope:
+  - svc.familie-ba-sak
+  - svc.economy
+  - svc.journal-archive
+  aggregateScope:
+  - agg.behandling
+  - agg.fagsak
+  - agg.approval
+  - agg.vedtak
+  stateChain:
+    initial:
+      agg.behandling: IVERKSETTER_VEDTAK
+      agg.approval: APPROVED
+      agg.vedtak: DECIDED
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.behandling.finish
+      - tr.fagsak.mark-running
+      outcomeRef: outcome.implementation.finished-running
+    - scenarioRef: finished-and-closed-case
+      transitionRefs:
+      - tr.behandling.finish
+      - tr.fagsak.close-after-treatment
+      outcomeRef: outcome.implementation.finished-closed
+    - scenarioRef: payment-queued
+      transitionRefs: []
+      outcomeRef: outcome.implementation.pending
+    - scenarioRef: payment-manual-follow-up
+      transitionRefs: []
+      outcomeRef: outcome.implementation.manual
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: s1-require
+    nodes:
+    - id: s1-require
+      kind: VALIDATE
+      condition: 支付份额不超过百分之百，且存在有效 APPROVED 双人控制。
+      aggregateRef: agg.approval
+      invariantRef: inv.approval.different-person
+      evidenceRefs:
+      - ev.payment.step
+    - id: send-payment
+      kind: INVOKE
+      operationRef: op.external.economy.implement
+      interactionRef: ix.ba-to-economy.implement
+      action: 生成、保存并发送支付指令；重复请求的 409 视为幂等成功。
+      evidenceRefs:
+      - ev.payment.step
+      - ev.payment.service
+    - id: s3-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.poll-payment-status
+      interactionRef: ix.ba-task-payment-status
+      action: 排队查询经济系统执行状态。
+      evidenceRefs:
+      - ev.payment.task
+      - ev.payment-status.task
+    - id: s4-wait
+      kind: WAIT
+      condition: 经济系统返回最终支付状态。
+      evidenceRefs:
+      - ev.payment-status.step
+    - id: poll-payment-ok
+      kind: INVOKE
+      operationRef: op.external.economy.status
+      interactionRef: ix.ba-to-economy.status
+      action: 确认状态为 KVITTERT_OK。
+      evidenceRefs:
+      - ev.payment-status.step
+    - id: s6-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.journal-decision-letter
+      interactionRef: ix.ba-task-letter-journal
+      action: 排队将决定信归档到外部文档系统。
+      evidenceRefs:
+      - ev.payment-status.task
+      - ev.letter-journal.task
+    - id: s7-invoke
+      kind: INVOKE
+      operationRef: op.external.journal.archive-outgoing
+      interactionRef: ix.ba-to-journal.archive-outgoing
+      action: 为每个收件人创建外发归档记录。
+      evidenceRefs:
+      - ev.letter-journal.step
+    - id: s8-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.distribute-decision-letter
+      action: 排队向收件人分发决定信。
+      evidenceRefs:
+      - ev.letter-journal.step
+      - ev.letter-distribute.step
+    - id: s9-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.finish-treatment
+      interactionRef: ix.ba-task-finish
+      action: 信函链完成后排队关闭处理。
+      evidenceRefs:
+      - ev.letter-distribute.step
+      - ev.finish.task
+    - id: finish-treatment-running
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.finish
+      aggregateRef: agg.behandling
+      operationRef: op.task.finish-treatment
+      action: 关闭已完成外部执行与信函处理的处理。
+      effects:
+      - agg.behandling=AVSLUTTET
+      stateBefore: IVERKSETTER_VEDTAK
+      stateAfter: AVSLUTTET
+      evidenceRefs:
+      - ev.finish.task
+      - ev.finish.step
+    - id: s11-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.fagsak.mark-running
+      aggregateRef: agg.fagsak
+      operationRef: op.task.finish-treatment
+      action: 当前或未来仍有支付时保持案件持续。
+      effects:
+      - agg.fagsak=LØPENDE
+      stateBefore: ANY
+      stateAfter: LØPENDE
+      evidenceRefs:
+      - ev.finish.step
+    - id: s12-return
+      kind: RETURN
+      outcomeRef: outcome.implementation.finished-running
+      evidenceRefs:
+      - ev.finish.step
+    edges:
+    - from: s1-require
+      to: send-payment
+      kind: SEQUENCE
+    - from: send-payment
+      to: s3-createTask
+      kind: SEQUENCE
+    - from: s3-createTask
+      to: s4-wait
+      kind: SEQUENCE
+    - from: s4-wait
+      to: poll-payment-ok
+      kind: SEQUENCE
+    - from: poll-payment-ok
+      to: s6-createTask
+      kind: SEQUENCE
+    - from: s6-createTask
+      to: s7-invoke
+      kind: SEQUENCE
+    - from: s7-invoke
+      to: s8-createTask
+      kind: SEQUENCE
+    - from: s8-createTask
+      to: s9-createTask
+      kind: SEQUENCE
+    - from: s9-createTask
+      to: finish-treatment-running
+      kind: SEQUENCE
+    - from: finish-treatment-running
+      to: s11-transition
+      kind: SEQUENCE
+    - from: s11-transition
+      to: s12-return
+      kind: SEQUENCE
+  - id: finished-and-closed-case
+    name: 完成处理并关闭无持续支付案件
+    type: ALTERNATIVE
+    entryNode: s1-invoke
+    nodes:
+    - id: s1-invoke
+      kind: INVOKE
+      operationRef: op.external.economy.implement
+      interactionRef: ix.ba-to-economy.implement
+      action: 发送支付指令。
+      evidenceRefs:
+      - ev.payment.service
+    - id: s2-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.poll-payment-status
+      interactionRef: ix.ba-task-payment-status
+      action: 排队支付状态查询。
+      evidenceRefs:
+      - ev.payment.task
+    - id: s3-wait
+      kind: WAIT
+      condition: 经济系统返回 KVITTERT_OK。
+      evidenceRefs:
+      - ev.payment-status.step
+    - id: s4-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.journal-decision-letter
+      interactionRef: ix.ba-task-letter-journal
+      action: 排队决定信归档与后续分发。
+      evidenceRefs:
+      - ev.payment-status.task
+      - ev.letter-journal.step
+    - id: s5-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.finish-treatment
+      interactionRef: ix.ba-task-finish
+      action: 信函处理完成后排队关闭处理。
+      evidenceRefs:
+      - ev.letter-distribute.step
+      - ev.finish.task
+    - id: s6-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.finish
+      aggregateRef: agg.behandling
+      operationRef: op.task.finish-treatment
+      action: 关闭处理。
+      effects:
+      - agg.behandling=AVSLUTTET
+      stateBefore: IVERKSETTER_VEDTAK
+      stateAfter: AVSLUTTET
+      evidenceRefs:
+      - ev.finish.step
+    - id: s7-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.fagsak.close-after-treatment
+      aggregateRef: agg.fagsak
+      operationRef: op.task.finish-treatment
+      action: 无持续支付时关闭案件。
+      effects:
+      - agg.fagsak=AVSLUTTET
+      stateBefore: ANY
+      stateAfter: AVSLUTTET
+      evidenceRefs:
+      - ev.finish.step
+    - id: s8-return
+      kind: RETURN
+      outcomeRef: outcome.implementation.finished-closed
+      evidenceRefs:
+      - ev.finish.step
+    edges:
+    - from: s1-invoke
+      to: s2-createTask
+      kind: SEQUENCE
+    - from: s2-createTask
+      to: s3-wait
+      kind: SEQUENCE
+    - from: s3-wait
+      to: s4-createTask
+      kind: SEQUENCE
+    - from: s4-createTask
+      to: s5-createTask
+      kind: SEQUENCE
+    - from: s5-createTask
+      to: s6-transition
+      kind: SEQUENCE
+    - from: s6-transition
+      to: s7-transition
+      kind: SEQUENCE
+    - from: s7-transition
+      to: s8-return
+      kind: SEQUENCE
+    preconditions:
+    - 支付确认、信函链均成功，但最新决定没有当前或未来支付。
+  - id: payment-queued
+    name: 经济系统仍排队
+    type: ALTERNATIVE
+    entryNode: s1-invoke
+    nodes:
+    - id: s1-invoke
+      kind: INVOKE
+      operationRef: op.external.economy.implement
+      interactionRef: ix.ba-to-economy.implement
+      action: 发送支付指令。
+      evidenceRefs:
+      - ev.payment.service
+    - id: s2-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.poll-payment-status
+      interactionRef: ix.ba-task-payment-status
+      action: 排队支付状态查询。
+      evidenceRefs:
+      - ev.payment.task
+    - id: wait-payment-retry
+      kind: WAIT
+      condition: LAGT_PÅ_KØ 时按已运行时长延后一分钟或十五分钟重试。
+      evidenceRefs:
+      - ev.payment-status.step
+    - id: s4-return
+      kind: RETURN
+      outcomeRef: outcome.implementation.pending
+      evidenceRefs:
+      - ev.payment-status.step
+    edges:
+    - from: s1-invoke
+      to: s2-createTask
+      kind: SEQUENCE
+    - from: s2-createTask
+      to: wait-payment-retry
+      kind: SEQUENCE
+    - from: wait-payment-retry
+      to: s4-return
+      kind: SEQUENCE
+    preconditions:
+    - 状态查询返回 LAGT_PÅ_KØ。
+  - id: payment-manual-follow-up
+    name: 支付状态需要人工跟进
+    type: FAILURE
+    entryNode: s1-invoke
+    nodes:
+    - id: s1-invoke
+      kind: INVOKE
+      operationRef: op.external.economy.implement
+      interactionRef: ix.ba-to-economy.implement
+      action: 发送支付指令。
+      evidenceRefs:
+      - ev.payment.service
+    - id: s2-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.poll-payment-status
+      interactionRef: ix.ba-task-payment-status
+      action: 排队支付状态查询。
+      evidenceRefs:
+      - ev.payment.task
+    - id: poll-payment-failure
+      kind: INVOKE
+      operationRef: op.external.economy.status
+      interactionRef: ix.ba-to-economy.status
+      action: 收到需要人工跟进的非成功状态并将任务标为 MANUELL_OPPFØLGING。
+      evidenceRefs:
+      - ev.payment-status.step
+    - id: s4-return
+      kind: RETURN
+      outcomeRef: outcome.implementation.manual
+      evidenceRefs:
+      - ev.payment-status.step
+    edges:
+    - from: s1-invoke
+      to: s2-createTask
+      kind: SEQUENCE
+    - from: s2-createTask
+      to: poll-payment-failure
+      kind: SEQUENCE
+    - from: poll-payment-failure
+      to: s4-return
+      kind: SEQUENCE
+    preconditions:
+    - 状态既不是 KVITTERT_OK 也不是 LAGT_PÅ_KØ。
+  outcomes:
+  - id: outcome.implementation.finished-running
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 决定已执行、信函已处理、处理已关闭且案件继续运行。
+    observable: 处理为 AVSLUTTET，案件为 LØPENDE。
+    aggregateStates:
+      agg.behandling: AVSLUTTET
+      agg.fagsak: LØPENDE
+      agg.vedtak: DECIDED
+    evidenceRefs:
+    - ev.finish.step
+    - ev.letter-journal.step
+  - id: outcome.implementation.finished-closed
+    kind: SUCCESS
+    scenarioRefs:
+    - finished-and-closed-case
+    result: 决定链完成，处理和无持续支付案件均已关闭。
+    observable: 处理与案件均为 AVSLUTTET。
+    aggregateStates:
+      agg.behandling: AVSLUTTET
+      agg.fagsak: AVSLUTTET
+      agg.vedtak: DECIDED
+    evidenceRefs:
+    - ev.finish.step
+  - id: outcome.implementation.pending
+    kind: ACCEPTED
+    scenarioRefs:
+    - payment-queued
+    result: 支付仍在经济系统队列中，状态任务计划重试。
+    observable: 处理保持 IVERKSETTER_VEDTAK，任务带新的执行时间。
+    aggregateStates:
+      agg.behandling: IVERKSETTER_VEDTAK
+      agg.vedtak: DECIDED
+    evidenceRefs:
+    - ev.payment-status.step
+  - id: outcome.implementation.manual
+    kind: PARTIAL_FAILURE
+    scenarioRefs:
+    - payment-manual-follow-up
+    result: 支付指令已发送但确认失败，后续信函与关闭步骤未执行。
+    observable: 状态任务为 MANUELL_OPPFØLGING，处理保持 IVERKSETTER_VEDTAK。
+    aggregateStates:
+      agg.behandling: IVERKSETTER_VEDTAK
+      agg.vedtak: DECIDED
+    evidenceRefs:
+    - ev.payment-status.step
+    failure:
+      failingNodeRef: poll-payment-failure
+      sourceDiscriminator: StatusFraOppdrag non-KVITTERT_OK and non-LAGT_PÅ_KØ
+      violatedRule: 只有 KVITTERT_OK 可以进入信函与完成链。
+      condition: 外部返回不可自动继续的支付状态。
+    residualState: 外部经济系统可能已接收支付指令；本服务保留待人工处置的任务。
+  evidenceRefs:
+  - ev.payment.task
+  - ev.payment.service
+  - ev.payment-status.step
+  - ev.finish.step
+  confidence: HIGH
+  bindings:
+  - id: binding.implementation-treatment
+    from: trigger.task.payload.behandlingId
+    to: finish-treatment-running.aggregate.behandlingId
+    meaning: 支付、状态轮询、信函和完成任务沿用同一 behandlingId。
+    evidenceRefs:
+    - ev.payment.task
+    - ev.payment-status.task
+    - ev.finish.task
+- id: B08
+  name: 终止并关闭处理
+  goal: 在尚未产生不可逆外部效果时记录终止结果，结束相关任务并关闭处理。
+  trigger:
+    kind: OPERATION
+    operationRef: op.behandling.dismiss
+  serviceScope:
+  - svc.familie-ba-sak
+  - svc.oppgave
+  aggregateScope:
+  - agg.behandling
+  - agg.fagsak
+  stateChain:
+    initial: {}
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.behandling.dismiss
+      - tr.fagsak.close-after-treatment
+      outcomeRef: outcome.dismissal.closed
+    - scenarioRef: external-effect-already-started
+      transitionRefs: []
+      outcomeRef: outcome.dismissal.rejected
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: validate-dismissal
+    nodes:
+    - id: validate-dismissal
+      kind: VALIDATE
+      condition: 处理尚未发送经济系统、决定信尚未归档或分发，且调用者允许使用指定终止原因。
+      aggregateRef: agg.behandling
+      evidenceRefs:
+      - ev.dismiss.service
+      - ev.behandling.step-controller
+    - id: s2-action
+      kind: ACTION
+      action: 保存对应 HENLAGT_* 处理结果、终止步骤与原因，并完成开放工作任务。
+      evidenceRefs:
+      - ev.dismiss.service
+      - ev.work-item.service
+    - id: s3-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.journal-decision-letter
+      interactionRef: ix.ba-task-letter-journal
+      action: 撤回申请且需要通知时生成并排队终止信函。
+      evidenceRefs:
+      - ev.dismiss.service
+    - id: close-dismissed-treatment
+      kind: STATE_CHANGE
+      transitionRef: tr.behandling.dismiss
+      aggregateRef: agg.behandling
+      operationRef: op.behandling.dismiss
+      action: 经完成步骤关闭已终止处理。
+      effects:
+      - agg.behandling=AVSLUTTET
+      stateBefore: ANY
+      stateAfter: AVSLUTTET
+      evidenceRefs:
+      - ev.dismiss.service
+      - ev.finish.step
+    - id: s5-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.fagsak.close-after-treatment
+      aggregateRef: agg.fagsak
+      operationRef: op.task.finish-treatment
+      action: 唯一处理被终止且无持续支付时关闭案件。
+      effects:
+      - agg.fagsak=AVSLUTTET
+      stateBefore: ANY
+      stateAfter: AVSLUTTET
+      evidenceRefs:
+      - ev.finish.step
+    - id: s6-return
+      kind: RETURN
+      outcomeRef: outcome.dismissal.closed
+      evidenceRefs:
+      - ev.dismiss.service
+    edges:
+    - from: validate-dismissal
+      to: s2-action
+      kind: SEQUENCE
+    - from: s2-action
+      to: s3-createTask
+      kind: SEQUENCE
+    - from: s3-createTask
+      to: close-dismissed-treatment
+      kind: SEQUENCE
+    - from: close-dismissed-treatment
+      to: s5-transition
+      kind: SEQUENCE
+    - from: s5-transition
+      to: s6-return
+      kind: SEQUENCE
+  - id: external-effect-already-started
+    name: 外部执行已开始
+    type: FAILURE
+    entryNode: validate-dismissal-failure
+    nodes:
+    - id: validate-dismissal-failure
+      kind: VALIDATE
+      condition: 终止只允许发生在外部执行和信函不可逆效果之前。
+      aggregateRef: agg.behandling
+      evidenceRefs:
+      - ev.dismiss.service
+      - ev.behandling.step-controller
+    - id: s2-return
+      kind: RETURN
+      outcomeRef: outcome.dismissal.rejected
+      evidenceRefs:
+      - ev.error.mapping
+    edges:
+    - from: validate-dismissal-failure
+      to: s2-return
+      kind: SEQUENCE
+    preconditions:
+    - 支付已发送、决定信已归档或已经分发。
+  outcomes:
+  - id: outcome.dismissal.closed
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 终止原因已保存，处理及必要时案件已关闭。
+    observable: 处理结果为 HENLAGT_*，处理状态 AVSLUTTET。
+    aggregateStates:
+      agg.behandling: AVSLUTTET
+      agg.fagsak: AVSLUTTET
+    evidenceRefs:
+    - ev.dismiss.service
+    - ev.finish.step
+  - id: outcome.dismissal.rejected
+    kind: BUSINESS_FAILURE
+    scenarioRefs:
+    - external-effect-already-started
+    result: 终止被拒绝，已开始的执行链保持不变。
+    observable: API 返回不能终止已发送外部系统处理的 FunksjonellFeil。
+    aggregateStates: {}
+    evidenceRefs:
+    - ev.dismiss.service
+    - ev.error.mapping
+    failure:
+      failingNodeRef: validate-dismissal-failure
+      sourceDiscriminator: Behandlingutils external payment journal or distribution guard
+      violatedRule: 终止不得覆盖已启动的外部决定执行。
+      condition: 已存在不可安全撤销的外部效果。
+  evidenceRefs:
+  - ev.dismiss.service
+  - ev.finish.step
+  - ev.behandling.step-controller
+  confidence: HIGH
+  bindings:
+  - id: binding.dismissal-treatment
+    from: trigger.path.behandlingId
+    to: close-dismissed-treatment.aggregate.behandlingId
+    meaning: 终止原因、任务结束和状态关闭作用于同一处理。
+    evidenceRefs:
+    - ev.behandling.step-controller
+    - ev.dismiss.service
+- id: B09
+  name: 归档来文并完成关联任务
+  goal: 将来文关联到同一案件的处理，完成外部来文归档，随后完成对应工作任务。
+  trigger:
+    kind: OPERATION
+    operationRef: op.journal.archive
+  serviceScope:
+  - svc.familie-ba-sak
+  - svc.journal-archive
+  - svc.oppgave
+  aggregateScope:
+  - agg.journal-link
+  - agg.external-journalpost
+  - agg.external-work-item
+  - agg.fagsak
+  - agg.behandling
+  stateChain:
+    initial:
+      agg.external-journalpost: ANY
+      agg.external-work-item: OPEN
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.journal-link.create
+      - tr.external-journalpost.complete
+      - tr.external-work-item.complete
+      outcomeRef: outcome.journal.archived
+    - scenarioRef: already-completed-recovery
+      transitionRefs:
+      - tr.journal-link.create
+      - tr.external-work-item.complete
+      outcomeRef: outcome.journal.recovered
+    - scenarioRef: invalid-journal-request
+      transitionRefs: []
+      outcomeRef: outcome.journal.rejected
+    - scenarioRef: external-journal-failure
+      transitionRefs: []
+      outcomeRef: outcome.journal.partial
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.external.journal.get
+      interactionRef: ix.ba-to-journal.get
+      action: 加载来文、接收日期和既有关联状态。
+      evidenceRefs:
+      - ev.journal.service
+    - id: validate-journal-request
+      kind: VALIDATE
+      condition: 所有文档有标题，接收日期存在，且所选处理属于同一案件。
+      aggregateRef: agg.journal-link
+      invariantRef: inv.journal.same-case
+      evidenceRefs:
+      - ev.journal.controller
+      - ev.journal.service
+      - ev.journal.test
+    - id: link-journal
+      kind: STATE_CHANGE
+      transitionRef: tr.journal-link.create
+      aggregateRef: agg.journal-link
+      operationRef: op.journal.archive
+      action: 为每个选定处理保存 DbJournalpost 关联。
+      effects:
+      - agg.journal-link=LINKED
+      stateBefore: ABSENT
+      stateAfter: LINKED
+      evidenceRefs:
+      - ev.journal.service
+      - ev.journal.entity
+      - ev.journal.test
+    - id: s4-invoke
+      kind: INVOKE
+      operationRef: op.external.journal.update
+      interactionRef: ix.ba-to-journal.update
+      action: 更新外部来文的案件、人员、主题与文档标题。
+      evidenceRefs:
+      - ev.journal.service
+    - id: complete-journal
+      kind: STATE_CHANGE
+      transitionRef: tr.external-journalpost.complete
+      aggregateRef: agg.external-journalpost
+      operationRef: op.external.journal.complete
+      interactionRef: ix.ba-to-journal.complete
+      action: 请求外部归档系统完成来文。
+      effects:
+      - agg.external-journalpost=FERDIGSTILT
+      stateBefore: ANY
+      stateAfter: FERDIGSTILT
+      evidenceRefs:
+      - ev.journal.service
+    - id: complete-journal-task
+      kind: STATE_CHANGE
+      transitionRef: tr.external-work-item.complete
+      aggregateRef: agg.external-work-item
+      operationRef: op.external.oppgave.complete
+      interactionRef: ix.ba-to-oppgave.complete
+      action: 仅在来文完成后完成关联工作任务。
+      effects:
+      - agg.external-work-item=COMPLETED
+      stateBefore: OPEN
+      stateAfter: COMPLETED
+      evidenceRefs:
+      - ev.journal.service
+      - ev.work-item.service
+    - id: s7-return
+      kind: RETURN
+      outcomeRef: outcome.journal.archived
+      evidenceRefs:
+      - ev.journal.controller
+    edges:
+    - from: s1-observe
+      to: validate-journal-request
+      kind: SEQUENCE
+    - from: validate-journal-request
+      to: link-journal
+      kind: SEQUENCE
+    - from: link-journal
+      to: s4-invoke
+      kind: SEQUENCE
+    - from: s4-invoke
+      to: complete-journal
+      kind: SEQUENCE
+    - from: complete-journal
+      to: complete-journal-task
+      kind: SEQUENCE
+    - from: complete-journal-task
+      to: s7-return
+      kind: SEQUENCE
+  - id: already-completed-recovery
+    name: 来文已完成的恢复路径
+    type: ALTERNATIVE
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.external.journal.get
+      interactionRef: ix.ba-to-journal.get
+      action: 加载来文并确认请求上下文。
+      evidenceRefs:
+      - ev.journal.service
+    - id: link-journal-recovery
+      kind: STATE_CHANGE
+      transitionRef: tr.journal-link.create
+      aggregateRef: agg.journal-link
+      operationRef: op.journal.archive
+      action: 保存本地处理关联。
+      effects:
+      - agg.journal-link=LINKED
+      stateBefore: ABSENT
+      stateAfter: LINKED
+      evidenceRefs:
+      - ev.journal.service
+    - id: s3-observe
+      kind: INVOKE
+      operationRef: op.external.journal.get
+      interactionRef: ix.ba-to-journal.get
+      action: 失败后重新查询并确认来文已 FERDIGSTILT。
+      evidenceRefs:
+      - ev.journal.service
+    - id: s4-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.external-work-item.complete
+      aggregateRef: agg.external-work-item
+      operationRef: op.external.oppgave.complete
+      interactionRef: ix.ba-to-oppgave.complete
+      action: 将已完成来文对应的工作任务补充完成。
+      effects:
+      - agg.external-work-item=COMPLETED
+      stateBefore: OPEN
+      stateAfter: COMPLETED
+      evidenceRefs:
+      - ev.journal.service
+      - ev.work-item.service
+    - id: s5-return
+      kind: RETURN
+      outcomeRef: outcome.journal.recovered
+      evidenceRefs:
+      - ev.journal.service
+    edges:
+    - from: s1-observe
+      to: link-journal-recovery
+      kind: SEQUENCE
+    - from: link-journal-recovery
+      to: s3-observe
+      kind: SEQUENCE
+    - from: s3-observe
+      to: s4-transition
+      kind: SEQUENCE
+    - from: s4-transition
+      to: s5-return
+      kind: SEQUENCE
+    preconditions:
+    - 更新或完成来文调用失败，但重新查询显示外部来文已是 FERDIGSTILT。
+  - id: invalid-journal-request
+    name: 来文归档业务校验失败
+    type: FAILURE
+    entryNode: validate-journal-request-failure
+    nodes:
+    - id: validate-journal-request-failure
+      kind: VALIDATE
+      condition: 标题、接收日期和同案件约束必须完整。
+      aggregateRef: agg.journal-link
+      invariantRef: inv.journal.same-case
+      evidenceRefs:
+      - ev.journal.controller
+      - ev.journal.service
+      - ev.journal.test
+    - id: s2-return
+      kind: RETURN
+      outcomeRef: outcome.journal.rejected
+      evidenceRefs:
+      - ev.error.mapping
+    edges:
+    - from: validate-journal-request-failure
+      to: s2-return
+      kind: SEQUENCE
+    preconditions:
+    - 文档标题、接收日期或同案件约束不满足。
+  - id: external-journal-failure
+    name: 外部来文未完成
+    type: FAILURE
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.external.journal.get
+      interactionRef: ix.ba-to-journal.get
+      action: 加载来文。
+      evidenceRefs:
+      - ev.journal.service
+    - id: external-journal-attempt
+      kind: INVOKE
+      operationRef: op.external.journal.update
+      interactionRef: ix.ba-to-journal.update
+      action: 尝试更新并完成外部来文。
+      evidenceRefs:
+      - ev.journal.service
+    - id: s3-observe
+      kind: INVOKE
+      operationRef: op.external.journal.get
+      interactionRef: ix.ba-to-journal.get
+      action: 确认来文仍未完成并重新抛出原异常。
+      evidenceRefs:
+      - ev.journal.service
+    - id: s4-return
+      kind: RETURN
+      outcomeRef: outcome.journal.partial
+      evidenceRefs:
+      - ev.journal.service
+    edges:
+    - from: s1-observe
+      to: external-journal-attempt
+      kind: SEQUENCE
+    - from: external-journal-attempt
+      to: s3-observe
+      kind: SEQUENCE
+    - from: s3-observe
+      to: s4-return
+      kind: SEQUENCE
+    preconditions:
+    - 外部更新或完成调用失败，重新查询仍不是 FERDIGSTILT。
+  outcomes:
+  - id: outcome.journal.archived
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 本地关联、外部来文和工作任务全部完成。
+    observable: 关联可查询，外部来文 FERDIGSTILT，任务已完成。
+    aggregateStates:
+      agg.journal-link: LINKED
+      agg.external-journalpost: FERDIGSTILT
+      agg.external-work-item: COMPLETED
+    evidenceRefs:
+    - ev.journal.service
+    - ev.journal.test
+  - id: outcome.journal.recovered
+    kind: SUCCESS
+    scenarioRefs:
+    - already-completed-recovery
+    result: 已由前次尝试完成的来文被识别，工作任务得到补充完成。
+    observable: 调用成功且工作任务最终完成。
+    aggregateStates:
+      agg.journal-link: LINKED
+      agg.external-journalpost: FERDIGSTILT
+      agg.external-work-item: COMPLETED
+    evidenceRefs:
+    - ev.journal.service
+  - id: outcome.journal.rejected
+    kind: BUSINESS_FAILURE
+    scenarioRefs:
+    - invalid-journal-request
+    result: 未建立关联，也未请求完成外部任务。
+    observable: API 返回具体业务校验错误。
+    aggregateStates:
+      agg.external-work-item: OPEN
+    evidenceRefs:
+    - ev.journal.controller
+    - ev.journal.service
+    - ev.journal.test
+    failure:
+      failingNodeRef: validate-journal-request-failure
+      sourceDiscriminator: JournalføringController or InnkommendeJournalføringService validation
+      violatedRule: 一个归档操作必须具有完整文档元数据并只作用于一个案件。
+      condition: 请求缺少标题、接收日期或跨案件选择处理。
+  - id: outcome.journal.partial
+    kind: PARTIAL_FAILURE
+    scenarioRefs:
+    - external-journal-failure
+    result: 外部来文未确认完成，关联任务保持开放。
+    observable: 原外部异常重新抛出；调用方无法确认外部更新是否完全未发生。
+    aggregateStates:
+      agg.external-work-item: OPEN
+    evidenceRefs:
+    - ev.journal.service
+    failure:
+      failingNodeRef: external-journal-attempt
+      sourceDiscriminator: InnkommendeJournalføringService external failure and status not FERDIGSTILT
+      violatedRule: 完成工作任务前必须确认来文 FERDIGSTILT。
+      condition: 外部来文操作失败且恢复查询未确认完成。
+    residualState: 本地事务回滚，但外部来文更新属于非原子远端效果，可能存在已更新但未完成的残留状态。
+  evidenceRefs:
+  - ev.journal.controller
+  - ev.journal.service
+  - ev.journal.test
+  confidence: HIGH
+  bindings:
+  - id: binding.journal-identities
+    from: trigger.path.journalpostId+oppgaveId
+    to: link-journal.aggregate.journalpostId
+    meaning: 本地关联、外部来文调用与任务完成沿用触发请求的标识。
+    evidenceRefs:
+    - ev.journal.controller
+    - ev.journal.service
+  invariantRefs:
+  - inv.journal.same-case
+- id: B10
+  name: 执行经济一致性对账
+  goal: 领取每日批次，按数据块向经济系统发送开始、数据和结束消息，并仅在全部数据送达后完成批次。
+  trigger:
+    kind: OPERATION
+    operationRef: op.schedule.reconciliation
+  serviceScope:
+  - svc.familie-ba-sak
+  - svc.economy
+  aggregateScope:
+  - agg.reconciliation-batch
+  - agg.reconciliation-chunk
+  stateChain:
+    initial:
+      agg.reconciliation-batch: LEDIG
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.batch.claim
+      - tr.chunk.send
+      - tr.batch.finish-from-claimed
+      outcomeRef: outcome.reconciliation.finished
+    - scenarioRef: chunks-still-pending
+      transitionRefs:
+      - tr.batch.claim
+      outcomeRef: outcome.reconciliation.pending
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: claim-batch
+    nodes:
+    - id: claim-batch
+      kind: STATE_CHANGE
+      transitionRef: tr.batch.claim
+      aggregateRef: agg.reconciliation-batch
+      operationRef: op.schedule.reconciliation
+      action: 事务性领取当天可运行批次。
+      effects:
+      - agg.reconciliation-batch=TATT
+      stateBefore: LEDIG
+      stateAfter: TATT
+      evidenceRefs:
+      - ev.reconciliation.scheduler
+      - ev.batch.service
+    - id: s2-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.reconciliation-start
+      interactionRef: ix.ba-task-reconciliation
+      action: 排队对账开始任务。
+      evidenceRefs:
+      - ev.reconciliation.scheduler
+      - ev.reconciliation.tasks
+    - id: s3-invoke
+      kind: INVOKE
+      operationRef: op.external.economy.reconcile-start
+      interactionRef: ix.ba-to-economy.reconcile-start
+      action: 向经济系统发送本次交易的开始消息。
+      evidenceRefs:
+      - ev.reconciliation.tasks
+    - id: s4-action
+      kind: ACTION
+      action: 查询相关支付期间并按配置块大小建立 DataChunk 与数据任务。
+      evidenceRefs:
+      - ev.reconciliation.tasks
+      - ev.reconciliation.test
+    - id: s5-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.reconciliation-data
+      action: 为每个数据块创建独立发送任务。
+      evidenceRefs:
+      - ev.reconciliation.tasks
+    - id: s6-invoke
+      kind: INVOKE
+      operationRef: op.external.economy.reconcile-data
+      interactionRef: ix.ba-to-economy.reconcile-data
+      action: 发送当前数据块。
+      evidenceRefs:
+      - ev.reconciliation.tasks
+    - id: mark-chunk-sent
+      kind: STATE_CHANGE
+      transitionRef: tr.chunk.send
+      aggregateRef: agg.reconciliation-chunk
+      operationRef: op.task.reconciliation-data
+      action: 成功发送后将 erSendt 置为 true。
+      effects:
+      - agg.reconciliation-chunk=SENT
+      stateBefore: PENDING
+      stateAfter: SENT
+      evidenceRefs:
+      - ev.reconciliation.tasks
+      - ev.reconciliation.test
+    - id: s8-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.reconciliation-finish
+      action: 排队等待全部数据块发送后的结束任务。
+      evidenceRefs:
+      - ev.reconciliation.tasks
+      - ev.reconciliation.finish-task
+    - id: s9-invoke
+      kind: INVOKE
+      operationRef: op.external.economy.reconcile-finish
+      interactionRef: ix.ba-to-economy.reconcile-finish
+      action: 全部数据块已发送后向经济系统发送结束消息。
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+    - id: finish-batch
+      kind: STATE_CHANGE
+      transitionRef: tr.batch.finish-from-claimed
+      aggregateRef: agg.reconciliation-batch
+      operationRef: op.task.reconciliation-finish
+      action: 完成自动领取的批次。
+      effects:
+      - agg.reconciliation-batch=FERDIG
+      stateBefore: TATT
+      stateAfter: FERDIG
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+    - id: s11-return
+      kind: RETURN
+      outcomeRef: outcome.reconciliation.finished
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+    edges:
+    - from: claim-batch
+      to: s2-createTask
+      kind: SEQUENCE
+    - from: s2-createTask
+      to: s3-invoke
+      kind: SEQUENCE
+    - from: s3-invoke
+      to: s4-action
+      kind: SEQUENCE
+    - from: s4-action
+      to: s5-createTask
+      kind: SEQUENCE
+    - from: s5-createTask
+      to: s6-invoke
+      kind: SEQUENCE
+    - from: s6-invoke
+      to: mark-chunk-sent
+      kind: SEQUENCE
+    - from: mark-chunk-sent
+      to: s8-createTask
+      kind: SEQUENCE
+    - from: s8-createTask
+      to: s9-invoke
+      kind: SEQUENCE
+    - from: s9-invoke
+      to: finish-batch
+      kind: SEQUENCE
+    - from: finish-batch
+      to: s11-return
+      kind: SEQUENCE
+  - id: chunks-still-pending
+    name: 结束任务等待未发送数据块
+    type: ALTERNATIVE
+    entryNode: s1-transition
+    nodes:
+    - id: s1-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.batch.claim
+      aggregateRef: agg.reconciliation-batch
+      operationRef: op.schedule.reconciliation
+      action: 领取批次并启动异步链。
+      effects:
+      - agg.reconciliation-batch=TATT
+      stateBefore: LEDIG
+      stateAfter: TATT
+      evidenceRefs:
+      - ev.reconciliation.scheduler
+    - id: s2-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.reconciliation-start
+      interactionRef: ix.ba-task-reconciliation
+      action: 创建数据块任务和结束任务。
+      evidenceRefs:
+      - ev.reconciliation.tasks
+    - id: wait-for-chunks
+      kind: WAIT
+      condition: 任一数据块仍未发送时，结束任务延后十五分钟重试。
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+    - id: s4-return
+      kind: RETURN
+      outcomeRef: outcome.reconciliation.pending
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+    edges:
+    - from: s1-transition
+      to: s2-createTask
+      kind: SEQUENCE
+    - from: s2-createTask
+      to: wait-for-chunks
+      kind: SEQUENCE
+    - from: wait-for-chunks
+      to: s4-return
+      kind: SEQUENCE
+    preconditions:
+    - 结束任务执行时仍存在 erSendt=false 的数据块。
+  outcomes:
+  - id: outcome.reconciliation.finished
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 所有数据块与结束消息已发送，批次完成。
+    observable: Batch.kjøreStatus 为 FERDIG，全部 DataChunk.erSendt 为 true。
+    aggregateStates:
+      agg.reconciliation-batch: FERDIG
+      agg.reconciliation-chunk: SENT
+    evidenceRefs:
+    - ev.reconciliation.finish-task
+    - ev.reconciliation.test
+  - id: outcome.reconciliation.pending
+    kind: ACCEPTED
+    scenarioRefs:
+    - chunks-still-pending
+    result: 批次仍被领取，结束任务等待剩余数据块。
+    observable: 批次保持 TATT，结束任务具有新的执行时间。
+    aggregateStates:
+      agg.reconciliation-batch: TATT
+      agg.reconciliation-chunk: PENDING
+    evidenceRefs:
+    - ev.reconciliation.finish-task
+  evidenceRefs:
+  - ev.reconciliation.scheduler
+  - ev.reconciliation.tasks
+  - ev.reconciliation.finish-task
+  - ev.reconciliation.test
+  confidence: HIGH
+  bindings:
+  - id: binding.reconciliation-transaction
+    from: claim-batch.aggregate.batchId
+    to: finish-batch.aggregate.batchId
+    meaning: 开始、所有数据块与结束消息共享同一 transaksjonsId 与批次标识。
+    evidenceRefs:
+    - ev.reconciliation.tasks
+    - ev.reconciliation.test
+- id: B11
+  name: 执行自动费率变更
+  goal: 对持续案件建立唯一费率运行，判定是否可自动处理，并记录已接受、已完成或被开放处理阻塞的终态。
+  trigger:
+    kind: OPERATION
+    operationRef: op.task.rate-change
+  serviceScope:
+  - svc.familie-ba-sak
+  aggregateScope:
+  - agg.fagsak
+  - agg.rate-run
+  - agg.behandling
+  stateChain:
+    initial:
+      agg.fagsak: LØPENDE
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.rate-run.start
+      - tr.rate-run.complete
+      outcomeRef: outcome.rate-change.accepted
+    - scenarioRef: already-up-to-date
+      transitionRefs:
+      - tr.rate-run.start
+      - tr.rate-run.complete
+      outcomeRef: outcome.rate-change.noop
+    - scenarioRef: open-treatment-blocks
+      transitionRefs:
+      - tr.rate-run.start
+      - tr.rate-run.block
+      outcomeRef: outcome.rate-change.blocked
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: start-rate-run
+    nodes:
+    - id: start-rate-run
+      kind: STATE_CHANGE
+      transitionRef: tr.rate-run.start
+      aggregateRef: agg.rate-run
+      operationRef: op.task.rate-change
+      action: 为案件和费率时点创建唯一运行记录。
+      effects:
+      - agg.rate-run=STARTED
+      stateBefore: ABSENT
+      stateAfter: STARTED
+      evidenceRefs:
+      - ev.rate.service
+      - ev.rate.entity
+      - ev.rate.schema
+    - id: s2-require
+      kind: VALIDATE
+      condition: 案件处于 LØPENDE，并满足该费率时点的自动处理条件。
+      aggregateRef: agg.fagsak
+      invariantRef: inv.fagsak.rate-change-running
+      evidenceRefs:
+      - ev.rate.service
+    - id: s3-action
+      kind: ACTION
+      action: 必要时按功能开关将可兼容的开放处理置于机器等待，并创建自动费率变更处理。
+      evidenceRefs:
+      - ev.rate.service
+      - ev.config
+      - ev.rate.test
+    - id: s4-createTask
+      kind: CREATE_TASK
+      operationRef: op.task.implement-payment
+      interactionRef: ix.ba-task-payment
+      action: 自动处理完成前置步骤后排队后续决定执行链。
+      evidenceRefs:
+      - ev.rate.service
+    - id: complete-rate-run
+      kind: STATE_CHANGE
+      transitionRef: tr.rate-run.complete
+      aggregateRef: agg.rate-run
+      operationRef: op.task.rate-change
+      action: 下游执行已接受后记录 ferdigTidspunkt。
+      effects:
+      - agg.rate-run=COMPLETED
+      stateBefore: STARTED
+      stateAfter: COMPLETED
+      evidenceRefs:
+      - ev.rate.service
+    - id: s6-return
+      kind: RETURN
+      outcomeRef: outcome.rate-change.accepted
+      evidenceRefs:
+      - ev.rate.service
+    edges:
+    - from: start-rate-run
+      to: s2-require
+      kind: SEQUENCE
+    - from: s2-require
+      to: s3-action
+      kind: SEQUENCE
+    - from: s3-action
+      to: s4-createTask
+      kind: SEQUENCE
+    - from: s4-createTask
+      to: complete-rate-run
+      kind: SEQUENCE
+    - from: complete-rate-run
+      to: s6-return
+      kind: SEQUENCE
+  - id: already-up-to-date
+    name: 案件已按目标费率更新
+    type: ALTERNATIVE
+    entryNode: s1-transition
+    nodes:
+    - id: s1-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.rate-run.start
+      aggregateRef: agg.rate-run
+      operationRef: op.task.rate-change
+      action: 建立本次唯一运行记录。
+      effects:
+      - agg.rate-run=STARTED
+      stateBefore: ABSENT
+      stateAfter: STARTED
+      evidenceRefs:
+      - ev.rate.service
+    - id: complete-noop-rate-run
+      kind: STATE_CHANGE
+      transitionRef: tr.rate-run.complete
+      aggregateRef: agg.rate-run
+      operationRef: op.task.rate-change
+      action: 不创建处理，直接记录完成时间。
+      effects:
+      - agg.rate-run=COMPLETED
+      stateBefore: STARTED
+      stateAfter: COMPLETED
+      evidenceRefs:
+      - ev.rate.service
+    - id: s3-return
+      kind: RETURN
+      outcomeRef: outcome.rate-change.noop
+      evidenceRefs:
+      - ev.rate.service
+    edges:
+    - from: s1-transition
+      to: complete-noop-rate-run
+      kind: SEQUENCE
+    - from: complete-noop-rate-run
+      to: s3-return
+      kind: SEQUENCE
+    preconditions:
+    - 最新处理已经反映目标费率时点，无需创建新处理。
+  - id: open-treatment-blocks
+    name: 开放处理阻塞自动费率变更
+    type: FAILURE
+    entryNode: s1-transition
+    nodes:
+    - id: s1-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.rate-run.start
+      aggregateRef: agg.rate-run
+      operationRef: op.task.rate-change
+      action: 建立本次唯一运行记录。
+      effects:
+      - agg.rate-run=STARTED
+      stateBefore: ABSENT
+      stateAfter: STARTED
+      evidenceRefs:
+      - ev.rate.service
+    - id: evaluate-open-treatment
+      kind: VALIDATE
+      condition: 开放处理必须满足机器暂停开关与兼容性规则。
+      aggregateRef: agg.behandling
+      evidenceRefs:
+      - ev.rate.service
+      - ev.config
+      - ev.rate.test
+    - id: s3-transition
+      kind: STATE_CHANGE
+      transitionRef: tr.rate-run.block
+      aggregateRef: agg.rate-run
+      operationRef: op.task.rate-change
+      action: 保存具体 SatskjøringFeiltype，不创建新费率处理。
+      effects:
+      - agg.rate-run=BLOCKED
+      stateBefore: STARTED
+      stateAfter: BLOCKED
+      evidenceRefs:
+      - ev.rate.service
+      - ev.rate.entity
+    - id: s4-return
+      kind: RETURN
+      outcomeRef: outcome.rate-change.blocked
+      evidenceRefs:
+      - ev.rate.service
+    edges:
+    - from: s1-transition
+      to: evaluate-open-treatment
+      kind: SEQUENCE
+    - from: evaluate-open-treatment
+      to: s3-transition
+      kind: SEQUENCE
+    - from: s3-transition
+      to: s4-return
+      kind: SEQUENCE
+    preconditions:
+    - 存在不允许机器暂停或不能兼容费率变更的开放处理。
+  outcomes:
+  - id: outcome.rate-change.accepted
+    kind: ACCEPTED
+    scenarioRefs:
+    - main
+    result: 自动费率处理已创建并交给后续决定执行链。
+    observable: Satskjøring 有 ferdigTidspunkt，新处理及任务可查询。
+    aggregateStates:
+      agg.fagsak: LØPENDE
+      agg.rate-run: COMPLETED
+    evidenceRefs:
+    - ev.rate.service
+    - ev.rate.test
+  - id: outcome.rate-change.noop
+    kind: SUCCESS
+    scenarioRefs:
+    - already-up-to-date
+    result: 案件无需变更，运行记录正常完成。
+    observable: Satskjøring 已完成且没有新增处理。
+    aggregateStates:
+      agg.fagsak: LØPENDE
+      agg.rate-run: COMPLETED
+    evidenceRefs:
+    - ev.rate.service
+  - id: outcome.rate-change.blocked
+    kind: BUSINESS_FAILURE
+    scenarioRefs:
+    - open-treatment-blocks
+    result: 自动费率变更未创建新处理，阻塞原因已持久化。
+    observable: Satskjøring.feiltype 指明开放处理或开关阻塞原因。
+    aggregateStates:
+      agg.fagsak: LØPENDE
+      agg.rate-run: BLOCKED
+    evidenceRefs:
+    - ev.rate.service
+    - ev.rate.test
+    failure:
+      failingNodeRef: evaluate-open-treatment
+      sourceDiscriminator: AutovedtakSatsendringService stores SatskjøringFeiltype
+      violatedRule: 费率变更不能与不兼容的活动处理并行执行。
+      condition: 开放处理不能安全进入机器等待。
+  evidenceRefs:
+  - ev.rate.task
+  - ev.rate.service
+  - ev.rate.entity
+  - ev.rate.test
+  confidence: HIGH
+  bindings:
+  - id: binding.rate-case-period
+    from: trigger.task.payload.fagsakId+satsTidspunkt
+    to: start-rate-run.aggregate.fagsakId+satsTidspunkt
+    meaning: 运行唯一性、资格判断和自动处理使用同一案件与费率时点。
+    evidenceRefs:
+    - ev.rate.task
+    - ev.rate.service
+    - ev.rate.schema
+  invariantRefs:
+  - inv.fagsak.rate-change-running
+  - inv.rate-run.unique-case-period
+- id: B12
+  name: 关闭已无持续支付的案件
+  goal: 周期性识别没有当前或未来支付的持续案件并将其关闭。
+  trigger:
+    kind: OPERATION
+    operationRef: op.schedule.case-status
+  serviceScope:
+  - svc.familie-ba-sak
+  aggregateScope:
+  - agg.fagsak
+  stateChain:
+    initial:
+      agg.fagsak: LØPENDE
+    paths:
+    - scenarioRef: main
+      transitionRefs:
+      - tr.fagsak.close-expired
+      outcomeRef: outcome.case-status.closed
+    - scenarioRef: payment-still-running
+      transitionRefs: []
+      outcomeRef: outcome.case-status.unchanged
+  scenarios:
+  - id: main
+    name: Main state-transition path
+    type: MAIN
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.fagsak.update-statuses
+      action: 查询 LØPENDE 案件及其最新支付期间。
+      evidenceRefs:
+      - ev.fagsak.scheduler
+      - ev.fagsak.service
+    - id: s2-applyRule
+      kind: APPLY_RULE
+      ruleRef: rule.case.no-current-payment
+      evidenceRefs:
+      - ev.fagsak.service
+    - id: close-expired-case
+      kind: STATE_CHANGE
+      transitionRef: tr.fagsak.close-expired
+      aggregateRef: agg.fagsak
+      operationRef: op.fagsak.update-statuses
+      action: 将已无当前或未来支付的案件标为关闭。
+      effects:
+      - agg.fagsak=AVSLUTTET
+      stateBefore: LØPENDE
+      stateAfter: AVSLUTTET
+      evidenceRefs:
+      - ev.fagsak.service
+      - ev.fagsak.scheduler
+    - id: s4-return
+      kind: RETURN
+      outcomeRef: outcome.case-status.closed
+      evidenceRefs:
+      - ev.fagsak.service
+    edges:
+    - from: s1-observe
+      to: s2-applyRule
+      kind: SEQUENCE
+    - from: s2-applyRule
+      to: close-expired-case
+      kind: SEQUENCE
+    - from: close-expired-case
+      to: s4-return
+      kind: SEQUENCE
+  - id: payment-still-running
+    name: 仍存在当前或未来支付
+    type: ALTERNATIVE
+    entryNode: s1-observe
+    nodes:
+    - id: s1-observe
+      kind: INVOKE
+      operationRef: op.fagsak.update-statuses
+      action: 查询持续案件的最新支付期间。
+      evidenceRefs:
+      - ev.fagsak.service
+    - id: s2-applyRule
+      kind: APPLY_RULE
+      ruleRef: rule.case.no-current-payment
+      evidenceRefs:
+      - ev.fagsak.service
+    - id: s3-return
+      kind: RETURN
+      outcomeRef: outcome.case-status.unchanged
+      evidenceRefs:
+      - ev.fagsak.service
+    edges:
+    - from: s1-observe
+      to: s2-applyRule
+      kind: SEQUENCE
+    - from: s2-applyRule
+      to: s3-return
+      kind: SEQUENCE
+    preconditions:
+    - 最新决定包含覆盖当前月份或未来月份的支付期间。
+  outcomes:
+  - id: outcome.case-status.closed
+    kind: SUCCESS
+    scenarioRefs:
+    - main
+    result: 已无持续支付的案件被关闭。
+    observable: Fagsak.status 为 AVSLUTTET。
+    aggregateStates:
+      agg.fagsak: AVSLUTTET
+    evidenceRefs:
+    - ev.fagsak.service
+  - id: outcome.case-status.unchanged
+    kind: SUCCESS
+    scenarioRefs:
+    - payment-still-running
+    result: 案件仍有支付，状态保持持续。
+    observable: Fagsak.status 仍为 LØPENDE。
+    aggregateStates:
+      agg.fagsak: LØPENDE
+    evidenceRefs:
+    - ev.fagsak.service
+  evidenceRefs:
+  - ev.fagsak.scheduler
+  - ev.fagsak.service
+  - ev.fagsak.entity
+  confidence: HIGH
+  bindings:
+  - id: binding.case-status-case
+    from: scheduler.selected.fagsakId
+    to: close-expired-case.aggregate.fagsakId
+    meaning: 支付判断与状态更新作用于同一案件。
+    evidenceRefs:
+    - ev.fagsak.scheduler
+    - ev.fagsak.service
+evidence:
+- id: ev.application
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/Application.kt
+    symbol: Application
+  origin: EXTRACTED
+  claim: Spring Boot 应用是当前 src 内各 HTTP、定时器和任务处理入口的运行边界。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.http.entrypoints
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak
+    symbol: classes annotated with @RestController
+  origin: EXTRACTED
+  claim: 控制器源码声明了索引中列出的业务 HTTP 查询与变更入口。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.fagsak.controller
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    symbol: FagsakController
+  origin: EXTRACTED
+  claim: FagsakController 暴露按人员和案件类型获取或创建专业案件的 HTTP 入口。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.fagsak.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    symbol: FagsakService
+  origin: EXTRACTED
+  claim: FagsakService 实现案件去重创建、机构号约束、影子案件创建及持续状态更新。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.fagsak.entity
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/Fagsak.kt
+    symbol: Fagsak
+  origin: EXTRACTED
+  claim: Fagsak 持久化 OPPRETTET、LØPENDE、AVSLUTTET 三种业务状态及案件类型。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.fagsak.schema
+  kind: MIGRATION
+  location:
+    path: src/main/resources/db/migration/V157__fagsak_legg_til_unique_index_på_arkivert.sql
+    symbol: fagsak uniqueness migration
+  origin: EXTRACTED
+  claim: 数据库迁移为未归档案件建立了唯一性约束。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.fagsak.scheduler
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt
+    symbol: FagsakStatusScheduler
+  origin: EXTRACTED
+  claim: 定时器按配置周期创建更新持续案件标志的异步任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.behandling.controller
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    symbol: BehandlingController
+  origin: EXTRACTED
+  claim: BehandlingController 暴露创建或按事件更新处理的入口与请求字段。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.behandling.step-controller
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt
+    symbol: BehandlingStegController
+  origin: EXTRACTED
+  claim: 处理步骤控制器暴露登记、资格评估、结果推导、提交、审批和终止入口。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.behandling.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt
+    symbol: BehandlingService
+  origin: EXTRACTED
+  claim: 创建处理会校验案件和活动处理、初始化第一步骤与决定草稿，并在允许时重置较早阶段的活动处理。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.behandling.entity
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+    symbol: Behandling, BehandlingStatus, Behandlingsresultat
+  origin: EXTRACTED
+  claim: Behandling 定义 UTREDES 到 AVSLUTTET 的生命周期状态和业务结果枚举。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.behandling.schema
+  kind: MIGRATION
+  location:
+    path: src/main/resources/db/migration/V81__behandling__og_fagsak_status.sql
+    symbol: behandling and fagsak status columns
+  origin: EXTRACTED
+  claim: 数据库迁移持久化处理与案件的生命周期状态。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.pause.controller
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt
+    symbol: SettPåVentController
+  origin: EXTRACTED
+  claim: 暂停控制器暴露暂停、更新暂停和恢复处理三个入口。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.pause.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+    symbol: SettPåVentService
+  origin: EXTRACTED
+  claim: 暂停服务原子地维护暂停记录、处理状态和未完成任务期限。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.pause.validation
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt
+    symbol: validerSettPåVent, validerGjenopptaBehandling
+  origin: EXTRACTED
+  claim: 人工暂停要求 UTREDES、非过去期限且无活动暂停；机器暂停不能由人工恢复入口恢复。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.pause.entity
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVent.kt
+    symbol: SettPåVent
+  origin: EXTRACTED
+  claim: 暂停记录保存处理、期限、原因、活动标志和恢复日期。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.pause.scheduler
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentScheduler.kt
+    symbol: SettPåVentScheduler
+  origin: EXTRACTED
+  claim: 每日调度器创建恢复超过等待期限处理的任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.pause.test
+  kind: TEST
+  location:
+    path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentServiceTest.kt
+    testName: SettPåVentServiceTest
+  origin: EXTRACTED
+  claim: 集成测试断言暂停与恢复状态迁移，以及已暂停、过去期限、错误状态和机器暂停失败路径。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.submit.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt
+    symbol: SendTilBeslutter
+  origin: EXTRACTED
+  claim: 提交审批前校验收件人、资格评估、派生结果与步骤状态，随后创建双人控制和审批任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.approval.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt
+    symbol: TotrinnskontrollService
+  origin: EXTRACTED
+  claim: 双人控制禁止同一人提案和审批，并将批准映射为 IVERKSETTER_VEDTAK、驳回映射为 UTREDES。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.decision.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt
+    symbol: BeslutteVedtak
+  origin: EXTRACTED
+  claim: 决定步骤处理批准或驳回，更新决定草稿，并按支付变化创建后续异步任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.decision.test
+  kind: TEST
+  location:
+    path: src/test/enhetstester/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtakTest.kt
+    testName: BeslutteVedtakTest
+  origin: EXTRACTED
+  claim: 单元测试覆盖批准、驳回、无支付变化及功能开关限制分支。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.dismiss.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt
+    symbol: HenleggBehandling
+  origin: EXTRACTED
+  claim: 终止处理保存 HENLAGT 结果、结束工作任务并按原因决定是否发信，然后进入完成链。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.finish.step
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt
+    symbol: FerdigstillBehandling
+  origin: EXTRACTED
+  claim: 完成步骤关闭处理，并依据当前或未来支付将案件设为 LØPENDE 或 AVSLUTTET。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.finish.task
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt
+    symbol: FerdigstillBehandlingTask
+  origin: EXTRACTED
+  claim: 完成处理由最多三次错误的异步任务执行。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.vedtak.entity
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/Vedtak.kt
+    symbol: Vedtak
+  origin: EXTRACTED
+  claim: Vedtak 保存活动标志、决定日期、信函内容和外部归档标识。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.payment.task
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt
+    symbol: IverksettMotOppdragTask
+  origin: EXTRACTED
+  claim: 支付执行任务最多容许三次错误，并在完成时排队状态查询等后续任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.payment.step
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt
+    symbol: IverksettMotOppdrag
+  origin: EXTRACTED
+  claim: 支付执行步骤校验支付份额和已批准双人控制后调用经济系统，并按案件情况创建 Infotrygd 后续任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.payment.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt
+    symbol: ØkonomiService
+  origin: EXTRACTED
+  claim: 经济服务生成并保存支付指令，调用外部 Oppdrag；HTTP 409 被解释为幂等成功。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.payment-status.task
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt
+    symbol: StatusFraOppdragTask
+  origin: EXTRACTED
+  claim: 支付状态任务最多容许一百次错误，并在完成时发布决定 V2 事件。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.payment-status.step
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+    symbol: StatusFraOppdrag
+  origin: EXTRACTED
+  claim: KVITTERT_OK 继续链路，LAGT_PÅ_KØ 延迟重试，其他非成功状态转人工跟进并失败。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.letter-journal.task
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt
+    symbol: JournalførVedtaksbrevTask
+  origin: EXTRACTED
+  claim: 决定信归档由最多三次错误的异步任务处理。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.letter-journal.step
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt
+    symbol: JournalførVedtaksbrev
+  origin: EXTRACTED
+  claim: 决定信归档步骤为每个收件人创建外发归档，并排队文档分发任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.letter-distribute.step
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt
+    symbol: DistribuerVedtaksbrevTask
+  origin: EXTRACTED
+  claim: 决定信分发任务调用文档分发并在完成后创建处理完成任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.journal.controller
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/JournalføringController.kt
+    symbol: JournalføringController
+  origin: EXTRACTED
+  claim: 来文归档入口要求所有文档有标题，并传递 journalpostId 与 oppgaveId。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.journal.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringService.kt
+    symbol: InnkommendeJournalføringService
+  origin: EXTRACTED
+  claim: 服务可创建案件与处理、保存来文关联、更新并完成外部来文，最后完成工作任务；已完成来文是失败恢复分支。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.journal.entity
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/domene/DbJournalpost.kt
+    symbol: DbJournalpost
+  origin: EXTRACTED
+  claim: DbJournalpost 持久化处理与来文标识的关联及来文类型。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.journal.test
+  kind: TEST
+  location:
+    path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/InnkommendeJournalføringServiceTest.kt
+    testName: InnkommendeJournalføringServiceTest
+  origin: EXTRACTED
+  claim: 集成测试覆盖关联保存、首次创建处理、同案件约束及缺少接收日期失败。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.work-item.controller
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt
+    symbol: OppgaveController
+  origin: EXTRACTED
+  claim: 工作任务控制器暴露查询、分配、撤销分配与完成入口。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.work-item.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+    symbol: OppgaveService
+  origin: EXTRACTED
+  claim: 工作任务服务封装创建、更新和完成外部任务及相关业务校验。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.reconciliation.controller
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingController.kt
+    symbol: KonsistensavstemmingController
+  origin: EXTRACTED
+  claim: 手动对账与试运行创建 MANUELL 批次并排队开始任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.reconciliation.scheduler
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingScheduler.kt
+    symbol: KonsistensavstemmingScheduler
+  origin: EXTRACTED
+  claim: 每日调度器领取 LEDIG 批次为 TATT 并创建对账开始任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.reconciliation.tasks
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragStartTask.kt
+    symbol: KonsistensavstemMotOppdragStartTask and DataTask
+  origin: EXTRACTED
+  claim: 对账开始任务创建数据块任务和结束任务，数据任务发送数据后将数据块标为已发送。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.reconciliation.finish-task
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragAvsluttTask.kt
+    symbol: KonsistensavstemMotOppdragAvsluttTask
+  origin: EXTRACTED
+  claim: 结束任务在仍有未发送数据块时延迟十五分钟重试，否则发送结束消息并将批次设为 FERDIG。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.reconciliation.test
+  kind: TEST
+  location:
+    path: src/test/enhetstester/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/KonsistensavstemmingTest.kt
+    testName: KonsistensavstemmingTest
+  origin: EXTRACTED
+  claim: 测试验证数据块和任务创建、erSendt 状态以及重复执行语义。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.batch.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt
+    symbol: BatchService
+  origin: EXTRACTED
+  claim: BatchService 以事务方式创建、领取和更新对账批次。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.batch.entity
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/Batch.kt
+    symbol: Batch, KjøreStatus
+  origin: EXTRACTED
+  claim: Batch 定义 LEDIG、TATT、MANUELL、FERDIG 四种运行状态。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.rate.controller
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+    symbol: SatsendringController
+  origin: EXTRACTED
+  claim: 费率变更控制器支持单案件、批量、同步执行和可执行性检查。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.rate.task
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/task/SatsendringTask.kt
+    symbol: SatsendringTask
+  origin: EXTRACTED
+  claim: 费率变更通过最多一次错误的异步任务执行。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.rate.service
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/AutovedtakSatsendringService.kt
+    symbol: AutovedtakSatsendringService
+  origin: EXTRACTED
+  claim: 费率运行先持久化，非持续案件或开放处理会产生完成或阻塞分支，成功分支创建自动处理并排队下游执行。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.rate.entity
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/domene/Satskjøring.kt
+    symbol: Satskjøring, SatskjøringFeiltype
+  origin: EXTRACTED
+  claim: 费率运行保存案件、费率时点、开始与完成时间及具体阻塞错误类型。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.rate.schema
+  kind: MIGRATION
+  location:
+    path: src/main/resources/db/migration/V244__satstid_satskjoring.sql
+    symbol: satskjoering uniqueness and satstidspunkt
+  origin: EXTRACTED
+  claim: 迁移建立每案件和费率时点的运行唯一性并持久化费率时点。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.rate.scheduler
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/AutovedtakSatsendringScheduler.kt
+    symbol: AutovedtakSatsendringScheduler
+  origin: EXTRACTED
+  claim: 工作日周期调度按功能开关和时间窗批量排队费率变更任务。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.rate.test
+  kind: TEST
+  location:
+    path: src/test/integrasjonstester/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/AutovedtakSatsendringServiceTest.kt
+    testName: AutovedtakSatsendringServiceTest
+  origin: EXTRACTED
+  claim: 集成测试覆盖开放处理阻塞、功能开关和机器暂停成功分支。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.security
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+    symbol: TilgangService, BehandlerRolle
+  origin: EXTRACTED
+  claim: 访问服务按 SYSTEM、BESLUTTER、SAKSBEHANDLER、VEILEDER 等角色、操作类型与案件人员访问规则授权并审计。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.config
+  kind: CONFIG
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleConfig.kt
+    symbol: FeatureToggleConfig
+  origin: EXTRACTED
+  claim: 功能开关键可改变更正信函、技术性处理、费率变更排队和支付生成等业务分支。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.runtime.config
+  kind: CONFIG
+  location:
+    path: src/main/resources/application.yaml
+    symbol: Spring application configuration
+  origin: EXTRACTED
+  claim: src 内运行配置声明定时表达式、数据库、Kafka、任务和外部服务客户端参数。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.error.mapping
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    symbol: ApiExceptionHandler
+  origin: EXTRACTED
+  claim: API 异常处理器将功能、权限、数据和技术异常映射为 Ressurs 错误响应。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.kafka.producer
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    symbol: KafkaProducer
+  origin: EXTRACTED
+  claim: 决定 V2 与案件统计事件发布到配置的 Kafka 主题，并记录发布计数器。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+- id: ev.metrics
+  kind: SOURCE
+  location:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingMetrikker.kt
+    symbol: BehandlingMetrikker
+  origin: EXTRACTED
+  claim: 处理创建、类型、原因和结果以 Micrometer 计数器观测。
+  confidence: HIGH
+  reviewStatus: UNREVIEWED
+aspects:
+  batch:
+    batchDefinitions:
+    - id: batch.reconciliation
+      name: 一致性对账数据块批次
+      operationRef: op.task.reconciliation-start
+      itemIdentity: transaksjonsId plus chunkNr
+      itemContractRef: ct.task.reconciliation-data
+      processingPolicy: create one persistent data task per DataChunk and allow idempotent handler reruns
+      aggregationPolicy: finish only when every DataChunk has erSendt=true
+      ordering: start message precedes data tasks and finish message follows all sent chunks
+      checkpointRef: checkpoint.reconciliation-chunks
+      evidenceRefs:
+      - ev.reconciliation.tasks
+      - ev.reconciliation.finish-task
+      - ev.reconciliation.test
+    checkpoints:
+    - id: checkpoint.reconciliation-chunks
+      name: 数据块发送检查点
+      batchRef: batch.reconciliation
+      positionExpression: DataChunk.erSendt for every transaksjonsId and chunkNr
+      persistence: relational DataChunk records and processering tasks
+      resumePolicy: rerun only unsent data chunks; finish task waits while any remain
+      evidenceRefs:
+      - ev.reconciliation.tasks
+      - ev.reconciliation.finish-task
+    itemOutcomePolicies:
+    - id: item-policy.reconciliation
+      name: 对账数据块结果策略
+      batchRef: batch.reconciliation
+      successOutcomeRef: outcome.reconciliation.finished
+      failureErrorRefs:
+      - error.reconciliation.pending
+      continueOnFailure: true
+      retryPolicyRef: retry.reconciliation-finish
+      evidenceRefs:
+      - ev.reconciliation.tasks
+      - ev.reconciliation.finish-task
+  configuration:
+    configurationKeys:
+    - id: config.rate.enabled
+      name: 自动费率变更总开关
+      sourcePointer: FeatureToggleConfig.SATSENDRING_ENABLET
+      valueType: boolean
+      defaultValue: false
+      allowedValues:
+      - true
+      - false
+      dynamic: true
+      secret: false
+      evidenceRefs:
+      - ev.config
+      - ev.rate.scheduler
+    - id: config.rate.queue-bypass
+      name: 费率变更开放处理排队策略开关
+      sourcePointer: FeatureToggleConfig.SATSENDRING_SNIKE_I_KØEN
+      valueType: boolean
+      defaultValue: false
+      allowedValues:
+      - true
+      - false
+      dynamic: true
+      secret: false
+      evidenceRefs:
+      - ev.config
+      - ev.rate.service
+    - id: config.case-status.cron
+      name: 案件状态扫描表达式
+      sourcePointer: cron.fagsak-status-scheduler
+      valueType: cron-expression
+      defaultValue: supplied by application environment
+      dynamic: false
+      secret: false
+      evidenceRefs:
+      - ev.runtime.config
+      - ev.fagsak.scheduler
+    featureFlags:
+    - id: flag.rate.enabled
+      name: 启用自动费率变更
+      keyRef: config.rate.enabled
+      enabledBehaviorRefs:
+      - B11
+      disabledBehaviorRefs: []
+      targetingRules: StartSatsendring returns without creating tasks when disabled.
+      evidenceRefs:
+      - ev.config
+      - ev.rate.scheduler
+    - id: flag.rate.queue-bypass
+      name: 允许兼容开放处理进入机器等待
+      keyRef: config.rate.queue-bypass
+      enabledBehaviorRefs:
+      - B11
+      disabledBehaviorRefs:
+      - outcome.rate-change.blocked
+      targetingRules: Controls whether a compatible open treatment may be put on machine wait.
+      evidenceRefs:
+      - ev.config
+      - ev.rate.service
+      - ev.rate.test
+  consistency:
+    transactionScopes:
+    - id: tx.pause-treatment
+      name: 暂停处理本地事务
+      boundary: SettPåVentService transactional methods
+      operationRefs:
+      - op.behandling.pause
+      - op.behandling.update-pause
+      - op.behandling.resume
+      resourceRefs:
+      - agg.behandling
+      - agg.pause-record
+      aggregateRefs:
+      - agg.behandling
+      - agg.pause-record
+      atomicity: 本地状态更新在单个数据库事务中；外部工作任务更新不与本地数据库原子提交。
+      propagation: REQUIRED
+      evidenceRefs:
+      - ev.pause.service
+    - id: tx.incoming-journal
+      name: 来文归档本地事务
+      boundary: InnkommendeJournalføringService.journalfør transactional method
+      operationRefs:
+      - op.journal.archive
+      resourceRefs:
+      - agg.journal-link
+      - agg.behandling
+      - agg.fagsak
+      aggregateRefs:
+      - agg.journal-link
+      - agg.behandling
+      - agg.fagsak
+      atomicity: 本地关联与可选案件处理创建可回滚；外部来文和工作任务调用不可纳入同一原子事务。
+      propagation: REQUIRED
+      evidenceRefs:
+      - ev.journal.service
+    atomicityGroups:
+    - id: atomicity.journal-and-task
+      name: 来文与工作任务非原子效果组
+      memberRefs:
+      - tr.journal-link.create
+      - ix.ba-to-journal.update
+      - ix.ba-to-journal.complete
+      - ix.ba-to-oppgave.complete
+      guarantee: NON_ATOMIC
+      residualState: 外部来文可能已更新或完成，而本地事务或外部工作任务仍失败。
+      evidenceRefs:
+      - ev.journal.service
+    - id: atomicity.decision-implementation
+      name: 决定执行异步效果组
+      memberRefs:
+      - tr.behandling.approve
+      - ix.ba-to-economy.implement
+      - ix.ba-to-economy.status
+      - ix.ba-to-journal.archive-outgoing
+      - tr.behandling.finish
+      guarantee: BEST_EFFORT
+      residualState: 各持久任务提供阶段检查点；非成功支付状态保留 IVERKSETTER_VEDTAK 和人工跟进任务。
+      evidenceRefs:
+      - ev.decision.service
+      - ev.payment.task
+      - ev.payment-status.step
+      - ev.finish.step
+    idempotencyPolicies:
+    - id: idempotency.payment-command
+      name: 支付指令幂等策略
+      operationRefs:
+      - op.task.implement-payment
+      - op.external.economy.implement
+      keyExpression: behandlingId and persisted payment instruction identity
+      scope: one treatment implementation
+      duplicateOutcome: HTTP 409 from Oppdrag is treated as already implemented success.
+      evidenceRefs:
+      - ev.payment.service
+  errors:
+    errorTypes:
+    - id: error.functional-business
+      name: FunksjonellFeil 业务拒绝
+      category: BUSINESS
+      retryability: false until request or aggregate state changes
+      sourceDiscriminators:
+      - FunksjonellFeil class and concrete guard message
+      detailsContractRef: ct.error.resource
+      evidenceRefs:
+      - ev.error.mapping
+    - id: error.payment-manual
+      name: 支付确认需要人工跟进
+      category: TECHNICAL
+      retryability: false by automatic status handler after non-queued failure status
+      sourceDiscriminators:
+      - StatusFraOppdrag non-KVITTERT_OK and non-LAGT_PÅ_KØ
+      evidenceRefs:
+      - ev.payment-status.step
+    - id: error.reconciliation.pending
+      name: 对账仍有未发送数据块
+      category: RETRYABLE
+      retryability: true with PT15M delay and at most ten finish-task errors
+      sourceDiscriminators:
+      - KonsistensavstemMotOppdragAvsluttTask unsent DataChunk
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+    - id: error.journal-external
+      name: 外部来文操作失败
+      category: TECHNICAL
+      retryability: conditional on re-read journal status
+      sourceDiscriminators:
+      - InnkommendeJournalføringService external exception and journal not FERDIGSTILT
+      evidenceRefs:
+      - ev.journal.service
+    errorMappings:
+    - id: error-map.functional-api
+      name: 功能错误 API 映射
+      errorRef: error.functional-business
+      boundaryRef: ct.error.resource
+      mapping: ApiExceptionHandler returns a Ressurs functional-error response with the source status and message.
+      preservesCause: true
+      evidenceRefs:
+      - ev.error.mapping
+    - id: error-map.payment-manual
+      name: 支付状态到人工跟进
+      errorRef: error.payment-manual
+      boundaryRef: ix.ba-to-economy.status
+      mapping: Persist task status MANUELL_OPPFØLGING and stop the automatic implementation chain.
+      preservesCause: true
+      evidenceRefs:
+      - ev.payment-status.step
+    - id: error-map.journal-boundary
+      name: 来文远端异常映射
+      errorRef: error.journal-external
+      boundaryRef: ix.ba-to-journal.update
+      mapping: Re-read the journal; recover only if FERDIGSTILT, otherwise rethrow the original exception.
+      preservesCause: true
+      evidenceRefs:
+      - ev.journal.service
+    recoveryMappings:
+    - id: recovery-map.journal-completed
+      name: 已完成来文恢复映射
+      errorRefs:
+      - error.journal-external
+      recoveryRef: B09/already-completed-recovery
+      terminalOutcomeRef: outcome.journal.recovered
+      evidenceRefs:
+      - ev.journal.service
+    - id: recovery-map.reconciliation-wait
+      name: 对账数据块等待映射
+      errorRefs:
+      - error.reconciliation.pending
+      recoveryRef: B10/chunks-still-pending/wait-for-chunks
+      terminalOutcomeRef: outcome.reconciliation.pending
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+  humanWorkflow:
+    taskTypes:
+    - id: human-task.approve-decision
+      name: GodkjenneVedtak 审批任务
+      candidateRoleRefs:
+      - role.approver
+      completionOperationRefs:
+      - op.behandling.decide
+      evidenceRefs:
+      - ev.submit.service
+      - ev.security
+    - id: human-task.process-treatment
+      name: BehandleSak 处理任务
+      candidateRoleRefs:
+      - role.caseworker
+      completionOperationRefs:
+      - op.behandling.submit-decision
+      - op.behandling.dismiss
+      evidenceRefs:
+      - ev.behandling.service
+      - ev.work-item.service
+    assignmentPolicies:
+    - id: assignment.role-and-unit
+      name: 角色与处理单位分配
+      taskTypeRefs:
+      - human-task.process-treatment
+      - human-task.approve-decision
+      strategy: Oppgave service assignment constrained by task type and handling unit
+      candidateRoleRefs:
+      - role.caseworker
+      - role.approver
+      delegationAllowed: true
+      evidenceRefs:
+      - ev.work-item.controller
+      - ev.work-item.service
+      - ev.security
+    approvalPolicies:
+    - id: approval.two-person-control
+      name: 单次双人审批
+      appliesToRefs:
+      - B05
+      - B06
+      - agg.approval
+      approverRoleRefs:
+      - role.approver
+      requiredApprovals: 1
+      separationOfDuty: approver actor identity must differ from proposing caseworker identity
+      evidenceRefs:
+      - ev.submit.service
+      - ev.approval.service
+  messaging:
+    channels:
+    - id: channel.processering-task
+      name: 持久化任务通道
+      transport: processering database-backed task runner
+      address: processering_task.task_step_type
+      messageContractRefs:
+      - ct.task.payment-implementation
+      - ct.task.payment-status
+      - ct.task.reconciliation-start
+      - ct.task.reconciliation-data
+      - ct.task.rate-change
+      partitionKey: behandlingId, transaksjonsId or fagsakId depending on task type
+      evidenceRefs:
+      - ev.payment.task
+      - ev.payment-status.task
+      - ev.reconciliation.tasks
+      - ev.rate.task
+    - id: channel.decision-v2
+      name: 决定 V2 统计事件主题
+      transport: Kafka
+      address: configured vedtak V2 topic
+      messageContractRefs:
+      - ct.kafka.decision-v2
+      evidenceRefs:
+      - ev.kafka.producer
+      - ev.runtime.config
+    consumerGroups:
+    - id: consumer.processering-workers
+      name: 本服务任务处理器
+      channelRef: channel.processering-task
+      consumerServiceRefs:
+      - svc.familie-ba-sak
+      ackMode: task status is persisted after handler completion
+      evidenceRefs:
+      - ev.payment.task
+      - ev.reconciliation.tasks
+      - ev.rate.task
+    deliveryPolicies:
+    - id: delivery.processering-retry
+      name: 持久任务至少一次尝试
+      interactionRefs:
+      - ix.ba-task-payment
+      - ix.ba-task-payment-status
+      - ix.ba-task-letter-journal
+      - ix.ba-task-finish
+      - ix.ba-task-reconciliation
+      - ix.ba-task-rate-change
+      guarantee: AT_LEAST_ONCE
+      ordering: explicit task onCompletion dependencies form the local chain; no global ordering is claimed
+      deduplicationRef: idempotency.payment-command
+      retryPolicyRef: retry.payment-status
+      evidenceRefs:
+      - ev.payment.task
+      - ev.payment-status.task
+      - ev.reconciliation.tasks
+      - ev.finish.task
+  observability:
+    signals:
+    - id: signal.treatment-counts
+      name: 处理创建与结果计数器
+      kind: METRIC
+      sourceRefs:
+      - svc.familie-ba-sak
+      - B02
+      - tr.behandling.create
+      - tr.behandling.finish
+      signalName: BehandlingMetrikker counters by automatic/manual type cause and result
+      attributes:
+      - behandlingType
+      - automatisk
+      - behandlingÅrsak
+      - behandlingsresultat
+      evidenceRefs:
+      - ev.metrics
+    - id: signal.rate-change
+      name: 费率变更结果计数器
+      kind: METRIC
+      sourceRefs:
+      - B11
+      - agg.rate-run
+      signalName: satsendring.allerede.utfort, satsendring.iverksatt, satsendring.ignorert.aapenbehandling
+      attributes:
+      - result branch
+      evidenceRefs:
+      - ev.rate.service
+    - id: signal.decision-v2-published
+      name: 决定 V2 发布计数器
+      kind: METRIC
+      sourceRefs:
+      - ct.kafka.decision-v2
+      - svc.familie-ba-sak
+      signalName: KafkaProducer vedtakV2 counter
+      evidenceRefs:
+      - ev.kafka.producer
+    - id: signal.secure-access-log
+      name: 受保护访问审计日志
+      kind: AUDIT
+      sourceRefs:
+      - policy.treatment-access
+      - svc.familie-ba-sak
+      signalName: TilgangService secure audit log
+      correlationKey: actor identity and person or fagsak identity
+      evidenceRefs:
+      - ev.security
+    auditEvents:
+    - id: audit.treatment-access
+      name: 人员与案件访问审计
+      eventName: treatment-access-checked
+      actorRef: actor.caseworker
+      action: validate role and person or case access before protected operation
+      objectRefs:
+      - agg.fagsak
+      - agg.behandling
+      requiredFields:
+      - actor identity
+      - operation
+      - person or fagsak identity
+      - allow or deny
+      evidenceRefs:
+      - ev.security
+  projections:
+    readModels:
+    - id: projection.extended-treatment
+      name: 扩展处理视图
+      ownerServiceRef: svc.familie-ba-sak
+      identityFields:
+      - behandlingId
+      sourceRefs:
+      - agg.fagsak
+      - agg.behandling
+      - agg.pause-record
+      - agg.approval
+      - agg.vedtak
+      - agg.journal-link
+      refreshTriggers:
+      - tr.behandling.create
+      - tr.behandling.pause
+      - tr.behandling.resume
+      - tr.behandling.submit
+      - tr.behandling.approve
+      - tr.behandling.reject
+      - tr.behandling.finish
+      - tr.behandling.dismiss
+      contractRef: ct.behandling.new
+      evidenceRefs:
+      - ev.http.entrypoints
+      - ev.behandling.controller
+    - id: projection.case-search
+      name: 专业案件查询视图
+      ownerServiceRef: svc.familie-ba-sak
+      identityFields:
+      - fagsakId
+      sourceRefs:
+      - agg.fagsak
+      - agg.behandling
+      refreshTriggers:
+      - tr.fagsak.create
+      - tr.fagsak.mark-running
+      - tr.fagsak.close-after-treatment
+      - tr.fagsak.close-expired
+      - tr.behandling.create
+      - tr.behandling.finish
+      evidenceRefs:
+      - ev.http.entrypoints
+      - ev.fagsak.service
+  resilience:
+    retryPolicies:
+    - id: retry.payment-status
+      name: 支付状态任务重试
+      maxAttempts: 100
+      backoff: PT1M during first hour then PT15M for LAGT_PÅ_KØ
+      retryOn:
+      - queued payment status
+      - retryable task exceptions
+      exhaustedOutcomeRef: outcome.implementation.manual
+      idempotencyPolicyRef: idempotency.payment-command
+      evidenceRefs:
+      - ev.payment-status.task
+      - ev.payment-status.step
+    - id: retry.reconciliation-finish
+      name: 对账结束任务重试
+      maxAttempts: 10
+      backoff: PT15M while unsent chunks remain
+      retryOn:
+      - DataChunk erSendt is false
+      exhaustedOutcomeRef: outcome.reconciliation.pending
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+    - id: retry.standard-task-three
+      name: 常规外部效果任务重试
+      maxAttempts: 3
+      backoff: processering default backoff
+      retryOn:
+      - technical task failure
+      evidenceRefs:
+      - ev.payment.task
+      - ev.letter-journal.task
+      - ev.finish.task
+    fallbacks:
+    - id: fallback.journal-already-completed
+      name: 来文已完成恢复
+      triggerConditions: 外部更新或完成失败后，重新查询来文状态为 FERDIGSTILT。
+      actionRef: op.external.oppgave.complete
+      resultSemantics: 将外部来文视为已成功完成，并补做关联工作任务完成。
+      degradedOutcomeRef: outcome.journal.recovered
+      evidenceRefs:
+      - ev.journal.service
+  rules:
+    rules:
+    - id: rule.case.no-current-payment
+      name: 案件无当前或未来支付
+      condition: 最新有效决定不存在覆盖当前月份或未来月份的支付期间。
+      result: LØPENDE 案件应迁移为 AVSLUTTET；否则保持 LØPENDE。
+      inputRefs:
+      - agg.fagsak
+      - agg.vedtak
+      outputRefs:
+      - tr.fagsak.close-expired
+      evidenceRefs:
+      - ev.fagsak.service
+      - ev.finish.step
+    - id: rule.rate.open-treatment
+      name: 开放处理与费率变更兼容性
+      condition: 存在活动处理时，处理必须可按配置安全进入机器等待。
+      result: 允许创建自动费率处理，或保存具体阻塞 SatskjøringFeiltype。
+      inputRefs:
+      - agg.behandling
+      - flag.rate.queue-bypass
+      outputRefs:
+      - tr.rate-run.complete
+      - tr.rate-run.block
+      evidenceRefs:
+      - ev.rate.service
+      - ev.config
+      - ev.rate.test
+    - id: rule.decision.complete-basis
+      name: 提交决定基础完整性
+      condition: 收件人、资格评估、派生结果和处理步骤全部满足提交要求。
+      result: 建立 PROPOSED 双人控制并进入 FATTER_VEDTAK，否则返回功能性错误。
+      inputRefs:
+      - agg.behandling
+      - agg.vedtak
+      outputRefs:
+      - tr.approval.propose
+      - tr.behandling.submit
+      evidenceRefs:
+      - ev.submit.service
+  security:
+    actors:
+    - id: actor.caseworker
+      name: 案件处理人
+      kind: HUMAN
+      roleRefs:
+      - role.caseworker
+      credentialType: Azure AD claims
+      evidenceRefs:
+      - ev.security
+    - id: actor.approver
+      name: 决定审批人
+      kind: HUMAN
+      roleRefs:
+      - role.approver
+      credentialType: Azure AD claims
+      evidenceRefs:
+      - ev.security
+      - ev.approval.service
+    - id: actor.system
+      name: 系统任务身份
+      kind: SYSTEM
+      roleRefs:
+      - role.system
+      evidenceRefs:
+      - ev.security
+    roles:
+    - id: role.caseworker
+      name: SAKSBEHANDLER
+      permissionRefs:
+      - permission.edit-treatment
+      - permission.pause-treatment
+      evidenceRefs:
+      - ev.security
+    - id: role.approver
+      name: BESLUTTER
+      permissionRefs:
+      - permission.decide-treatment
+      evidenceRefs:
+      - ev.security
+    - id: role.system
+      name: SYSTEM
+      permissionRefs:
+      - permission.run-automation
+      evidenceRefs:
+      - ev.security
+    permissions:
+    - id: permission.edit-treatment
+      name: 编辑案件处理
+      action: create and update treatment facts
+      operationRefs:
+      - op.behandling.create
+      - op.behandling.submit-decision
+      - op.behandling.dismiss
+      aggregateRefs:
+      - agg.behandling
+      evidenceRefs:
+      - ev.security
+    - id: permission.pause-treatment
+      name: 暂停与恢复处理
+      action: pause update pause and resume treatment
+      operationRefs:
+      - op.behandling.pause
+      - op.behandling.update-pause
+      - op.behandling.resume
+      aggregateRefs:
+      - agg.behandling
+      - agg.pause-record
+      evidenceRefs:
+      - ev.security
+    - id: permission.decide-treatment
+      name: 审批决定
+      action: approve or reject a proposed decision
+      operationRefs:
+      - op.behandling.decide
+      aggregateRefs:
+      - agg.behandling
+      - agg.approval
+      - agg.vedtak
+      evidenceRefs:
+      - ev.security
+      - ev.approval.service
+    - id: permission.run-automation
+      name: 执行系统自动链
+      action: run scheduled and task operations
+      operationRefs:
+      - op.task.implement-payment
+      - op.task.poll-payment-status
+      - op.task.reconciliation-start
+      - op.task.reconciliation-data
+      - op.task.reconciliation-finish
+      - op.task.rate-change
+      aggregateRefs:
+      - agg.behandling
+      - agg.reconciliation-batch
+      - agg.rate-run
+      evidenceRefs:
+      - ev.security
+    policies:
+    - id: policy.treatment-access
+      name: 案件与人员访问策略
+      effect: ALLOW
+      subjectRefs:
+      - actor.caseworker
+      - actor.approver
+      condition: 身份具有所需最低角色，并通过目标人员和案件的访问校验。
+      operationRefs:
+      - op.behandling.create
+      - op.behandling.pause
+      - op.behandling.resume
+      - op.behandling.submit-decision
+      - op.behandling.decide
+      - op.behandling.dismiss
+      aggregateRefs:
+      - agg.fagsak
+      - agg.behandling
+      evidenceRefs:
+      - ev.security
+    - id: policy.separation-of-duty
+      name: 双人审批职责分离
+      effect: DENY
+      subjectRefs:
+      - actor.approver
+      condition: 当前审批人标识等于 Totrinnskontroll.saksbehandlerId。
+      operationRefs:
+      - op.behandling.decide
+      aggregateRefs:
+      - agg.approval
+      priority: 100
+      evidenceRefs:
+      - ev.security
+      - ev.approval.service
+    trustBoundaries:
+    - id: trust.external-services
+      name: 本服务到外部业务服务
+      sourceZone: familie-ba-sak process
+      targetZone: Oppgave Journal archive and Oppdrag services
+      interactionRefs:
+      - ix.ba-to-oppgave.complete
+      - ix.ba-to-journal.update
+      - ix.ba-to-journal.complete
+      - ix.ba-to-economy.implement
+      - ix.ba-to-economy.status
+      requiredControls:
+      - service credentials
+      - authorization
+      - secure logging
+      evidenceRefs:
+      - ev.security
+      - ev.journal.service
+      - ev.payment.service
+  temporal:
+    clocks:
+    - id: clock.system
+      name: 应用系统时钟
+      kind: SYSTEM
+      zone: application default zone
+      controllableInTests: true
+      evidenceRefs:
+      - ev.pause.service
+      - ev.pause.test
+    temporalRules:
+    - id: temporal-rule.pause-deadline
+      name: 人工暂停期限规则
+      expression: frist is not before LocalDate.now(clock)
+      clockRef: clock.system
+      appliesToRefs:
+      - op.behandling.pause
+      - op.behandling.update-pause
+      - inv.pause.future-deadline
+      boundaryCases:
+      - today is allowed
+      - past date is rejected
+      evidenceRefs:
+      - ev.pause.validation
+      - ev.pause.test
+    - id: temporal-rule.payment-status-retry
+      name: 支付排队状态延迟
+      expression: LAGT_PÅ_KØ retries after PT1M during the first hour and PT15M thereafter
+      clockRef: clock.system
+      appliesToRefs:
+      - op.task.poll-payment-status
+      - B07/payment-queued/wait-payment-retry
+      evidenceRefs:
+      - ev.payment-status.step
+    timers:
+    - id: timer.payment-status
+      name: 支付状态重试计时器
+      startCondition: Oppdrag status is LAGT_PÅ_KØ
+      duration: PT1M or PT15M depending on task age
+      expiryActionRef: op.task.poll-payment-status
+      clockRef: clock.system
+      persistence: processering task next execution time
+      evidenceRefs:
+      - ev.payment-status.step
+      - ev.payment-status.task
+    - id: timer.reconciliation-finish
+      name: 对账结束等待计时器
+      startCondition: at least one DataChunk has erSendt=false
+      duration: PT15M
+      expiryActionRef: op.task.reconciliation-finish
+      clockRef: clock.system
+      persistence: processering task next execution time
+      evidenceRefs:
+      - ev.reconciliation.finish-task
+    deadlines:
+    - id: deadline.pause-record
+      name: 暂停恢复截止日
+      appliesToRefs:
+      - agg.pause-record
+      - op.schedule.resume-paused
+      dueExpression: SettPåVent.frist is reached before the daily resume scan
+      escalationRef: op.schedule.resume-paused
+      evidenceRefs:
+      - ev.pause.scheduler
+      - ev.pause.service
+  testing:
+    fixtures:
+    - id: fixture.treatment-under-investigation
+      name: 可暂停调查处理
+      aggregateStates:
+        agg.behandling: UTREDES
+      identityBindings:
+        behandlingId: same across treatment pause record and work item
+      creationMode: DIRECT
+      evidenceRefs:
+      - ev.pause.test
+    - id: fixture.pending-decision
+      name: 待审批决定
+      aggregateStates:
+        agg.behandling: FATTER_VEDTAK
+        agg.approval: PROPOSED
+        agg.vedtak: DRAFT
+      identityBindings:
+        behandlingId: same across approval treatment and decision
+      creationMode: DIRECT
+      evidenceRefs:
+      - ev.decision.test
+    - id: fixture.reconciliation-batch
+      name: 待运行对账批次
+      aggregateStates:
+        agg.reconciliation-batch: LEDIG
+        agg.reconciliation-chunk: PENDING
+      identityBindings:
+        transaksjonsId: same across start data and finish tasks
+      creationMode: DIRECT
+      evidenceRefs:
+      - ev.reconciliation.test
+    - id: fixture.incoming-journal
+      name: 待归档来文
+      aggregateStates:
+        agg.external-journalpost: ANY
+        agg.external-work-item: OPEN
+      identityBindings:
+        journalpostId: request and local link
+        oppgaveId: request and external task
+      creationMode: DIRECT
+      evidenceRefs:
+      - ev.journal.test
+    testCases:
+    - id: test.pause-and-resume
+      name: 暂停与恢复状态迁移
+      subjectRefs:
+      - B03
+      - B04
+      - tr.behandling.pause
+      - tr.behandling.resume
+      fixtureRefs:
+      - fixture.treatment-under-investigation
+      steps:
+      - pause a UTREDES treatment with future deadline
+      - assert SATT_PÅ_VENT
+      - resume it
+      - assert UTREDES and inactive pause
+      oracle: treatment state pause active flag and updated work-item deadline
+      evidenceRefs:
+      - ev.pause.test
+    - id: test.decision-branches
+      name: 决定批准与驳回分支
+      subjectRefs:
+      - B06
+      - tr.behandling.approve
+      - tr.behandling.reject
+      fixtureRefs:
+      - fixture.pending-decision
+      steps:
+      - approve and assert implementation step
+      - reject and assert return to submit step
+      oracle: next step treatment state approval result and decision draft lifecycle
+      evidenceRefs:
+      - ev.decision.test
+    - id: test.incoming-journal
+      name: 来文关联与校验
+      subjectRefs:
+      - B09
+      - tr.journal-link.create
+      fixtureRefs:
+      - fixture.incoming-journal
+      steps:
+      - archive valid journal request
+      - assert links
+      - exercise missing received date and cross-case validation
+      oracle: local links external calls and functional errors
+      evidenceRefs:
+      - ev.journal.test
+    - id: test.reconciliation-chunks
+      name: 对账数据块状态
+      subjectRefs:
+      - B10
+      - tr.chunk.send
+      - tr.batch.finish-from-claimed
+      fixtureRefs:
+      - fixture.reconciliation-batch
+      steps:
+      - create chunk tasks
+      - send data chunks
+      - rerun handlers
+      - finish after all chunks are sent
+      oracle: task counts erSendt flags and final batch status
+      evidenceRefs:
+      - ev.reconciliation.test
+    coverageClaims:
+    - id: coverage.pause-transitions
+      name: 暂停迁移与失败判别覆盖
+      testCaseRefs:
+      - test.pause-and-resume
+      subjectRefs:
+      - B03
+      - B04
+      dimension: STATE_TRANSITION
+      status: COVERED
+      sourceDiscriminator: SettPåVentServiceTest
+      evidenceRefs:
+      - ev.pause.test
+    - id: coverage.decision-outcomes
+      name: 审批主要结果覆盖
+      testCaseRefs:
+      - test.decision-branches
+      subjectRefs:
+      - B06
+      dimension: OUTCOME_ASSERTED
+      status: COVERED
+      sourceDiscriminator: BeslutteVedtakTest
+      evidenceRefs:
+      - ev.decision.test
+    - id: coverage.journal-required-flow
+      name: 来文本地关联路径覆盖
+      testCaseRefs:
+      - test.incoming-journal
+      subjectRefs:
+      - B09
+      dimension: REQUIRED_FLOW
+      status: PARTIAL
+      sourceDiscriminator: external partial failure ordering is not fully asserted
+      evidenceRefs:
+      - ev.journal.test
+    - id: coverage.reconciliation-state
+      name: 对账数据块状态覆盖
+      testCaseRefs:
+      - test.reconciliation-chunks
+      subjectRefs:
+      - B10
+      dimension: STATE_TRANSITION
+      status: COVERED
+      sourceDiscriminator: KonsistensavstemmingTest
+      evidenceRefs:
+      - ev.reconciliation.test
+modelAssessment:
+  profileCoverage:
+  - profile: security
+    status: ENABLED
+    reason: 角色层级、人员/案件访问与双人职责分离直接改变操作是否允许。
+    evidenceRefs:
+    - ev.security
+    - ev.approval.service
+  - profile: contract-evolution
+    status: UNKNOWN
+    reason: src 内存在 V2 事件命名和数据库迁移，但没有权威线契约版本、兼容窗口或消费者兼容策略。
+    evidenceRefs:
+    - ev.kafka.producer
+    - ev.rate.schema
+  - profile: consistency
+    status: ENABLED
+    reason: 本地事务与外部来文、工作任务和支付效果非原子，且支付 409 具有显式幂等语义。
+    evidenceRefs:
+    - ev.pause.service
+    - ev.journal.service
+    - ev.payment.service
+  - profile: saga
+    status: UNKNOWN
+    reason: src 证明持久任务编排，但没有显式 saga 身份、补偿策略或独立 saga 状态对象来确认 saga 语义。
+    evidenceRefs:
+    - ev.payment.task
+    - ev.payment-status.task
+    - ev.finish.task
+  - profile: temporal
+    status: ENABLED
+    reason: 暂停期限、每日恢复、支付状态延迟和对账结束延迟均影响行为终态。
+    evidenceRefs:
+    - ev.pause.validation
+    - ev.pause.scheduler
+    - ev.payment-status.step
+    - ev.reconciliation.finish-task
+  - profile: messaging
+    status: ENABLED
+    reason: 数据库持久任务通道承担决定执行、对账和费率变更编排，且决定 V2 发布到 Kafka。
+    evidenceRefs:
+    - ev.payment.task
+    - ev.reconciliation.tasks
+    - ev.rate.task
+    - ev.kafka.producer
+  - profile: resilience
+    status: ENABLED
+    reason: 任务最大错误次数、动态退避与已完成来文恢复分支是源代码中的显式控制流。
+    evidenceRefs:
+    - ev.payment-status.task
+    - ev.payment-status.step
+    - ev.reconciliation.finish-task
+    - ev.journal.service
+  - profile: deployment
+    status: UNKNOWN
+    reason: src 内只有应用配置，没有可证明环境拓扑、实例数、区域、网关或故障切换的部署描述符。
+    evidenceRefs:
+    - ev.runtime.config
+  - profile: configuration
+    status: ENABLED
+    reason: 功能开关和定时表达式改变费率变更及案件状态扫描行为。
+    evidenceRefs:
+    - ev.config
+    - ev.runtime.config
+    - ev.rate.service
+  - profile: human-workflow
+    status: ENABLED
+    reason: BehandleSak 与 GodkjenneVedtak 工作任务、角色候选人与双人审批规则构成人工工作流。
+    evidenceRefs:
+    - ev.submit.service
+    - ev.work-item.service
+    - ev.approval.service
+  - profile: data-governance
+    status: UNKNOWN
+    reason: src 使用人员标识和安全日志，但没有权威数据分类、处理目的、保留期限或地域政策。
+    evidenceRefs:
+    - ev.security
+    - ev.fagsak.entity
+  - profile: observability
+    status: ENABLED
+    reason: 处理、费率变更和 Kafka 发布具有业务计数器，访问控制具有安全审计日志。
+    evidenceRefs:
+    - ev.metrics
+    - ev.rate.service
+    - ev.kafka.producer
+    - ev.security
+  - profile: test-coverage
+    status: ENABLED
+    reason: src/test 中的单元与集成测试明确断言关键迁移、结果与失败判别。
+    evidenceRefs:
+    - ev.pause.test
+    - ev.decision.test
+    - ev.journal.test
+    - ev.reconciliation.test
+    - ev.rate.test
+  - profile: rules
+    status: ENABLED
+    reason: 持续支付判断、费率开放处理兼容性与决定基础完整性是可复用业务规则。
+    evidenceRefs:
+    - ev.fagsak.service
+    - ev.rate.service
+    - ev.submit.service
+  - profile: behavior-composition
+    status: NOT_APPLICABLE
+    reason: 当前可读模型展开具体状态链，没有发现由源码显式调用的可复用 BusinessBehavior 单元。
+    evidenceRefs: []
+  - profile: batch
+    status: ENABLED
+    reason: 一致性对账按 DataChunk 处理并以 erSendt 检查点聚合批次完成条件。
+    evidenceRefs:
+    - ev.reconciliation.tasks
+    - ev.reconciliation.finish-task
+    - ev.reconciliation.test
+  - profile: errors
+    status: ENABLED
+    reason: 功能错误、支付人工跟进、对账延迟和来文远端恢复具有可复用判别与边界映射。
+    evidenceRefs:
+    - ev.error.mapping
+    - ev.payment-status.step
+    - ev.reconciliation.finish-task
+    - ev.journal.service
+  - profile: projections
+    status: ENABLED
+    reason: 扩展处理与案件搜索是由多个聚合组合的读取视图，而不是独立生命周期聚合。
+    evidenceRefs:
+    - ev.http.entrypoints
+    - ev.behandling.controller
+    - ev.fagsak.service
+  - profile: evolution
+    status: UNKNOWN
+    reason: 仅允许读取 src，缺少先前 DSL 修订、稳定 ID 迁移记录和模型评审历史。
+    evidenceRefs: []
+  - profile: quality
+    status: UNKNOWN
+    reason: src 内没有可验证的性能、可用性、合规或其他非功能目标及测量阈值。
+    evidenceRefs: []
+  - profile: custom-entrypoints
+    status: NOT_APPLICABLE
+    reason: 已识别入口均可用 HTTP、事件消费者、计划任务或持久任务处理器表达。
+    evidenceRefs: []
+  concerns:
+  - id: concern.aggregate-state-chains
+    category: aggregate-state-chains
+    status: REPRESENTED
+    summary: Fagsak、Behandling、暂停、双人控制、决定、来文关联、对账批次/数据块和费率运行的核心迁移均在目录与 12 条行为路径中显式排序。
+    evidenceRefs:
+    - ev.fagsak.entity
+    - ev.behandling.entity
+    - ev.pause.entity
+    - ev.approval.service
+    - ev.batch.entity
+    - ev.rate.entity
+  - id: concern.cross-service-effects
+    category: cross-service-effects
+    status: REPRESENTED
+    summary: 工作任务、来文与经济系统调用记录了调用方、被调用方、顺序、相关标识、非原子残留状态和恢复分支。
+    evidenceRefs:
+    - ev.work-item.service
+    - ev.journal.service
+    - ev.payment.service
+  - id: concern.async-terminal-states
+    category: async-terminal-states
+    status: REPRESENTED
+    summary: ACCEPTED、成功、业务失败与部分失败明确区分排队、完成、延迟重试和人工跟进终态。
+    evidenceRefs:
+    - ev.payment-status.step
+    - ev.reconciliation.finish-task
+    - ev.finish.step
+  - id: concern.src-only-boundary
+    category: source-boundary
+    status: REPRESENTED
+    summary: 所有证据位置均在 src/ 下；外部实现只按当前客户端可观察状态建模。
+    evidenceRefs:
+    - ev.application
+  - id: concern.secondary-entrypoints
+    category: secondary-entrypoints
+    status: PARTIAL
+    summary: 索引覆盖核心变更入口和相关查询，但未逐项展开 src 中所有辅助管理、EØS、事件和低频任务入口。
+    evidenceRefs:
+    - ev.http.entrypoints
+    - ev.application
+  - id: concern.secondary-domain-chains
+    category: secondary-domain-chains
+    status: PARTIAL
+    summary: 本次以案件、处理、决定执行、来文、对账和费率变更为核心；资格期间、EØS、出生事件、追偿等次级聚合未生成完整行为链。
+    evidenceRefs:
+    - ev.behandling.step-controller
+    - ev.http.entrypoints
+  - id: concern.external-internals
+    category: cross-repository-evidence
+    status: UNKNOWN
+    summary: Oppgave、Journal archive 与 Oppdrag 的服务端事务、幂等存储和内部状态机不在允许的 src 范围内。
+    evidenceRefs:
+    - ev.work-item.service
+    - ev.journal.service
+    - ev.payment.service
+  unmodeledContent:
+  - id: gap.secondary-entrypoint-inventory
+    category: secondary-entrypoints
+    observedFact: src 中还存在未逐项录入的辅助控制器、事件入口、任务处理器和计划任务。
+    reason: 本次可读模型聚焦会改变核心聚合生命周期的主干入口；次级入口只在源码扫描层面确认。
+    impact: 生成文档不能作为整个服务每一个端点和任务类型的穷尽式接口清单。
+    recommendedAction: 下一轮按控制器、TaskStepBeskrivelse、Scheduled 和消费者注解生成完整操作目录，再筛选新增状态链。
+    priority: MEDIUM
+    evidenceRefs:
+    - ev.http.entrypoints
+    - ev.application
+  - id: gap.secondary-domain-behaviors
+    category: secondary-domain-chains
+    observedFact: 资格期间、EØS 计算、出生事件、追偿和多种文档操作含有业务变更代码，但未在本次 12 条主链中逐项展开。
+    reason: 本次按核心案件生命周期、决定执行与三个独立批量/集成流程划定可读主模型。
+    impact: 针对这些次级域生成测试时，仍需回到 src 补提其聚合、迁移和失败结果。
+    recommendedAction: 按次级域分别增加聚合目录和行为文件，并复用当前证据与剖面 ID。
+    priority: HIGH
+    evidenceRefs:
+    - ev.behandling.step-controller
+    - ev.http.entrypoints
+  unsupportedExpectedCapabilities: []
+  unresolvedQuestions:
+  - id: question.task-delivery-guarantee
+    question: processering 运行时在数据库提交、工作进程崩溃和重放时能否保证恰好一次效果？
+    affectedDecision: 是否可将任务投递策略从 AT_LEAST_ONCE 提升为 EXACTLY_ONCE_EFFECT，并补充通用去重策略。
+    evidenceNeeded: src 范围外的 processering 库实现或当前服务内等价的去重集成测试。
+  - id: question.personal-data-policy
+    question: 人员标识、来文与安全日志的分类、保留期限和允许目的是什么？
+    affectedDecision: 是否以及如何启用 data-governance 剖面。
+    evidenceNeeded: src 内权威政策、schema 注解或保留清理实现；当前均未发现。
+  - id: question.runtime-topology
+    question: 各环境的实例、区域、数据库、Kafka 与外部路由拓扑是什么？
+    affectedDecision: 是否以及如何启用 deployment 剖面与跨区故障语义。
+    evidenceNeeded: src 内部署描述符或运行时清单；当前仅有应用参数。

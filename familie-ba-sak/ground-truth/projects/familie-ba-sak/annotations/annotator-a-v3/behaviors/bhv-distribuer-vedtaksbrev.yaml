@@ -1,0 +1,246 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-distribuer-vedtaksbrev",
+    "projectRef": "familie-ba-sak",
+    "name": "Distribuer vedtaksbrev",
+    "goal": "Distribute an applicant decision letter and advance the treatment to finalization.",
+    "triggers": [
+      {
+        "operationRef": "op.task-handler.distribuer-dokument-task.do-task",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask"
+        ]
+      },
+      {
+        "operationRef": "op.task-handler.distribuer-vedtaksbrev-task.do-task",
+        "role": "ALTERNATIVE_ENTRYPOINT",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-distribute-decision-letter",
+        "kind": "MAIN",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "DISTRIBUER_VEDTAKSBREV"
+        },
+        "steps": [
+          {
+            "id": "validate-distribution-shape",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+            ]
+          },
+          {
+            "id": "distribute-letter",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-distribute-decision-letter",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt#prøvDistribuerBrevOgLoggHendelseFraBehandling"
+            ]
+          },
+          {
+            "id": "persist-finalization-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-distribution-create-finalize-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#opprettTask"
+            ]
+          },
+          {
+            "id": "advance-to-finalization",
+            "kind": "TRANSITION",
+            "stateRef": "step",
+            "stateMutationRef": "sm-step-distribute-to-finish",
+            "from": "DISTRIBUER_VEDTAKSBREV",
+            "to": "FERDIGSTILLE_BEHANDLING",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "complete-task",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "FERDIGSTILLE_BEHANDLING"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+        ]
+      },
+      {
+        "id": "sc-distribute-manual-non-decision-letter",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "DISTRIBUER_VEDTAKSBREV"
+        },
+        "steps": [
+          {
+            "id": "detect-manual-non-decision-letter",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask"
+            ]
+          },
+          {
+            "id": "distribute-letter",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-distribute-decision-letter",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt#prøvDistribuerBrevOgLoggHendelseFraBehandling"
+            ]
+          },
+          {
+            "id": "return-without-step-handling",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "DISTRIBUER_VEDTAKSBREV"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+        ]
+      },
+      {
+        "id": "sc-reject-unsupported-distribution-shape",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "DISTRIBUER_VEDTAKSBREV"
+        },
+        "steps": [
+          {
+            "id": "validate-supported-shape",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask"
+            ]
+          },
+          {
+            "id": "throw-unsupported-combination",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "DISTRIBUER_VEDTAKSBREV"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-decision-letter",
+        "condition": "The DTO represents a non-manual decision letter with a treatment id.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-distribute-decision-letter"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+        ]
+      },
+      {
+        "id": "br-manual-non-decision",
+        "condition": "The DTO is manually sent and its template is not a decision letter.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-distribute-manual-non-decision-letter"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+        ]
+      },
+      {
+        "id": "br-unsupported",
+        "condition": "Manual/decision-letter flags and treatment id match none of the supported shapes.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-reject-unsupported-distribution-shape"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#DistribuerDokumentTask.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTask.kt#DistribuerVedtaksbrevTask.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/DistribuerVedtaksbrev.kt#utførStegOgAngiNeste",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterDistribuerVedtaksbrev"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

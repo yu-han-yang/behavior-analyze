@@ -1,0 +1,86 @@
+behavior:
+  id: B03
+  name: 暂停调查中的处理
+  goal: 将可暂停处理置于人工等待状态，同时保存等待期限并延长相关工作任务。
+  trigger: op.behandling.pause
+  services: [svc.familie-ba-sak, svc.oppgave]
+  aggregates: [agg.behandling, agg.pause-record]
+  initialState: {agg.behandling: UTREDES}
+
+  chain:
+    - id: validate-pause
+      require:
+        condition: 处理处于 UTREDES、期限不早于今天且不存在活动暂停记录。
+        aggregate: agg.behandling
+        invariant: inv.behandling.editable
+      evidence: [ev.pause.validation, ev.pause.service]
+    - id: create-pause-record
+      transition:
+        ref: tr.pause-record.create
+        aggregate: agg.pause-record
+        from: ABSENT
+        to: ACTIVE
+        operation: op.behandling.pause
+        effect: 保存活动暂停原因与截止日期。
+      evidence: [ev.pause.service, ev.pause.entity]
+    - id: pause-treatment
+      transition:
+        ref: tr.behandling.pause
+        aggregate: agg.behandling
+        from: UTREDES
+        to: SATT_PÅ_VENT
+        operation: op.behandling.pause
+        effect: 将处理状态改为人工等待。
+      evidence: [ev.pause.service]
+    - invoke:
+        operation: op.external.oppgave.update
+        interaction: ix.ba-to-oppgave.update
+        purpose: 将未完成工作任务期限至少延长到暂停期限。
+      evidence: [ev.pause.service, ev.work-item.service]
+    - return: outcome.pause.active
+      evidence: [ev.pause.controller]
+
+  alternatives:
+    - id: pause-rejected
+      name: 暂停前置条件不满足
+      when: 处理不是 UTREDES、已有活动暂停或期限已过去。
+      chain:
+        - id: validate-pause-failure
+          require:
+            condition: 必须满足状态、唯一活动暂停和期限规则。
+            aggregate: agg.behandling
+            invariant: inv.behandling.editable
+          evidence: [ev.pause.validation, ev.pause.test]
+        - return: outcome.pause.rejected
+          evidence: [ev.pause.validation, ev.error.mapping]
+
+  outcomes:
+    - id: outcome.pause.active
+      kind: SUCCESS
+      paths: [main]
+      result: 暂停记录已激活，处理进入等待状态。
+      observable: 查询处理返回 SATT_PÅ_VENT 与等待期限。
+      finalState: {agg.behandling: SATT_PÅ_VENT, agg.pause-record: ACTIVE}
+      evidence: [ev.pause.service, ev.pause.test]
+    - id: outcome.pause.rejected
+      kind: BUSINESS_FAILURE
+      paths: [pause-rejected]
+      result: 处理和暂停记录均未改变。
+      observable: API 返回具体 FunksjonellFeil。
+      finalState: {agg.behandling: UTREDES}
+      failure:
+        failingStep: validate-pause-failure
+        discriminator: SettPåVentUtils validation failure
+        condition: 状态、期限或活动暂停唯一性条件不满足。
+        violatedRule: 只有符合期限规则且未暂停的 UTREDES 处理可人工暂停。
+      evidence: [ev.pause.validation, ev.pause.test]
+
+  bindings:
+    - id: binding.pause-deadline
+      from: trigger.request.frist
+      to: create-pause-record.aggregate.frist
+      meaning: 暂停记录与外部任务延期使用同一截止日期。
+      evidence: [ev.pause.controller, ev.pause.service]
+  invariants: [inv.behandling.editable, inv.pause.future-deadline]
+  evidence: [ev.pause.controller, ev.pause.service, ev.pause.validation, ev.pause.test]
+  confidence: HIGH

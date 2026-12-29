@@ -1,0 +1,181 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.decide-treatment",
+    "projectRef": "familie-ba-sak",
+    "name": "Approve or reject treatment",
+    "goal": "Record the two-step decision and move the treatment either to implementation or back to investigation.",
+    "trigger": {
+      "operationRef": "op.http.behandling-steg-controller.iverksett-vedtak",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "approved",
+        "kind": "MAIN",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "control": {
+            "aggregateRef": "Totrinnskontroll",
+            "instanceRef": "currentTwoStepControl",
+            "stateDimension": "decisionStatus"
+          }
+        },
+        "initialState": {
+          "treatment": "FATTER_VEDTAK",
+          "control": "PENDING"
+        },
+        "steps": [
+          {
+            "id": "approve-control",
+            "kind": "TRANSITION",
+            "stateRef": "control",
+            "stateMutationRef": "sm-two-step-approve-decision-status",
+            "from": "PENDING",
+            "to": "APPROVED",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+            ]
+          },
+          {
+            "id": "move-to-implementation",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-approve-status",
+            "from": "FATTER_VEDTAK",
+            "to": "IVERKSETTER_VEDTAK",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+            ]
+          },
+          {
+            "id": "schedule-approved-follow-up",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-decide-follow-up-tasks",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "IVERKSETTER_VEDTAK",
+          "control": "APPROVED"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+        ]
+      },
+      {
+        "id": "rejected",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "control": {
+            "aggregateRef": "Totrinnskontroll",
+            "instanceRef": "currentTwoStepControl",
+            "stateDimension": "decisionStatus"
+          }
+        },
+        "initialState": {
+          "treatment": "FATTER_VEDTAK",
+          "control": "PENDING"
+        },
+        "steps": [
+          {
+            "id": "reject-control",
+            "kind": "TRANSITION",
+            "stateRef": "control",
+            "stateMutationRef": "sm-two-step-reject-decision-status",
+            "from": "PENDING",
+            "to": "REJECTED",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+            ]
+          },
+          {
+            "id": "return-to-investigation",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-reject-status",
+            "from": "FATTER_VEDTAK",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+            ]
+          },
+          {
+            "id": "schedule-rework",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-decide-follow-up-tasks",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "UTREDES",
+          "control": "REJECTED"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+        ]
+      },
+      {
+        "id": "already-implementing",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "treatment": "IVERKSETTER_VEDTAK"
+        },
+        "steps": [
+          {
+            "id": "reject-duplicate-decision",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "IVERKSETTER_VEDTAK"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

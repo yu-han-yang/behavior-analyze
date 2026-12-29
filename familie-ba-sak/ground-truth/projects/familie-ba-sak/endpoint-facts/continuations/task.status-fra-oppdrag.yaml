@@ -1,0 +1,917 @@
+dslVersion: 0.2.0
+kind: Continuation
+id: task.status-fra-oppdrag
+purpose: Query actual payment status, request source requeue/manual handling or schedule next letter/recovery/finalization
+  task then progress treatment step.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt
+  handler: StatusFraOppdragTask
+  lines: &id001
+    start: 41
+    end: 48
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Actual task commit and processing engine dispatch; annotation does not prove retry algorithm
+  correlation: Task identity + execution attempt + serialized payload
+executionBoundary:
+  root: One task worker invocation
+  http: Independent of HTTP request
+  transaction: No worker @Transactional; task engine outer context UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt
+      handler: StatusFraOppdragTask
+      lines: *id001
+  semantics: Persisted task input; do not read unbound HTTP locals
+  evidence: *id002
+outputs: &id004 []
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: objectMapper.readValue payload StatusFraOppdragDTO
+  with: &id032
+    task: &id022
+      ref: $continuation.inputs.task
+  evidence: *id002
+  result:
+    dto:
+      type: StatusFraOppdragDTO
+      nullable: false
+- id: treatment
+  kind: ACTION
+  action: READ
+  target: Required treatment read DTO.behandlingsId, then pass same DTO+original task into StatusFraOppdragMedTask
+  with: &id021
+    dto: &id024
+      ref: $steps.decode.result.dto
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 39
+      end: 42
+  result:
+    behandling:
+      type: Behandling
+      nullable: false
+- id: statusTransaction
+  kind: TRANSACTION
+  manager: UNKNOWN default transaction manager
+  propagation: REQUIRED
+  scope: Cross-bean worker to public StegService.håndterStatusFraØkonomi; joins any engine ambient tx
+  begin: Cross-bean annotated public method; interception requires configured proxy
+  commit: Normal return follows transaction completion or participation in existing transaction; commit can fail
+  rollback: Spring default runtime exception/Error rollback; checked exceptions/configuration and task-store participation
+    require pinned dependencies; caught exceptions do not automatically erase already committed remote effects
+  body:
+  - id: statusrunnerAccess
+    kind: ACTION
+    action: READ
+    target: 'TilgangService.validerTilgangTilBehandling(actual treatment.id,UPDATE): systemVL true skips callbacks;
+      else Pair(id,NAVident) cache, miss active applicant/childactors thenfallbackrequiredcaseactor, peridentaudit
+      then principalpersoncache+POST, all returnedaccess values true(empty maptrue), denied403'
+    with:
+      treatment:
+        ref: $steps.treatment.result.behandling
+    evidence: &id003
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    evidenceRef: reviews/stage-1-shared-access.yaml
+    externalEffects:
+    - id: runnerAccessRequest
+      target: familie-integrasjoner tilgang/v2/personer
+      action: Permission query
+      when: Non-system cache misses
+      evidence: *id003
+  - id: statusrunnerRole
+    kind: ACTION
+    action: READ
+    target: If manualmigration &&targetBESLUTTE minimumSAKSBEHANDLER else target.tillattFor.minBy(rolelevel) orFeil;
+      source rolefallbackSYSTEM; enforce >=minimum
+    with:
+      target:
+        literal: VENTE_PÅ_STATUS_FRA_ØKONOMI
+      minimum:
+        literal: SYSTEM
+    evidence: *id003
+  - id: statusrunnerWaiting
+    kind: DECISION
+    condition:
+      predicate: status==SATT_PÅ_VENT
+      args: *id004
+      evidence: *id003
+    then:
+    - id: statusrunnerWaitFailure
+      kind: END
+      result:
+        http: &id017
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot execute treatment step while waiting
+        background: &id018
+          status: NOT_APPLICABLE
+          continuationRefs: *id004
+        failures:
+        - kind: BUSINESS
+          reason: Cannot execute treatment step while waiting
+          step: runnerWaitFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: &id019
+        - effectRef: &id005
+            definitionRef: task.status-fra-oppdrag
+            effectId: runnerAccessRequest
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: statusrunnerAccess
+          evidence: *id003
+          sourceTransactionContext: &id006
+          - id: statusTransaction
+            propagation: REQUIRED
+            scope: Cross-bean worker to public StegService.håndterStatusFraØkonomi; joins any engine ambient tx
+            commit: Normal return follows transaction completion or participation in existing transaction; commit
+              can fail
+            rollback: Spring default runtime exception/Error rollback; checked exceptions/configuration and task-store
+              participation require pinned dependencies; caught exceptions do not automatically erase already committed
+              remote effects
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step statusrunnerAccess; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id003
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id005
+          sourceStep: statusrunnerAccess
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: RETAINED
+          when:
+            predicate: Within this execution and selected iteration, producing step statusrunnerAccess; original
+              producing condition remains authoritative; actual described remote effect acknowledged according to
+              this source client; mere HTTP transport success does not establish a different business effect
+            args: *id004
+            evidence: *id003
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id005
+          sourceStep: statusrunnerAccess
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step statusrunnerAccess; original
+              producing condition remains authoritative; request may have been issued but its described effect is
+              unconfirmed, including timeout/current failure
+            args: *id004
+            evidence: *id003
+          reason: Do not infer remote nonapplication or compensation
+        - effectRef: &id008
+            definitionRef: task.status-fra-oppdrag
+            effectId: statusReadRequest
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: statusstatusAward
+          evidence: &id007
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 31
+              end: 73
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusAward; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id008
+          sourceStep: statusstatusAward
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: RETAINED
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusAward; original
+              producing condition remains authoritative; actual described remote effect acknowledged according to
+              this source client; mere HTTP transport success does not establish a different business effect
+            args: *id004
+            evidence: *id007
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id008
+          sourceStep: statusstatusAward
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusAward; original
+              producing condition remains authoritative; request may have been issued but its described effect is
+              unconfirmed, including timeout/current failure
+            args: *id004
+            evidence: *id007
+          reason: Do not infer remote nonapplication or compensation
+        - effectRef: &id009
+            definitionRef: task.status-fra-oppdrag
+            effectId: statusManualFlag
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: statusstatusManualTask
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusManualTask; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id009
+          sourceStep: statusstatusManualTask
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusManualTask; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id010
+            definitionRef: task.status-fra-oppdrag
+            effectId: statusJournalSchedule
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: statusstatusJournal
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusJournal; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id010
+          sourceStep: statusstatusJournal
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusJournal; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id011
+            definitionRef: task.status-fra-oppdrag
+            effectId: statusRecoverySchedule
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: statusstatusRecovery
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusRecovery; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id011
+          sourceStep: statusstatusRecovery
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusRecovery; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id012
+            definitionRef: task.status-fra-oppdrag
+            effectId: statusFinishSchedule
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: statusstatusFinish
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusFinish; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id007
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id012
+          sourceStep: statusstatusFinish
+          evidence: *id007
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step statusstatusFinish; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id007
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id013
+            definitionRef: task.status-fra-oppdrag
+            effectId: progressState
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: statusrunnerProgress
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when: &id014
+            predicate: Within this execution and selected iteration, producing step statusrunnerProgress; original
+              producing condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id004
+            evidence: *id003
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id013
+          sourceStep: statusrunnerProgress
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when: &id016
+            predicate: Within this execution and selected iteration, producing step statusrunnerProgress; original
+              producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id004
+            evidence: *id003
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+        - effectRef: &id015
+            definitionRef: task.status-fra-oppdrag
+            effectId: progressStats
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: statusrunnerProgress
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when: *id014
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id015
+          sourceStep: statusrunnerProgress
+          evidence: *id003
+          sourceTransactionContext: *id006
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when: *id016
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+      raise: &id020
+        type: FunksjonellFeil
+        evidence: *id003
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: statusrunnerMachineWaiting
+    kind: DECISION
+    condition:
+      predicate: status==SATT_PÅ_MASKINELL_VENT
+      args: *id004
+      evidence: *id003
+    then:
+    - id: statusrunnerMachineWaitFailure
+      kind: END
+      result:
+        http: *id017
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Cannot execute machine waiting treatment
+        background: *id018
+        failures:
+        - kind: BUSINESS
+          reason: Cannot execute machine waiting treatment
+          step: runnerMachineWaitFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: *id019
+      raise: *id020
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: statusrunnerClosed
+    kind: DECISION
+    condition:
+      predicate: currentstep==BEHANDLING_AVSLUTTET
+      args: *id004
+      evidence: *id003
+    then:
+    - id: statusrunnerClosedFailure
+      kind: END
+      result:
+        http: *id017
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Step process cannot reopen closed treatment
+        background: *id018
+        failures:
+        - kind: BUSINESS
+          reason: Step process cannot reopen closed treatment
+          step: runnerClosedFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: *id019
+      raise: *id020
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: statusrunnerTooFar
+    kind: DECISION
+    condition:
+      predicate: target is handler/beslutter step &&target.order>currentstep.order
+      args: *id004
+      evidence: *id003
+    then:
+    - id: statusrunnerTooFarFailure
+      kind: END
+      result:
+        http: *id017
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Requested step comes after current source step
+        background: *id018
+        failures:
+        - kind: BUSINESS
+          reason: Requested step comes after current source step
+          step: runnerTooFarFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: *id019
+      raise: *id020
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: statusrunnerDecisionLocked
+    kind: DECISION
+    condition:
+      predicate: currentstep==BESLUTTE_VEDTAK &&target!=BESLUTTE_VEDTAK &&!(target==HENLEGG &&reasonTECHNICAL_MAINTENANCE)
+      args: *id004
+      evidence: *id003
+    then:
+    - id: statusrunnerLockedFailure
+      kind: END
+      result:
+        http: *id017
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Decision step locked for other changes
+        background: *id018
+        failures:
+        - kind: BUSINESS
+          reason: Decision step locked for other changes
+          step: runnerLockedFailure
+          exception: FunksjonellFeil
+          propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+          evidence: *id003
+        effectDisposition: *id019
+      raise: *id020
+    else: *id004
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: statusstatusAward
+    kind: ACTION
+    action: SYNC_CALL
+    target: 'ØkonomiService.hentStatus(DTO.oppdragId,DTO.behandlingsId): required award byDTOid, deserialize nullableutbetalingsoppdrag;
+      ifnull/emptyperiods returnKVITTERT_OK withoutremote elsePOST /status OppdragId(fagsystem,personIdent,behandlingsId.toString)'
+    with: *id021
+    evidence: *id007
+    result:
+      status:
+        type: OppdragStatus
+    externalEffects:
+    - id: statusReadRequest
+      target: FAMILIE_OPPDRAG_API_URL/status
+      action: POST oppdragstatus
+      when: Storedawardassignment has nonemptyperiods
+      evidence: *id007
+  - id: statusstatusNotOk
+    kind: DECISION
+    condition:
+      predicate: status!=KVITTERT_OK
+      args: *id004
+      evidence: *id007
+    then:
+    - id: statusstatusQueued
+      kind: DECISION
+      condition:
+        predicate: status==LAGT_PÅ_KØ
+        args: *id004
+        evidence: *id007
+      then:
+      - id: statusstatusRetryDate
+        kind: ACTION
+        action: COMPUTE
+        target: nesteGyldigeTriggertidForBehandlingIHverdager minutes=1 migration else15. Addminutes first; time
+          strictly>21 or<06; ifnextdayweekday normalize06today/nextday; elseoutsidehours orweekend→nextMonday06;
+          fixedholiday adjustments1Jan/1May/17May+1day,25Dec+2,26Dec+1; finalweekendadvance. Source.withHour preservesminutes/seconds/nanos;06and21
+          exactallowed; movableholidays absent.
+        with: &id023 {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/TaskUtils.kt
+          handler: TaskUtils
+          lines:
+            start: 1
+            end: 71
+        result:
+          time:
+            type: LocalDateTime
+      - id: statusstatusQueuedRetry
+        kind: END
+        result:
+          http: *id017
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Source requeue requested with computed triggertime; no nextstep schedules/progression
+          background: *id018
+          failures:
+          - kind: BUSINESS
+            reason: Source requeue requested with computed triggertime; no nextstep schedules/progression
+            step: statusQueuedRetry
+            exception: RekjørSenereException
+            propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+            evidence: *id007
+          effectDisposition: *id019
+        raise:
+          type: RekjørSenereException
+          evidence: *id007
+      else:
+      - id: statusstatusManualTask
+        kind: ACTION
+        action: WRITE
+        target: taskRepository.save(task.copy(status=MANUELL_OPPFØLGING)) BEFORE error; if participating same transactionalservice
+          and uncaughtRuntimeException, save can rollback; no guaranteedmanualstatuscommit.
+        with:
+          task: *id022
+          status:
+            literal: MANUELL_OPPFØLGING
+        evidence: *id007
+        localEffects:
+        - id: statusManualFlag
+          target: TASK
+          action: save copied task manualfollowup
+          when: StatusnotOKandnotqueued
+          evidence: *id007
+      - id: statusstatusInvalidFailure
+        kind: END
+        result:
+          http: *id017
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Mottok unsupportednonOKstatus; stop before source normalnext
+          background: *id018
+          failures:
+          - kind: BUSINESS
+            reason: Mottok unsupportednonOKstatus; stop before source normalnext
+            step: statusInvalidFailure
+            exception: IllegalStateException
+            propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+            evidence: *id007
+          effectDisposition: *id019
+        raise: &id029
+          type: IllegalStateException
+          evidence: *id007
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    else:
+    - id: statusstatusNext
+      kind: ACTION
+      action: COMPUTE
+      target: 'hentNesteStegForNormalFlyt currenttreatment: SØKNAD/SMÅBARN/other→IVERKSETT_MOT_FAMILIE_TILBAKE,
+        BIRTH→JOURNALFØR, omregning invalidstep cause mappingrejects, HELMANUELL/TECH/SATS→FERDIGSTILLE; normalmap
+        exactconditionssource.'
+      with: *id023
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BehandlingSteg.kt
+        handler: hentNesteSteg
+        lines:
+          start: 188
+          end: 377
+      result: &id030
+        next:
+          type: StegType
+    - id: statusstatusLetterForbidden
+      kind: DECISION
+      condition:
+        predicate: next==JOURNALFØR_VEDTAKSBREV &&!treatment.erBehandlingMedVedtaksbrevutsending()
+        args: *id004
+        evidence: *id007
+      then:
+      - id: statusstatusLetterForbiddenFailure
+        kind: END
+        result:
+          http: *id017
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Nextstepjournal but treatmentmustnot send decisionletter
+          background: *id018
+          failures:
+          - kind: BUSINESS
+            reason: Nextstepjournal but treatmentmustnot send decisionletter
+            step: statusLetterForbiddenFailure
+            exception: Feil
+            propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+            evidence: *id007
+          effectDisposition: *id019
+        raise:
+          type: Feil
+          evidence: *id007
+      else: *id004
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: statusstatusScheduleNext
+      kind: SWITCH
+      select:
+        ref: $steps.statusstatusNext.result.next
+      cases:
+      - when:
+          literal: JOURNALFØR_VEDTAKSBREV
+        flow:
+        - id: statusstatusJournalConstruct
+          kind: ACTION
+          action: COMPUTE
+          target: Raw Task(type=journalførTilJoark,payload=DTO.vedtaksId.toString,properties=parentTask.metadata);
+            uses source private helper, not companionconstructor
+          with: &id025
+            dto: *id024
+            parentTask: *id022
+          evidence: &id026
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: StatusFraOppdrag
+            lines:
+              start: 76
+              end: 104
+          result: &id027
+            task:
+              type: Task
+              nullable: false
+        - id: statusstatusJournal
+          kind: ASYNC_SCHEDULE
+          continuationRef: task.journalfor-vedtaksbrev
+          with:
+            task:
+              ref: $steps.statusstatusJournalConstruct.result.task
+          mechanism: Task(type=JournalførVedtaksbrev,payload=DTO.vedtaksId.toString,properties=oldtask.metadata)
+            ->save
+          durability: PERSISTED_TASK
+          schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+            pending transaction commit
+          activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+          result: &id028
+            task:
+              type: Task
+              identity: Dependency-generated persisted task identity; not HTTP output
+          asyncEffects:
+          - id: statusJournalSchedule
+            target: TASK
+            action: Persist task pending transaction commit
+            when: Constructor and save succeed
+            evidence: *id007
+          evidence: *id007
+      - when:
+          literal: IVERKSETT_MOT_FAMILIE_TILBAKE
+        flow:
+        - id: statusstatusRecoveryConstruct
+          kind: ACTION
+          action: COMPUTE
+          target: IverksettMotFamilieTilbakeTask.opprettTask(DTO.behandlingsId,parentTask.metadata); JSONDTO only
+            treatmentId, properties=metadata.apply adds behandlingId string (mutates passed Properties)
+          with: *id025
+          evidence: *id026
+          result: *id027
+        - id: statusstatusRecovery
+          kind: ASYNC_SCHEDULE
+          continuationRef: task.iverksett-mot-familie-tilbake
+          with:
+            task:
+              ref: $steps.statusstatusRecoveryConstruct.result.task
+          mechanism: DTO.behandlingsId andsame metadata ->constructor/save
+          durability: PERSISTED_TASK
+          schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+            pending transaction commit
+          activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+          result: *id028
+          asyncEffects:
+          - id: statusRecoverySchedule
+            target: TASK
+            action: Persist task pending transaction commit
+            when: Constructor and save succeed
+            evidence: *id007
+          evidence: *id007
+      - when:
+          literal: FERDIGSTILLE_BEHANDLING
+        flow:
+        - id: statusstatusFinishConstruct
+          kind: ACTION
+          action: COMPUTE
+          target: FerdigstillBehandlingTask.opprettTask(søkerIdent=DTO.aktørId,behandlingsId=DTO.behandlingsId),
+            exact source actor-named value retained; JSONpersonIdent+id, propertiespersonIdent/behandlingsId
+          with: *id025
+          evidence: *id026
+          result: *id027
+        - id: statusstatusFinish
+          kind: ASYNC_SCHEDULE
+          continuationRef: task.ferdigstill-behandling
+          with:
+            task:
+              ref: $steps.statusstatusFinishConstruct.result.task
+          mechanism: søkerIdent=DTO.aktørId (actual sourcepassesactorID),behandlingsId=DTOid ->constructor/save
+          durability: PERSISTED_TASK
+          schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+            pending transaction commit
+          activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+          result: *id028
+          asyncEffects:
+          - id: statusFinishSchedule
+            target: TASK
+            action: Persist task pending transaction commit
+            when: Constructor and save succeed
+            evidence: *id007
+          evidence: *id007
+      default:
+        flow:
+        - id: statusstatusNextUnsupported
+          kind: END
+          result:
+            http: *id017
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Neste task er ikke implementert
+            background: *id018
+            failures:
+            - kind: BUSINESS
+              reason: Neste task er ikke implementert
+              step: statusNextUnsupported
+              exception: IllegalStateException
+              propagation: Generic StegService.håndterSteg catches Exception, increments the functional or technical failure metric and logs (secure log for other exceptions), then rethrows the same exception to the task worker; no HTTP advice applies.
+              evidence: *id007
+            effectDisposition: *id019
+          raise: *id029
+      evidence: *id007
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: statusstatusNormalReturn
+    kind: ACTION
+    action: COMPUTE
+    target: Evaluate hentNesteStegForNormalFlyt AGAIN after successfulschedule; defaultpre/post no-op; genericrunner
+      reload/statuscompat/progress thenevent
+    with: *id023
+    evidence: *id007
+    result: *id030
+  - id: statusrunnerReload
+    kind: ACTION
+    action: READ
+    target: Reload required treatment after target pre/execute/post; validate returned nextstep valid for reloadedstatus
+      elseFeil
+    with: *id023
+    evidence: *id003
+    result: &id031
+      treatment:
+        type: Behandling
+  - id: statusrunnerProgress
+    kind: ACTION
+    action: WRITE
+    target: 'BehandlingService.leggTilStegPåBehandlingOgSettTidligereStegSomUtført: requiredreload, entity removes
+      laterstates exceptHENLEGG, previous laststate performed unlesssamestep thennotperformed, addtargetifabsent,
+      laststate required; repository.save THENsyncstats; no generic undo of remote'
+    with: *id023
+    evidence: *id003
+    localEffects:
+    - id: progressState
+      target: BEHANDLING/BEHANDLING_STEG_TILSTAND
+      action: save step states
+      when: Nextstep valid
+      evidence: *id003
+    - id: progressStats
+      target: SAKSSTATISTIKK_MELLOMLAGRING
+      action: save event
+      when: Progress save completed and mapper succeeds
+      evidence: *id003
+    evidenceRef: reviews/stage-1-shared-reset-progression.yaml
+    result: *id031
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: StegService
+    lines:
+      start: 367
+      end: 377
+- id: success
+  kind: END
+  result:
+    http: *id017
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Status normal flow returned after task scheduling+generic source progression; next workers independent
+    background: *id018
+    failures: *id004
+    effectDisposition: *id019
+continuations:
+- id: task.journalfor-vedtaksbrev
+  definitionRef: endpoint-facts/continuations/task.journalfor-vedtaksbrev.yaml
+  with: *id023
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+- id: task.iverksett-mot-familie-tilbake
+  definitionRef: endpoint-facts/continuations/task.iverksett-mot-familie-tilbake.yaml
+  with: *id023
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+- id: task.ferdigstill-behandling
+  definitionRef: endpoint-facts/continuations/task.ferdigstill-behandling.yaml
+  with: *id023
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+- id: task.status-fra-oppdrag.on-completion
+  definitionRef: endpoint-facts/continuations/task.status-fra-oppdrag.on-completion.yaml
+  with: *id032
+  trigger: External AsyncTaskStep completion hook exact lifecycle UNKNOWN
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-status-worker.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+sourceTraceRefs:
+- reviews/stage-1-shared-status-step.yaml
+- reviews/stage-1-shared-economy-generation.yaml

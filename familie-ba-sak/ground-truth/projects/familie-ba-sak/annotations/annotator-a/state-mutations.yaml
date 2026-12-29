@@ -1,0 +1,938 @@
+---
+schemaVersion: '1.0'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_VERIFIED
+sourceBoundary: src-only
+summary:
+  total: 64
+  includedAsGroundTruthTransition: 27
+  excludedFromGroundTruthTransition: 37
+  unresolved: 0
+stateMutations:
+- id: sm-001
+  aggregateCandidate: Fagsak
+  identity: fagsakId
+  stateBefore: NON_EXISTENT
+  stateAfter: OPPRETTET
+  triggeringOperations:
+  - op.http.fagsak-controller.hent-eller-opprett-fagsak
+  guardOrBusinessPrecondition: No existing case for the resolved actor and case type.
+  effect: Persists a new case with initial status OPPRETTET.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-002
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: NON_EXISTENT
+  stateAfter: UTREDES
+  triggeringOperations:
+  - op.http.behandling-controller.opprett-behandling
+  guardOrBusinessPrecondition: No active open treatment exists; requested cause/type
+    passes validation.
+  effect: Persists a new active treatment initialized to UTREDES.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-003
+  aggregateCandidate: Behandling
+  identity: prior active behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.http.behandling-controller.opprett-behandling
+  guardOrBusinessPrecondition: An active treatment exists and replacement is permitted.
+  effect: Deactivates the prior treatment before creating the new active treatment.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  entersGroundTruthTransition: false
+  exclusionReason: Activity flag is supporting lifecycle metadata; the concrete prior
+    business status is not constrained to one value.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-004
+  aggregateCandidate: Vedtak
+  identity: vedtakId for behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.http.behandling-controller.opprett-behandling
+  guardOrBusinessPrecondition: A prior active decision exists for the treatment.
+  effect: Deactivates the prior decision record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  entersGroundTruthTransition: false
+  exclusionReason: Decision activity-versioning is supporting state and no standalone
+    scenario has a single constrained prior decision type.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-005
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: UTREDES
+  stateAfter: FATTER_VEDTAK
+  triggeringOperations:
+  - op.http.behandling-controller.send-til-beslutter
+  guardOrBusinessPrecondition: Treatment passes step and result validation.
+  effect: Moves the treatment to the approver phase.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-006
+  aggregateCandidate: Totrinnskontroll
+  identity: behandlingId
+  stateBefore: NON_EXISTENT
+  stateAfter: PENDING
+  triggeringOperations:
+  - op.http.behandling-controller.send-til-beslutter
+  guardOrBusinessPrecondition: No active approval record exists and treatment can
+    be sent to approver.
+  effect: Creates an active approval-control record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/SendTilBeslutter.kt#utførStegOgAngiNeste
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-007
+  aggregateCandidate: Totrinnskontroll
+  identity: behandlingId
+  stateBefore: PENDING
+  stateAfter: APPROVED
+  triggeringOperations:
+  - op.http.behandling-controller.beslutt-vedtak
+  guardOrBusinessPrecondition: Decision is made by a different user and is approved.
+  effect: Persists the approved control outcome.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-008
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: FATTER_VEDTAK
+  stateAfter: IVERKSETTER_VEDTAK
+  triggeringOperations:
+  - op.http.behandling-controller.beslutt-vedtak
+  guardOrBusinessPrecondition: Active control decision is approved.
+  effect: Moves treatment to implementation.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-009
+  aggregateCandidate: Totrinnskontroll
+  identity: behandlingId
+  stateBefore: PENDING
+  stateAfter: REJECTED
+  triggeringOperations:
+  - op.http.behandling-controller.beslutt-vedtak
+  guardOrBusinessPrecondition: Decision is made by a different user and is rejected.
+  effect: Persists the rejected control outcome.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-010
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: FATTER_VEDTAK
+  stateAfter: UTREDES
+  triggeringOperations:
+  - op.http.behandling-controller.beslutt-vedtak
+  guardOrBusinessPrecondition: Active control decision is rejected.
+  effect: Returns treatment to investigation.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-011
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: UTREDES
+  stateAfter: SATT_PÅ_VENT
+  triggeringOperations:
+  - op.http.behandling-controller.sett-pa-vent
+  guardOrBusinessPrecondition: Treatment is active, UTREDES, not already waiting,
+    and deadline is in the future.
+  effect: Marks treatment manually waiting.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-012
+  aggregateCandidate: SettPåVent
+  identity: behandlingId
+  stateBefore: NON_EXISTENT
+  stateAfter: ACTIVE
+  triggeringOperations:
+  - op.http.behandling-controller.sett-pa-vent
+  guardOrBusinessPrecondition: No active wait record exists and pause guard passes.
+  effect: Creates an active wait record with cause and deadline.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-013
+  aggregateCandidate: SettPåVent
+  identity: behandlingId
+  stateBefore: ACTIVE_WITH_PRIOR_TERMS
+  stateAfter: ACTIVE_WITH_REQUESTED_TERMS
+  triggeringOperations:
+  - op.http.behandling-controller.oppdater-vilkar-for-vent
+  guardOrBusinessPrecondition: An active wait exists and requested deadline is in
+    the future.
+  effect: Updates cause/deadline on the active wait record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-014
+  aggregateCandidate: SettPåVent
+  identity: behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.http.behandling-controller.ta-av-vent
+  guardOrBusinessPrecondition: Treatment is SATT_PAA_VENT and an active wait record
+    exists.
+  effect: Closes the active wait record and records resume time.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-015
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: SATT_PÅ_VENT
+  stateAfter: UTREDES
+  triggeringOperations:
+  - op.http.behandling-controller.ta-av-vent
+  guardOrBusinessPrecondition: Treatment and active wait record satisfy resume guards.
+  effect: Resumes investigation.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-016
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: SATT_PÅ_VENT
+  stateAfter: UTREDES
+  triggeringOperations:
+  - op.task-handler.gjenoppta-behandling-task.do-task
+  guardOrBusinessPrecondition: The persisted wait deadline has expired and the treatment
+    is still waiting.
+  effect: Automatically resumes investigation.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-017
+  aggregateCandidate: SettPåVent
+  identity: behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.task-handler.gjenoppta-behandling-task.do-task
+  guardOrBusinessPrecondition: The persisted wait deadline has expired.
+  effect: Closes the active wait record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-018
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: UTREDES
+  stateAfter: SATT_PÅ_MASKINELL_VENT
+  triggeringOperations:
+  - multiple treatment creation flows
+  guardOrBusinessPrecondition: Another treatment must temporarily take precedence.
+  effect: Deactivates and places the treatment on machine wait.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/SnikeIKøenService.kt#settAktivBehandlingTilPåMaskinellVent
+  entersGroundTruthTransition: false
+  exclusionReason: The responsible trigger varies by caller; retained in census but
+    not promoted without one complete scenario boundary.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-019
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: SATT_PÅ_VENT
+  stateAfter: SATT_PÅ_MASKINELL_VENT
+  triggeringOperations:
+  - multiple treatment creation flows
+  guardOrBusinessPrecondition: Another treatment must temporarily take precedence.
+  effect: Deactivates and places the waiting treatment on machine wait.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/SnikeIKøenService.kt#settAktivBehandlingTilPåMaskinellVent
+  entersGroundTruthTransition: false
+  exclusionReason: The responsible trigger varies by caller; retained in census but
+    not promoted without one complete scenario boundary.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-020
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - multiple treatment creation flows
+  guardOrBusinessPrecondition: Treatment is displaced by a higher-priority treatment.
+  effect: Clears active flag.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/SnikeIKøenService.kt#settAktivBehandlingTilPåMaskinellVent
+  entersGroundTruthTransition: false
+  exclusionReason: Activity flag alone is not the treatment business-status chain.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-021
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: SATT_PÅ_MASKINELL_VENT
+  stateAfter: UTREDES
+  triggeringOperations:
+  - op.task-handler.ferdigstill-behandling-task.do-task
+  guardOrBusinessPrecondition: No newer open treatment blocks reactivation and no
+    active manual wait remains.
+  effect: Reactivates treatment in investigation.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/SnikeIKøenService.kt#reaktiverBehandlingPåMaskinellVent
+  entersGroundTruthTransition: false
+  exclusionReason: Reactivation is conditional on surrounding treatment set; no separate
+    complete trigger scenario was established.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-022
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: SATT_PÅ_MASKINELL_VENT
+  stateAfter: SATT_PÅ_VENT
+  triggeringOperations:
+  - op.task-handler.ferdigstill-behandling-task.do-task
+  guardOrBusinessPrecondition: No newer open treatment blocks reactivation and an
+    active manual wait remains.
+  effect: Reactivates treatment as manually waiting.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/SnikeIKøenService.kt#reaktiverBehandlingPåMaskinellVent
+  entersGroundTruthTransition: false
+  exclusionReason: Reactivation is conditional on surrounding treatment set; no separate
+    complete trigger scenario was established.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-023
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: INACTIVE
+  stateAfter: ACTIVE
+  triggeringOperations:
+  - op.task-handler.ferdigstill-behandling-task.do-task
+  guardOrBusinessPrecondition: Machine-wait treatment can be reactivated.
+  effect: Sets active flag.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/SnikeIKøenService.kt#reaktiverBehandlingPåMaskinellVent
+  entersGroundTruthTransition: false
+  exclusionReason: Activity flag is represented only as supporting metadata.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-024
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: IVERKSETTER_VEDTAK
+  stateAfter: AVSLUTTET
+  triggeringOperations:
+  - op.task-handler.ferdigstill-behandling-task.do-task
+  guardOrBusinessPrecondition: Implementation steps have completed or no payout dispatch
+    remains.
+  effect: Closes treatment.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-025
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: UTREDES
+  stateAfter: AVSLUTTET
+  triggeringOperations:
+  - op.http.behandling-controller.henlegg-behandling
+  guardOrBusinessPrecondition: Henlegg validation passes and result is set to a source-listed
+    HENLAGT value.
+  effect: Closes a withdrawn/erroneous treatment through finish step.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-026
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: SOURCE_CONSTRAINED_PRIOR_RESULT
+  stateAfter: HENLAGT_*
+  triggeringOperations:
+  - op.http.behandling-controller.henlegg-behandling
+  guardOrBusinessPrecondition: Requested closure reason maps to an allowed HENLAGT
+    result.
+  effect: Sets treatment result to a closure result.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+  entersGroundTruthTransition: false
+  exclusionReason: Prior result is not one concrete state and HENLAGT_* is a family,
+    so it cannot be a validated transition.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-027
+  aggregateCandidate: Fagsak
+  identity: fagsakId
+  stateBefore: LØPENDE
+  stateAfter: AVSLUTTET
+  triggeringOperations:
+  - op.task-handler.lukk-fagsaker-task.do-task
+  guardOrBusinessPrecondition: Latest granted benefit ended before the current month
+    and case is running.
+  effect: Bulk update closes expired cases.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-028
+  aggregateCandidate: Fagsak
+  identity: fagsakId
+  stateBefore: SOURCE_DEPENDENT
+  stateAfter: LØPENDE
+  triggeringOperations:
+  - op.task-handler.ferdigstill-behandling-task.do-task
+  guardOrBusinessPrecondition: Finished treatment has a continuing granted benefit.
+  effect: Marks case running.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+  entersGroundTruthTransition: false
+  exclusionReason: Source permits more than one prior case status; scenarios cannot
+    use a wildcard prior state.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-029
+  aggregateCandidate: KorrigertEtterbetaling
+  identity: behandlingId
+  stateBefore: NON_EXISTENT
+  stateAfter: ACTIVE
+  triggeringOperations:
+  - op.http.korrigert-etterbetaling-controller.opprett-korrigert-etterbetaling
+  guardOrBusinessPrecondition: No active correction exists.
+  effect: Creates active corrected payment record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-030
+  aggregateCandidate: KorrigertEtterbetaling
+  identity: behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.http.korrigert-etterbetaling-controller.opprett-korrigert-etterbetaling
+  guardOrBusinessPrecondition: An active correction exists and is replaced.
+  effect: Deactivates previous correction.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-031
+  aggregateCandidate: KorrigertEtterbetaling
+  identity: behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.http.korrigert-etterbetaling-controller.deaktiver-korrigert-etterbetaling
+  guardOrBusinessPrecondition: An active correction exists.
+  effect: Deactivates active corrected payment.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#settKorrigeringPåBehandlingTilInaktiv
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-032
+  aggregateCandidate: KorrigertVedtak
+  identity: behandlingId
+  stateBefore: NON_EXISTENT
+  stateAfter: ACTIVE
+  triggeringOperations:
+  - op.http.korrigert-vedtak-controller.opprett-korrigert-vedtak
+  guardOrBusinessPrecondition: No active correction exists.
+  effect: Creates active corrected decision record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-033
+  aggregateCandidate: KorrigertVedtak
+  identity: behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.http.korrigert-vedtak-controller.opprett-korrigert-vedtak
+  guardOrBusinessPrecondition: An active correction exists and is replaced.
+  effect: Deactivates previous corrected decision.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-034
+  aggregateCandidate: KorrigertVedtak
+  identity: behandlingId
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.http.korrigert-vedtak-controller.deaktiver-korrigert-vedtak
+  guardOrBusinessPrecondition: An active correction exists.
+  effect: Deactivates active corrected decision.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#settKorrigertVedtakPåBehandlingTilInaktiv
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-035
+  aggregateCandidate: Brevmottaker
+  identity: behandlingId+recipient identity
+  stateBefore: NON_EXISTENT
+  stateAfter: REGISTERED
+  triggeringOperations:
+  - op.http.brevmottaker-controller.legg-til-brevmottaker
+  guardOrBusinessPrecondition: Recipient validation passes.
+  effect: Persists an additional letter recipient.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt#opprettBrevmottaker
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-036
+  aggregateCandidate: Brevmottaker
+  identity: brevmottakerId
+  stateBefore: REGISTERED
+  stateAfter: DELETED
+  triggeringOperations:
+  - op.http.brevmottaker-controller.fjern-brevmottaker
+  guardOrBusinessPrecondition: Recipient belongs to treatment and exists.
+  effect: Deletes letter recipient.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt#fjernBrevmottaker
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-037
+  aggregateCandidate: Kompetanse
+  identity: kompetanseId
+  stateBefore: NON_EXISTENT_OR_EXISTING
+  stateAfter: PERSISTED_REQUESTED_VALUES
+  triggeringOperations:
+  - op.http.kompetanse-controller.oppdater-kompetanse
+  guardOrBusinessPrecondition: Schema identity and treatment binding validate.
+  effect: Creates or updates competence periods.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseService.kt#oppdaterKompetanse
+  entersGroundTruthTransition: false
+  exclusionReason: Create and update share one endpoint and the prior value is not
+    one concrete state.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-038
+  aggregateCandidate: Kompetanse
+  identity: kompetanseId
+  stateBefore: PERSISTED
+  stateAfter: DELETED
+  triggeringOperations:
+  - op.http.kompetanse-controller.slett-kompetanse
+  guardOrBusinessPrecondition: Schema belongs to treatment.
+  effect: Deletes competence record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseService.kt#slettKompetanse
+  entersGroundTruthTransition: false
+  exclusionReason: Business lifecycle state names are not explicit; retained as mutation
+    evidence.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-039
+  aggregateCandidate: UtenlandskPeriodebeløp
+  identity: recordId
+  stateBefore: NON_EXISTENT_OR_EXISTING
+  stateAfter: PERSISTED_REQUESTED_VALUES
+  triggeringOperations:
+  - op.http.utenlandsk-periodebelop-controller.oppdater
+  guardOrBusinessPrecondition: Schema identity and treatment binding validate.
+  effect: Creates or updates foreign period amount.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløpService.kt#oppdaterUtenlandskPeriodebeløp
+  entersGroundTruthTransition: false
+  exclusionReason: Prior state is not uniquely constrained.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-040
+  aggregateCandidate: UtenlandskPeriodebeløp
+  identity: recordId
+  stateBefore: PERSISTED
+  stateAfter: DELETED
+  triggeringOperations:
+  - op.http.utenlandsk-periodebelop-controller.slett
+  guardOrBusinessPrecondition: Schema belongs to treatment.
+  effect: Deletes foreign period amount.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløpService.kt#slettUtenlandskPeriodebeløp
+  entersGroundTruthTransition: false
+  exclusionReason: No explicit lifecycle enum; retained as mutation only.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-041
+  aggregateCandidate: Valutakurs
+  identity: valutakursId
+  stateBefore: NON_EXISTENT_OR_EXISTING
+  stateAfter: PERSISTED_REQUESTED_VALUES
+  triggeringOperations:
+  - op.http.valutakurs-controller.oppdater
+  guardOrBusinessPrecondition: Schema identity and treatment binding validate.
+  effect: Creates or updates exchange rate.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/ValutakursService.kt#oppdaterValutakurs
+  entersGroundTruthTransition: false
+  exclusionReason: Prior state is not uniquely constrained.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-042
+  aggregateCandidate: Valutakurs
+  identity: valutakursId
+  stateBefore: PERSISTED
+  stateAfter: DELETED
+  triggeringOperations:
+  - op.http.valutakurs-controller.slett
+  guardOrBusinessPrecondition: Schema belongs to treatment.
+  effect: Deletes exchange-rate record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/ValutakursService.kt#slettValutakurs
+  entersGroundTruthTransition: false
+  exclusionReason: No explicit lifecycle enum; retained as mutation only.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-043
+  aggregateCandidate: FeilutbetaltValuta
+  identity: recordId
+  stateBefore: NON_EXISTENT
+  stateAfter: PERSISTED
+  triggeringOperations:
+  - op.http.feilutbetalt-valuta-controller.legg-til
+  guardOrBusinessPrecondition: Treatment is editable.
+  effect: Creates erroneous-currency record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/feilutbetaltValuta/FeilutbetaltValutaService.kt#leggTilFeilutbetaltValuta
+  entersGroundTruthTransition: false
+  exclusionReason: Persisted record has no explicit source-defined lifecycle states.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-044
+  aggregateCandidate: FeilutbetaltValuta
+  identity: recordId
+  stateBefore: PERSISTED_PRIOR_VALUES
+  stateAfter: PERSISTED_REQUESTED_VALUES
+  triggeringOperations:
+  - op.http.feilutbetalt-valuta-controller.oppdater
+  guardOrBusinessPrecondition: Record belongs to treatment.
+  effect: Updates erroneous-currency record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/feilutbetaltValuta/FeilutbetaltValutaService.kt#oppdatertFeilutbetaltValutaPeriode
+  entersGroundTruthTransition: false
+  exclusionReason: Concrete prior and final value tuples depend on request.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-045
+  aggregateCandidate: FeilutbetaltValuta
+  identity: recordId
+  stateBefore: PERSISTED
+  stateAfter: DELETED
+  triggeringOperations:
+  - op.http.feilutbetalt-valuta-controller.fjern
+  guardOrBusinessPrecondition: Record belongs to treatment.
+  effect: Deletes erroneous-currency record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/feilutbetaltValuta/FeilutbetaltValutaService.kt#fjernFeilutbetaltValuta
+  entersGroundTruthTransition: false
+  exclusionReason: No explicit source-defined lifecycle state.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-046
+  aggregateCandidate: RefusjonEØS
+  identity: recordId
+  stateBefore: NON_EXISTENT
+  stateAfter: PERSISTED
+  triggeringOperations:
+  - op.http.refusjon-eos-controller.legg-til
+  guardOrBusinessPrecondition: Treatment is editable.
+  effect: Creates EEA reimbursement record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/refusjonEøs/RefusjonEøsService.kt#leggTilRefusjonEøs
+  entersGroundTruthTransition: false
+  exclusionReason: Persisted record has no explicit lifecycle enum.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-047
+  aggregateCandidate: RefusjonEØS
+  identity: recordId
+  stateBefore: PERSISTED_PRIOR_VALUES
+  stateAfter: PERSISTED_REQUESTED_VALUES
+  triggeringOperations:
+  - op.http.refusjon-eos-controller.oppdater
+  guardOrBusinessPrecondition: Record belongs to treatment.
+  effect: Updates EEA reimbursement record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/refusjonEøs/RefusjonEøsService.kt#oppdaterRefusjonEøs
+  entersGroundTruthTransition: false
+  exclusionReason: Concrete value tuple depends on request.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-048
+  aggregateCandidate: RefusjonEØS
+  identity: recordId
+  stateBefore: PERSISTED
+  stateAfter: DELETED
+  triggeringOperations:
+  - op.http.refusjon-eos-controller.fjern
+  guardOrBusinessPrecondition: Record belongs to treatment.
+  effect: Deletes EEA reimbursement record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/refusjonEøs/RefusjonEøsService.kt#fjernRefusjonEøs
+  entersGroundTruthTransition: false
+  exclusionReason: No explicit source-defined lifecycle state.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-049
+  aggregateCandidate: PersonopplysningGrunnlag
+  identity: behandlingId
+  stateBefore: ACTIVE_VERSION
+  stateAfter: INACTIVE_VERSION
+  triggeringOperations:
+  - op.http.person-controller.oppdater-personopplysninger
+  guardOrBusinessPrecondition: An active person basis exists.
+  effect: Deactivates old basis before saving a new active version.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt#lagreOgDeaktiverGammel
+  entersGroundTruthTransition: false
+  exclusionReason: Version replacement is supporting data, not an independently constrained
+    aggregate transition.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-050
+  aggregateCandidate: Dødsfall
+  identity: behandlingId+actorId
+  stateBefore: NOT_MANUALLY_RECORDED
+  stateAfter: MANUAL_DEATH_RECORDED
+  triggeringOperations:
+  - op.http.person-controller.registrer-manuelt-dodsfall
+  guardOrBusinessPrecondition: Actor exists in treatment person basis and death date
+    is accepted.
+  effect: Persists manual death date in a new person-basis version.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt#registrerManuellDødsfallPåPerson
+  entersGroundTruthTransition: true
+  exclusionReason: 
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-051
+  aggregateCandidate: PersonIdent
+  identity: actorId+ident
+  stateBefore: ACTIVE
+  stateAfter: INACTIVE
+  triggeringOperations:
+  - op.task-handler.oppdater-personident-task.do-task
+  guardOrBusinessPrecondition: PDL returns a changed identifier set.
+  effect: Deactivates obsolete local identifier.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/IdentHendelseTask.kt#doTask
+  entersGroundTruthTransition: false
+  exclusionReason: Identifier authority is external and multiple identifiers may change
+    atomically.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-052
+  aggregateCandidate: PersonIdent
+  identity: actorId+ident
+  stateBefore: NON_EXISTENT
+  stateAfter: ACTIVE
+  triggeringOperations:
+  - op.task-handler.oppdater-personident-task.do-task
+  guardOrBusinessPrecondition: PDL returns a new identifier.
+  effect: Persists new active local identifier.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/IdentHendelseTask.kt#doTask
+  entersGroundTruthTransition: false
+  exclusionReason: Identifier authority is external; local mirror creation is not
+    promoted.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-053
+  aggregateCandidate: Vilkårsvurdering
+  identity: behandlingId
+  stateBefore: ACTIVE_VERSION
+  stateAfter: INACTIVE_VERSION
+  triggeringOperations:
+  - condition mutation endpoints
+  guardOrBusinessPrecondition: Treatment is editable.
+  effect: Deactivates the old assessment version before saving a replacement.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt#lagre
+  entersGroundTruthTransition: false
+  exclusionReason: Versioning mutation supports condition editing; prior business
+    result tuple is request-dependent.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-054
+  aggregateCandidate: VilkårResultat
+  identity: vilkårResultatId
+  stateBefore: SOURCE_DEPENDENT
+  stateAfter: REQUESTED_RESULT
+  triggeringOperations:
+  - op.http.vilkar-controller.oppdater-vilkar
+  guardOrBusinessPrecondition: Condition and period validations pass.
+  effect: Updates condition result/period data.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt#endreVilkår
+  entersGroundTruthTransition: false
+  exclusionReason: No single concrete initial or final state across requests.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-055
+  aggregateCandidate: VilkårResultat
+  identity: vilkårResultatId
+  stateBefore: PERSISTED
+  stateAfter: DELETED_OR_RESET
+  triggeringOperations:
+  - condition delete endpoints
+  guardOrBusinessPrecondition: Delete/reset rules depend on number and type of periods.
+  effect: Deletes or clears condition result.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/domene/PersonResultat.kt#slettEllerNullstill
+  entersGroundTruthTransition: false
+  exclusionReason: Source contains two outcomes and request-specific prior values.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-056
+  aggregateCandidate: BehandlingSteg
+  identity: behandlingId
+  stateBefore: LATER_THAN_BEHANDLINGSRESULTAT
+  stateAfter: BEHANDLINGSRESULTAT
+  triggeringOperations:
+  - condition/share mutation endpoints
+  guardOrBusinessPrecondition: Treatment is editable and downstream generated data
+    exists.
+  effect: Resets treatment step and deletes downstream derived data.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt#resettStegVedEndringPåVilkår
+  entersGroundTruthTransition: false
+  exclusionReason: Exact prior step varies; cannot satisfy one concrete initial state.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-057
+  aggregateCandidate: Batch
+  identity: batchId
+  stateBefore: LEDIG
+  stateAfter: TATT
+  triggeringOperations:
+  - scheduled reconciliation
+  guardOrBusinessPrecondition: An available batch is selected.
+  effect: Marks reconciliation batch claimed.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt#lagreNyStatus
+  entersGroundTruthTransition: false
+  exclusionReason: Technical reconciliation lifecycle, excluded from business behavior.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-058
+  aggregateCandidate: Batch
+  identity: batchId
+  stateBefore: TATT
+  stateAfter: FERDIG
+  triggeringOperations:
+  - op.task-handler.avslutt-konsistensavstemming-task.do-task
+  guardOrBusinessPrecondition: All reconciliation data steps are complete.
+  effect: Marks reconciliation batch finished.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/BatchService.kt#lagreNyStatus
+  entersGroundTruthTransition: false
+  exclusionReason: Technical reconciliation lifecycle.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-059
+  aggregateCandidate: Skyggesak
+  identity: local shadow case id
+  stateBefore: PENDING_SEND
+  stateAfter: SENT
+  triggeringOperations:
+  - scheduled shadow-case dispatch
+  guardOrBusinessPrecondition: Remote request succeeds.
+  effect: Stores sent timestamp on local outbox-like record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#opprettSkyggesaker
+  entersGroundTruthTransition: false
+  exclusionReason: Local delivery marker is technical; remote case state is not asserted.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-060
+  aggregateCandidate: Skyggesak
+  identity: local shadow case id
+  stateBefore: SENT
+  stateAfter: DELETED
+  triggeringOperations:
+  - scheduled shadow-case cleanup
+  guardOrBusinessPrecondition: Sent timestamp is older than retention.
+  effect: Deletes local shadow-case record.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/skyggesak/SkyggesakScheduler.kt#fjernGamleSkyggesakInnslag
+  entersGroundTruthTransition: false
+  exclusionReason: Retention cleanup is technical.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-061
+  aggregateCandidate: Satskjøring
+  identity: fagsakId+rate date
+  stateBefore: NON_EXISTENT
+  stateAfter: RUNNING
+  triggeringOperations:
+  - rate-change trigger/scheduler
+  guardOrBusinessPrecondition: A case is selected for rate recalculation.
+  effect: Creates rate-run record with start time.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt#opprettSatsendringTask
+  entersGroundTruthTransition: false
+  exclusionReason: Operational execution tracking rather than the authoritative treatment
+    state.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-062
+  aggregateCandidate: Satskjøring
+  identity: fagsakId+rate date
+  stateBefore: RUNNING
+  stateAfter: FINISHED
+  triggeringOperations:
+  - op.task-handler.satsendring-task.do-task
+  guardOrBusinessPrecondition: Rate recalculation flow completes or terminates with
+    recorded outcome.
+  effect: Stores finish timestamp.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/AutovedtakSatsendringService.kt#kjørBehandling
+  entersGroundTruthTransition: false
+  exclusionReason: Operational execution tracking.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-063
+  aggregateCandidate: Task
+  identity: taskId
+  stateBefore: CREATED
+  stateAfter: MANUELL_OPPFØLGING
+  triggeringOperations:
+  - payment-status task
+  guardOrBusinessPrecondition: Payment order status requires manual follow-up.
+  effect: Changes durable task framework status.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt#utførStegOgAngiNeste
+  entersGroundTruthTransition: false
+  exclusionReason: Task framework state is technical, not a domain aggregate transition.
+  reviewStatus: ANNOTATOR_A_VERIFIED
+- id: sm-064
+  aggregateCandidate: Behandling
+  identity: behandlingId
+  stateBefore: CURRENT_THEME
+  stateAfter: REQUESTED_THEME
+  triggeringOperations:
+  - op.http.behandling-controller.oppdater-tema
+  guardOrBusinessPrecondition: Treatment exists.
+  effect: Updates treatment theme.
+  sourceEvidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt#oppdaterBehandlingstema
+  entersGroundTruthTransition: false
+  exclusionReason: Prior/final theme are request values, so a concrete state chain
+    cannot be asserted.
+  reviewStatus: ANNOTATOR_A_VERIFIED

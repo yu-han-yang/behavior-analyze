@@ -1,0 +1,461 @@
+dslVersion: 0.2.1
+kind: Endpoint
+id: op.http.saksstatistikk-controller.registrer-sendt-fra-statistikk
+method: POST
+routes:
+- /api/saksstatistikk/registrer-sendt-fra-statistikk
+purpose: Insert a new already-sent statistics outbox row from supplied JSON and timestamp; no existing-row update
+  or actual Kafka send
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkController.kt
+  handler: SaksstatistikkController.registrerSendtFraStatistikk
+  lines: &id001
+    start: 53
+    end: 88
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring controller with azuread protection
+  unresolved:
+  - RUNTIME
+inputs:
+- id: offset
+  location: BODY
+  name: offset
+  pointer: /offset
+  type: Long
+  required: UNKNOWN
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation: &id004
+  - rule: RequestBody required=true, non-null fields without Bean Validation; JSON string parsed inside handler;
+      timestamp/id coercion rules library-dependent
+    evidence: &id002
+    - &id005
+      path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkController.kt
+      handler: SaksstatistikkController
+      lines: *id001
+  semantics: Source constructor input offset
+  evidence: *id002
+- id: type
+  location: BODY
+  name: type
+  pointer: /type
+  type: SAK|BEHANDLING
+  required: UNKNOWN
+  nullable: false
+  default: *id003
+  validation: *id004
+  semantics: Source constructor input type
+  evidence: *id002
+- id: json
+  location: BODY
+  name: json
+  pointer: /json
+  type: String
+  required: UNKNOWN
+  nullable: false
+  default: *id003
+  validation: *id004
+  semantics: Nested JSON supplied as String; expects funksjonellId,versjon and selected case/treatment ID
+  evidence: *id002
+- id: sendtTidspunkt
+  location: BODY
+  name: sendtTidspunkt
+  pointer: /sendtTidspunkt
+  type: LocalDateTime
+  required: UNKNOWN
+  nullable: false
+  default: *id003
+  validation: *id004
+  semantics: Source constructor input sendtTidspunkt
+  evidence: *id002
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread security context; exact transport version-dependent
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: ProtectedWithClaims azuread; source interceptor VEILEDER or SYSTEM
+    evidence:
+    - *id005
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: WebConfig
+      lines:
+        start: 17
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: RolletilgangInterceptor
+      lines:
+        start: 19
+        end: 31
+  semantics: Identity/role context; no token value
+  evidence: *id002
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal handler response
+  semantics: 200; matching advice may also use200 for failures
+  evidence: *id002
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type:
+    kotlin: SaksstatistikkMellomlagring
+    fields:
+      id:
+        type: Long
+        nullable: false
+        origin: Constructor0; ORM generated population runtime-dependent; save result ignored
+      offsetVerdiOnPrem:
+        type: Long?
+        origin: input.offset
+      offsetVerdi:
+        type: Long?
+        origin: 'null'
+      funksjonellId:
+        type: String
+        origin: input.json.funksjonellId.asText
+      type:
+        type: SaksstatistikkMellomlagringType
+        origin: input.type
+      kontraktVersjon:
+        type: String
+        origin: input.json.versjon.asText
+      json:
+        type: String
+        origin: input.json stored as supplied
+      opprettetTidspunkt:
+        type: LocalDateTime
+        origin: now() constructor
+      konvertertTidspunkt:
+        type: LocalDateTime?
+        origin: 'null'
+      sendtTidspunkt:
+        type: LocalDateTime?
+        origin: input.sendtTidspunkt
+      typeId:
+        type: Long?
+        origin: JSON sakId or behandlingId.asLong
+    declaration:
+      path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagring.kt
+      handler: SaksstatistikkMellomlagring
+      lines:
+        start: 19
+        end: 70
+  nullable: false
+  availableWhen: Normal response and serialization
+  semantics: Returns original sm object after saveAndFlush, not repository-returned value. JSON property naming/null
+    omission/ORM-generated-ID visibility need pinned runtime evidence
+  evidence: *id002
+flow:
+- id: boundary
+  kind: ACTION
+  action: READ
+  target: Bind required request body and azuread; nonexcluded role interceptor minimum VEILEDER/SYSTEM
+  with: {}
+  evidence: *id002
+  sourceTraceRef: reviews/stage-1-shared-access.yaml
+  runtime: Authentication, request binding and interceptor relative order UNKNOWN
+- id: controllerTry
+  kind: ACTION
+  action: SYNC_CALL
+  target: Execute the controller try body in source order; one Exception catch surrounds JSON parse, selected ID and version extraction, row construction, saveAndFlush and ResponseEntity.ok. The catch logs and rethrows the same Exception; Error bypasses it.
+  with:
+    offset:
+      ref: $endpoint.inputs.offset
+    type:
+      ref: $endpoint.inputs.type
+    json:
+      ref: $endpoint.inputs.json
+    sendtTidspunkt:
+      ref: $endpoint.inputs.sendtTidspunkt
+  evidence: *id002
+  flow:
+  - id: parse
+    kind: ACTION
+    action: COMPUTE
+    target: sakstatistikkObjectMapper.readTree(json), then get(funksjonellId).asText
+    with:
+      json:
+        ref: $endpoint.inputs.json
+    evidence: *id002
+    result:
+      jsonNode:
+        type: JsonNode
+        nullable: false
+      funksjonellId:
+        type: String
+        nullable: false
+  - id: messageType
+    kind: DECISION
+    condition:
+      predicate: Request type is SaksstatistikkMellomlagringType.SAK
+      args:
+      - ref: $endpoint.inputs.type
+      evidence: *id002
+    then:
+    - id: caseId
+      kind: ACTION
+      action: COMPUTE
+      target: Read sakId.asLong from parsed JSON node as typeId
+      with:
+        jsonNode:
+          ref: $steps.parse.result.jsonNode
+      evidence: *id002
+      result:
+        typeId:
+          type: Long
+          nullable: false
+    else:
+    - id: treatmentId
+      kind: ACTION
+      action: COMPUTE
+      target: Read behandlingId.asLong from parsed JSON node as typeId
+      with:
+        jsonNode:
+          ref: $steps.parse.result.jsonNode
+      evidence: *id002
+      result:
+        typeId:
+          type: Long
+          nullable: false
+    result:
+      typeId:
+        type: Long
+        nullable: false
+        bindings:
+        - when:
+            eq:
+            - ref: $endpoint.inputs.type
+            - literal: SAK
+          from:
+            ref: $steps.caseId.result.typeId
+        - when:
+            ne:
+            - ref: $endpoint.inputs.type
+            - literal: SAK
+          from:
+            ref: $steps.treatmentId.result.typeId
+    merge: Next sibling after the selected ID branch completes normally
+  - id: version
+    kind: ACTION
+    action: COMPUTE
+    target: Read versjon.asText from parsed JSON node
+    with:
+      jsonNode:
+        ref: $steps.parse.result.jsonNode
+    evidence: *id002
+    result:
+      version:
+        type: String
+        nullable: false
+  - id: newRow
+    kind: ACTION
+    action: COMPUTE
+    target: Construct a new SaksstatistikkMellomlagring using parsed fields and supplied request values; entity defaults supply its new ID and creation time, and nullable unsupplied columns remain null
+    with:
+      offset:
+        ref: $endpoint.inputs.offset
+      type:
+        ref: $endpoint.inputs.type
+      json:
+        ref: $endpoint.inputs.json
+      sendtTidspunkt:
+        ref: $endpoint.inputs.sendtTidspunkt
+      funksjonellId:
+        ref: $steps.parse.result.funksjonellId
+      typeId:
+        ref: $steps.messageType.result.typeId
+      kontraktVersjon:
+        ref: $steps.version.result.version
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkController.kt
+      handler: registrerSendtFraStatistikk row construction
+      lines:
+        start: 63
+        end: 81
+    - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagring.kt
+      handler: SaksstatistikkMellomlagring
+      lines:
+        start: 19
+        end: 70
+    result:
+      row:
+        type: SaksstatistikkMellomlagring
+        nullable: false
+  - id: persist
+    kind: ACTION
+    action: WRITE
+    target: Call repository.saveAndFlush(sm); ignore its returned value
+    with:
+      row:
+        ref: $steps.newRow.result.row
+    evidence: *id002
+    localEffects:
+    - id: insertSentOutbox
+      target: SAKSSTATISTIKK_MELLOMLAGRING
+      action: Insert new row; no lookup/dedup; supplied sent timestamp excludes the standard unsent query
+      when: All parsing, extraction and construction steps complete normally
+      transaction: Repository operation context; no outer controller transaction; actual commit boundary UNKNOWN
+      phase: PENDING_COMMIT
+      evidence: *id002
+  - id: returnOriginal
+    kind: ACTION
+    action: COMPUTE
+    target: Construct ResponseEntity.ok(sm) using the original in-memory entity, after saveAndFlush returns
+    with:
+      row:
+        ref: $steps.newRow.result.row
+    evidence: *id002
+    result:
+      body:
+        type: SaksstatistikkMellomlagring
+        nullable: false
+  result:
+    response:
+      type: ResponseEntity<SaksstatistikkMellomlagring>
+      nullable: false
+      semantics: ResponseEntity.ok of the original sm object, returned only if every try-body step completes
+  onFailure:
+  - when:
+      predicate: Any Exception escaping parse, selected-ID/version extraction, row construction, saveAndFlush, or ResponseEntity construction in this controller try body
+      args: []
+      evidence: *id002
+    handling: SOURCE_CATCH
+    handlerEvidence: *id002
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: The controller logs and rethrows the same Exception; no fallback result is returned; Error is not caught
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: The first nested step whose Exception escapes
+        reason: Source catch encompasses the full try body from readTree through ResponseEntity.ok
+        exception: Exception
+        propagation: Same Exception rethrown to the exception advice
+        evidence: *id002
+      effectDisposition:
+      - effectRef: &insertSentOutboxFailureRef
+          definitionRef: op.http.saksstatistikk-controller.registrer-sendt-fra-statistikk
+          effectId: insertSentOutbox
+          iterations: []
+        sourceStep: persist
+        evidence: *id002
+        sourceTransactionContext: No outer controller transaction is declared; saveAndFlush/commit ownership remains runtime UNKNOWN
+        state: NOT_EXECUTED
+        when:
+          predicate: The Exception escapes before the persist step is reached
+          args: []
+          evidence: *id002
+        reason: Parse, ID/version extraction, or row construction failed before saveAndFlush
+      - effectRef: *insertSentOutboxFailureRef
+        sourceStep: persist
+        evidence: *id002
+        sourceTransactionContext: No outer controller transaction is declared; saveAndFlush/commit ownership remains runtime UNKNOWN
+        state: UNKNOWN
+        when:
+          predicate: saveAndFlush throws, or it returns and a later response-construction Exception escapes; actual row commit/durability is unconfirmed
+          args: []
+          evidence: *id002
+        reason: Do not infer that the row was rolled back or durably committed
+    control:
+      kind: PROPAGATE_FAILURE
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: New already-sent row returned; no delivery is performed
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition:
+    - effectRef: &id009
+        definitionRef: op.http.saksstatistikk-controller.registrer-sendt-fra-statistikk
+        effectId: insertSentOutbox
+        iterations: []
+      sourceStep: persist
+      evidence: *id002
+      sourceTransactionContext: Repository context has no outer controller transaction; actual commit/durability remains UNKNOWN
+      state: UNKNOWN
+      when:
+        predicate: saveAndFlush returned and ResponseEntity.ok completed normally; no explicit transaction outcome is observable here
+        args: []
+        evidence: *id002
+      reason: A flush call returning is not proof of a later transaction commit; no rollback or durable insert is inferred
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-D02-saksstatistikk.yaml
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Visible source chains and per-batch control/output/effect checks completed; runtime/wire issues retained,
+      not complete semantic clearance
+unresolved:
+- id: WIRE
+  question: External wrapper/DTO declaration or pinned serializer behavior unavailable
+  evidenceBoundary: Source constructor and return type visible, external libraries/build metadata absent
+  blocking: true
+  scope: Downstream JSON binding and complete wire field/null omission
+  next: Pinned contract source or actual wire evidence
+  status: OPEN
+- id: RUNTIME
+  question: Framework binding/proxy/cache/exception/serialization version-specific behavior unavailable
+  evidenceBoundary: All necessary repository-visible code traced; no build metadata
+  blocking: false
+  scope: Source facts only; no exact runtime guarantee
+  next: Pinned runtime/dependency evidence
+  status: OPEN
+failureBoundary:
+  source: >-
+    Controller catches Exception across JSON parsing, selected-ID/version extraction, row construction,
+    saveAndFlush and ResponseEntity.ok construction; it calls logger.warn("Feil ved registrering av sendt", e)
+    and rethrows the same Exception. Error is not caught. The catch does not convert a failure to success or
+    compensate a pending insert. Escaping failures reach exception advice: generic RuntimeException 500 and
+    Feil/FunksjonellFeil default 200 error envelope, with matched subtypes preserving specific status.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 38
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 10
+      end: 25
+objectIdentity:
+  target: New outbox identity, default0/sequence generation
+  parentChild: typeId copied/coerced from caller JSON; no case/treatment existence or ownership query
+  preexistingRecords: NOT_QUERIED_BY_HANDLER
+  producedRecords:
+  - new outbox row
+  deduplication: NONE in visible handler

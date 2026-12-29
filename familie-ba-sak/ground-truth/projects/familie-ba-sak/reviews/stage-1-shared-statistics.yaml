@@ -1,0 +1,217 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+batchId: SHARED_STATISTICS
+status: SOURCE_TRACED_WITH_RUNTIME_BOUNDARIES
+flowAuthority: Endpoint steps record their publication/effects; shared later poll
+  defined only in continuations/continuation.saksstatistikk.send-pending.yaml
+publication:
+  entry: publiserBehandlingsstatistikk(id) -> event(null,id); publiserSaksstatistikk(id)
+    -> event(id,null)
+  dispatch: ApplicationListener has no @Async/transactional event annotation; no custom
+    multicaster in src. Inline default dispatch is source expectation; runtime dispatch/transaction
+    config unknown.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventPublisher.kt
+    handler: SaksstatistikkEventPublisher
+    lines:
+      start: 14
+      end: 27
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventListener.kt
+    handler: SaksstatistikkEventListener
+    lines:
+      start: 19
+      end: 50
+selection:
+  order:
+  - behandlingId nonnull -> treatment mapping; fagsakId ignored if both nonnull
+  - else fagsakId nonnull -> case mapping
+  - else no mapping/save
+  nullMapper: ?.also saves only nonnull result; visible treatment/case mapper normal
+    return always constructs DTO (nullable signature not a proven no-op path)
+treatmentMapping:
+  entry: mapTilBehandlingDVH
+  order:
+  - Fetch treatment or Feil
+  - Fetch previous decided treatment (even when not revurdering/technical), then takeIf
+    type REVURDERING or TEKNISK_OPPHØR or TEKNISK_ENDRING; null -> no related ID
+  - Cause SØKNAD -> query received-date minimum or created timestamp; default -> created
+    timestamp
+  - Stored working unit query or error; compute responsible unit via PDL/address-protection/integration
+    lookup
+  - Optional active decision and dual-control reads
+  - Construct UUID and current ZonedDateTime; timezone=ZoneId.systemDefault; code
+    mappings are source enum cases
+  - Read Maven contract property lazily; null property -> string2; file/resource/parse
+    failure NOT caught by Elvis
+  - 'Decision reason: two henlagt results -> []; otherwise null decision -> []; present
+    -> read persisted periods, nested flatMap/map reason DTOs'
+  - Query active wait; absent -> null; present -> startOfDay dates/cause
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkService.kt
+    handler: SaksstatistikkService
+    lines:
+      start: 52
+      end: 126
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkService.kt
+    handler: SaksstatistikkService
+    lines:
+      start: 187
+      end: 218
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Utils.kt
+    handler: Utils
+    lines:
+      start: 26
+      end: 43
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 104
+      end: 108
+responsibleUnit:
+  order:
+  - Applicant actor.activeFNR(single active) -> cached PDL ENKEL query; unsupported/missing
+    applicant propagates
+  - Query active applicant/child actor projections; .barn filters children; sequential
+    mapNotNull per child
+  - Each child PDL unsupported-person exception only is caught and child skipped;
+    all other exceptions abort; zero children still applicant retained
+  - append applicant; strictest-protection fold priority STRENGT_FORTROLIG, STRENGT_FORTROLIG_UTLAND,FORTROLIG,else
+    null; equal strongest retains earlier; fallback applicant ident
+  - 'Integration hentBehandlendeEnhet: @Cacheable shortCache + @Retryable(Exception,maxAttempts3,backoff
+    delayExpression5000ms); proxy/cache/retry interceptor ordering UNKNOWN; on cache
+    miss POST arbeidsfordeling/enhet/BAR with ident; resource extraction getDataOrThrow'
+  - 'singleOrNull unit: zero or multiple -> Feil (default HTTP200 error envelope),
+    no retry of this cardinality failure at service layer because outside annotated
+    client call'
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+    handler: ArbeidsfordelingService
+    lines:
+      start: 178
+      end: 217
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/DiskresjonskodeUtils.kt
+    handler: DiskresjonskodeUtils
+    lines:
+      start: 6
+      end: 37
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+    handler: IntegrasjonClient
+    lines:
+      start: 90
+      end: 108
+pdlSimple:
+  order:
+  - PersonopplysningerService67-77 delegates PdlRestClient.hentPerson(actor,ENKEL)
+  - '@Cacheable personopplysninger shortCache; cache hit skips body'
+  - Cache miss POST PDL_URL/graphql using activeFNR and query from resource; HTTP
+    common exception wrapper
+  - 'PdlUtil: response.harFeil -> if any notFound extension then PdlNotFoundException
+    else PdlRequestException; warnings logging only'
+  - Callback person!! -> reject missing birth list or first Folkeregisteridentifikator
+    OPPOERT; ENKEL has no relation actor lookups, so no PersonidentService write
+  - Map dates/name/sex/address/nationality etc; birth parse may fail; death list empty/no
+    nonnull date -> null, else first nonnull date
+  - Null mapped data -> PdlRequestException
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+    handler: PersonopplysningerService
+    lines:
+      start: 67
+      end: 77
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+    handler: PdlRestClient
+    lines:
+      start: 46
+      end: 112
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+    handler: PdlUtil
+    lines:
+      start: 12
+      end: 40
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/domene/PdlHentPersonResponse.kt
+    handler: PdlHentPersonResponse
+    lines:
+      start: 30
+      end: 39
+caseMapping:
+  order:
+  - Find active treatment for fagsak; use treatment.fagsak else fagsakService.hentPåFagsakId
+  - 'If active treatment: active person basis?.søkerOgBarn ?: emptySet; iterate; applicant
+    sets applicant country code; each actor ID converted to Long'
+  - 'If no active treatment: fetch simple PDL applicant; one applicant DVH actor'
+  - Country=NO if domestic address list nonempty; else query foreign address; missing
+    code -> ZZ, 3char XUK->ZZ, other3char->CountryCode.alpha2, otherlength unchanged
+  - Return SakDVH time/UUID/currentLocalDate/fagsak identity/status/version and country
+  remainingSource: 'Completed: FagsakService271-277 query finnFagsak ?: FunksjonellFeil;
+    PdlRestClient175-195 POST foreign address query -> PdlUtil -> first nonnull foreign
+    address or null.'
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkService.kt
+    handler: SaksstatistikkService
+    lines:
+      start: 128
+      end: 188
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+    handler: PersonopplysningerService
+    lines:
+      start: 100
+      end: 114
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: FagsakService.hentPåFagsakId
+    lines:
+      start: 271
+      end: 277
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+    handler: PdlRestClient.hentUtenlandskBostedsadresse
+    lines:
+      start: 175
+      end: 195
+persistence:
+  rule: Serialize with shared objectMapper.copy NON_EMPTY and ADJUST_DATES_TO_CONTEXT_TIME_ZONE=false;
+    repository.save outbox with type and respective typeId, funkcionalId/version.
+    Serializer failure occurs before save; no catch in listener.
+  transaction: No explicit listener transaction annotation. Inline handler participates
+    in actual active caller/repository context; actual runtime UNKNOWN. Each publication
+    may generate new UUID/outbox row; no idempotency check in listener.
+  later: Committed rows with sendtTidspunkt null become eligible for independent leader
+    scheduler; not a task already delivered.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventListener.kt
+    handler: SaksstatistikkEventListener
+    lines:
+      start: 19
+      end: 50
+pollReview:
+  definitionRef: endpoint-facts/continuations/continuation.saksstatistikk.send-pending.yaml
+  zero: No producer calls
+  firstMiddleLast: Sequential query-result list; unspecified database ordering
+  failure: Catch per item Exception and continue. Producer REQUIRES_NEW annotation
+    external invocation vs scheduler self-invoked @Transactional. Ack may survive
+    mark failure, possible duplicate sends. Mock marks sent without Kafka.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+    handler: SaksstatistikkScheduler
+    lines:
+      start: 19
+      end: 46
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: KafkaProducer
+    lines:
+      start: 79
+      end: 107
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: KafkaProducer
+    lines:
+      start: 196
+      end: 215
+unresolved:
+- id: STAT_RUNTIME
+  question: Pinned dispatch/cache/retry/transaction/Jackson/Kafka runtime versions
+    unavailable
+  evidenceBoundary: Repository-visible treatment/case mappers, event callbacks, remote
+    adapters and poll/producer bodies traced; external runtime versions/configuration
+    unavailable.
+  blocking: false
+  scope: No dependency guarantees or actual active runtime claim; incomplete case
+    subtrace cannot be treated as runtime-only
+  next: Complete named case source work and supply runtime evidence per use
+  status: OPEN

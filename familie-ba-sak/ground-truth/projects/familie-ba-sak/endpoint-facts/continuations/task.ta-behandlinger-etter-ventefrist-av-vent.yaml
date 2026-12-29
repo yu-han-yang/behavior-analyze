@@ -1,0 +1,979 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: task.ta-behandlinger-etter-ventefrist-av-vent
+purpose: Resume each active wait record whose deadline is strictly before evaluated current date; per-treatment
+  cross-bean transaction.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt
+  handler: TaBehandlingerEtterVentefristAvVentTask
+  lines: &id001
+    start: 20
+    end: 29
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Actual task commit and processing engine dispatch; annotation does not prove retry algorithm
+  correlation: Task identity + execution attempt + serialized payload
+executionBoundary:
+  root: One task worker invocation
+  http: Independent of HTTP request
+  transaction: No worker @Transactional; task engine outer context UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt
+      handler: TaBehandlingerEtterVentefristAvVentTask
+      lines: *id001
+  semantics: Persisted task input; do not read unbound HTTP locals
+  evidence: *id002
+outputs: &id003 []
+flow:
+- id: readWaiting
+  kind: ACTION
+  action: READ
+  target: SettPåVentService.finnAktiveSettPåVent -> repository.findByAktivTrue; all active wait rows, no deadline
+    filter at query
+  with: &id004 {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+    handler: SettPåVentService
+    lines:
+      start: 29
+      end: 29
+  result:
+    waiting:
+      type: List<SettPåVent>
+      nullable: false
+- id: waiting
+  kind: LOOP
+  over:
+    ref: $steps.readWaiting.result.waiting
+  item: wait
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: expired
+    kind: DECISION
+    condition:
+      predicate: wait.frist.isBefore(LocalDate.now()) per iteration; equal today is NOT expired
+      args: *id003
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt
+        handler: TaBehandlingerEtterVentefristAvVentTask
+        lines:
+          start: 23
+          end: 27
+    then:
+    - id: waitTreatmentId
+      kind: ACTION
+      action: COMPUTE
+      target: Extract current wait.behandling.id; default resume date is a fresh LocalDate.now at service invocation
+      with:
+        wait:
+          ref: $loop.waiting.item
+      evidence: *id002
+      result:
+        id:
+          type: Long
+          nullable: false
+    - id: resumeTransaction
+      kind: TRANSACTION
+      manager: UNKNOWN default transaction manager
+      propagation: REQUIRED
+      scope: One cross-bean SettPåVentService.gjenopptaBehandling invocation; no source outer worker transaction,
+        may join task engine transaction if present
+      begin: Cross-bean annotated public method; interception requires configured proxy
+      commit: Normal return follows transaction completion or participation in existing transaction; commit can
+        fail
+      rollback: Spring default runtime exception/Error rollback; checked exceptions/configuration and task-store
+        participation require pinned dependencies; caught exceptions do not automatically erase already committed
+        remote effects
+      body:
+      - id: loadTreatment
+        kind: ACTION
+        action: READ
+        target: BehandlingHentOgPersisterService.hent -> repository.finnBehandlingNullable
+        with: *id004
+        evidence: &id005
+        - &id006
+          path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+          handler: BehandlingHentOgPersisterService
+          lines:
+            start: 39
+            end: 42
+        result:
+          behandling: Behandling or null
+      - id: missingTreatment
+        kind: DECISION
+        condition:
+          predicate: Treatment query returned null
+          args: *id003
+          evidence: *id005
+        then:
+        - id: noTreatment
+          kind: END
+          result:
+            http: &id032
+              status: NOT_APPLICABLE
+              bodyPresent: NOT_APPLICABLE
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Treatment not found
+            background: &id033
+              status: NOT_APPLICABLE
+              continuationRefs: *id003
+            failures:
+            - kind: BUSINESS
+              reason: Treatment not found
+              step: noTreatment
+              exception: Feil
+              propagation: No local catch in this worker; exception propagates to the task-processing engine. Its retry/status result is outside application source.
+              evidence:
+              - *id006
+            effectDisposition: &id036
+            - effectRef: &id008
+                definitionRef: task.ta-behandlinger-etter-ventefrist-av-vent
+                effectId: domainLog
+                iterations: &id011
+                - &id020
+                  loopId: waiting
+                  index:
+                    ref: $quantifiers.i0
+                executionId: UNKNOWN
+              sourceStep: writeLog
+              evidence: &id007
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+                handler: LoggService
+                lines:
+                  start: 626
+                  end: 630
+              sourceTransactionContext: &id009
+              - id: resumeTransaction
+                propagation: REQUIRED
+                scope: One cross-bean SettPåVentService.gjenopptaBehandling invocation; no source outer worker transaction,
+                  may join task engine transaction if present
+                commit: Normal return follows transaction completion or participation in existing transaction; commit
+                  can fail
+                rollback: Spring default runtime exception/Error rollback; checked exceptions/configuration and
+                  task-store participation require pinned dependencies; caught exceptions do not automatically erase
+                  already committed remote effects
+              quantification: &id010
+                forEach:
+                - &id021
+                  variable: i0
+                  loopId: waiting
+                  domain: REACHED_ITERATIONS
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: NOT_EXECUTED
+              when:
+                predicate: Within this execution and selected iteration, producing step writeLog; original producing
+                  condition remains authoritative; effect-producing operation was not reached/issued
+                args: *id003
+                evidence: *id007
+              reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+            - effectRef: *id008
+              sourceStep: writeLog
+              evidence: *id007
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: UNKNOWN
+              when:
+                predicate: Within this execution and selected iteration, producing step writeLog; original producing
+                  condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                  flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                  in force
+                args: *id003
+                evidence: *id007
+              reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                UNKNOWN is bounded to actual persistence context, not unread call chain.
+            - effectRef: &id013
+                definitionRef: task.ta-behandlinger-etter-ventefrist-av-vent
+                effectId: statisticsOutbox
+                iterations: *id011
+                executionId: UNKNOWN
+              sourceStep: statistics
+              evidence: &id012
+              - &id040
+                path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventListener.kt
+                handler: SaksstatistikkEventListener
+                lines:
+                  start: 19
+                  end: 31
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: NOT_EXECUTED
+              when:
+                predicate: Within this execution and selected iteration, producing step statistics; original producing
+                  condition remains authoritative; effect-producing operation was not reached/issued
+                args: *id003
+                evidence: *id012
+              reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+            - effectRef: *id013
+              sourceStep: statistics
+              evidence: *id012
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: UNKNOWN
+              when:
+                predicate: Within this execution and selected iteration, producing step statistics; original producing
+                  condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                  flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                  in force
+                args: *id003
+                evidence: *id012
+              reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                UNKNOWN is bounded to actual persistence context, not unread call chain.
+            - effectRef: &id015
+                definitionRef: task.ta-behandlinger-etter-ventefrist-av-vent
+                effectId: statisticsRemoteReads
+                iterations: *id011
+                executionId: UNKNOWN
+              sourceStep: statistics
+              evidence: &id014
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+                handler: ArbeidsfordelingService
+                lines:
+                  start: 178
+                  end: 217
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+                handler: PdlRestClient
+                lines:
+                  start: 46
+                  end: 112
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 90
+                  end: 108
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: NOT_EXECUTED
+              when:
+                predicate: Within this execution and selected iteration, producing step statistics; original producing
+                  condition remains authoritative; effect-producing operation was not reached/issued
+                args: *id003
+                evidence: *id014
+              reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+            - effectRef: *id015
+              sourceStep: statistics
+              evidence: *id014
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: RETAINED
+              when:
+                predicate: Within this execution and selected iteration, producing step statistics; original producing
+                  condition remains authoritative; actual described remote effect acknowledged according to this
+                  source client; mere HTTP transport success does not establish a different business effect
+                args: *id003
+                evidence: *id014
+              reason: Local transaction exit does not reverse confirmed remote operation
+            - effectRef: *id015
+              sourceStep: statistics
+              evidence: *id014
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: UNKNOWN
+              when:
+                predicate: Within this execution and selected iteration, producing step statistics; original producing
+                  condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+                  including timeout/current failure
+                args: *id003
+                evidence: *id014
+              reason: Do not infer remote nonapplication or compensation
+            - effectRef: &id017
+                definitionRef: task.ta-behandlinger-etter-ventefrist-av-vent
+                effectId: statisticsPendingDelivery
+                iterations: *id011
+                executionId: UNKNOWN
+              sourceStep: statistics
+              evidence: &id016
+              - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+                handler: SaksstatistikkScheduler
+                lines:
+                  start: 19
+                  end: 46
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: NOT_EXECUTED
+              when:
+                predicate: Within this execution and selected iteration, producing step statistics; original producing
+                  condition remains authoritative; effect-producing operation was not reached/issued
+                args: *id003
+                evidence: *id016
+              reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+            - effectRef: *id017
+              sourceStep: statistics
+              evidence: *id016
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: UNKNOWN
+              when:
+                predicate: Within this execution and selected iteration, producing step statistics; original producing
+                  condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                  flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                  in force
+                args: *id003
+                evidence: *id016
+              reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                UNKNOWN is bounded to actual persistence context, not unread call chain.
+            - effectRef: &id019
+                definitionRef: task.ta-behandlinger-etter-ventefrist-av-vent
+                effectId: waitRecord
+                iterations: *id011
+                executionId: UNKNOWN
+              sourceStep: saveWait
+              evidence: &id018
+              - &id029
+                path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+                handler: gjenopptaBehandling
+                lines:
+                  start: 92
+                  end: 119
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVent.kt
+                handler: SettPåVent
+                lines:
+                  start: 19
+                  end: 49
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: NOT_EXECUTED
+              when:
+                predicate: Within this execution and selected iteration, producing step saveWait; original producing
+                  condition remains authoritative; effect-producing operation was not reached/issued
+                args: *id003
+                evidence: *id018
+              reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+            - effectRef: *id019
+              sourceStep: saveWait
+              evidence: *id018
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: UNKNOWN
+              when:
+                predicate: Within this execution and selected iteration, producing step saveWait; original producing
+                  condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                  flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                  in force
+                args: *id003
+                evidence: *id018
+              reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                UNKNOWN is bounded to actual persistence context, not unread call chain.
+            - effectRef: &id023
+                definitionRef: task.ta-behandlinger-etter-ventefrist-av-vent
+                effectId: getRemoteTask
+                iterations: &id025
+                - *id020
+                - loopId: tasks
+                  index:
+                    ref: $quantifiers.i1
+                executionId: UNKNOWN
+              sourceStep: getTask
+              evidence: &id022
+              - &id026
+                path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+                handler: OppgaveService
+                lines:
+                  start: 296
+                  end: 312
+              sourceTransactionContext: *id009
+              quantification: &id024
+                forEach:
+                - *id021
+                - variable: i1
+                  loopId: tasks
+                  domain: REACHED_ITERATIONS
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: NOT_EXECUTED
+              when:
+                predicate: Within this execution and selected iteration, producing step getTask; original producing
+                  condition remains authoritative; effect-producing operation was not reached/issued
+                args: *id003
+                evidence: *id022
+              reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+            - effectRef: *id023
+              sourceStep: getTask
+              evidence: *id022
+              sourceTransactionContext: *id009
+              quantification: *id024
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: RETAINED
+              when:
+                predicate: Within this execution and selected iteration, producing step getTask; original producing
+                  condition remains authoritative; actual described remote effect acknowledged according to this
+                  source client; mere HTTP transport success does not establish a different business effect
+                args: *id003
+                evidence: *id022
+              reason: Local transaction exit does not reverse confirmed remote operation
+            - effectRef: *id023
+              sourceStep: getTask
+              evidence: *id022
+              sourceTransactionContext: *id009
+              quantification: *id024
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: UNKNOWN
+              when:
+                predicate: Within this execution and selected iteration, producing step getTask; original producing
+                  condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+                  including timeout/current failure
+                args: *id003
+                evidence: *id022
+              reason: Do not infer remote nonapplication or compensation
+            - effectRef: &id028
+                definitionRef: task.ta-behandlinger-etter-ventefrist-av-vent
+                effectId: updateRemoteTask
+                iterations: *id025
+                executionId: UNKNOWN
+              sourceStep: patchTask
+              evidence: &id027
+              - *id026
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                handler: EksternTjenesteKaller
+                lines:
+                  start: 53
+                  end: 70
+              sourceTransactionContext: *id009
+              quantification: *id024
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: NOT_EXECUTED
+              when:
+                predicate: Within this execution and selected iteration, producing step patchTask; original producing
+                  condition remains authoritative; effect-producing operation was not reached/issued
+                args: *id003
+                evidence: *id027
+              reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+            - effectRef: *id028
+              sourceStep: patchTask
+              evidence: *id027
+              sourceTransactionContext: *id009
+              quantification: *id024
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: RETAINED
+              when:
+                predicate: Within this execution and selected iteration, producing step patchTask; original producing
+                  condition remains authoritative; actual described remote effect acknowledged according to this
+                  source client; mere HTTP transport success does not establish a different business effect
+                args: *id003
+                evidence: *id027
+              reason: Local transaction exit does not reverse confirmed remote operation
+            - effectRef: *id028
+              sourceStep: patchTask
+              evidence: *id027
+              sourceTransactionContext: *id009
+              quantification: *id024
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: UNKNOWN
+              when:
+                predicate: Within this execution and selected iteration, producing step patchTask; original producing
+                  condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+                  including timeout/current failure
+                args: *id003
+                evidence: *id027
+              reason: Do not infer remote nonapplication or compensation
+            - effectRef: &id031
+                definitionRef: task.ta-behandlinger-etter-ventefrist-av-vent
+                effectId: treatmentStatus
+                iterations: *id011
+                executionId: UNKNOWN
+              sourceStep: saveStatus
+              evidence: &id030
+              - *id029
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+                handler: BehandlingHentOgPersisterService
+                lines:
+                  start: 23
+                  end: 25
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/BaseEntitet.kt
+                handler: BaseEntitet
+                lines:
+                  start: 34
+                  end: 43
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: NOT_EXECUTED
+              when:
+                predicate: Within this execution and selected iteration, producing step saveStatus; original producing
+                  condition remains authoritative; effect-producing operation was not reached/issued
+                args: *id003
+                evidence: *id030
+              reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+            - effectRef: *id031
+              sourceStep: saveStatus
+              evidence: *id030
+              sourceTransactionContext: *id009
+              quantification: *id010
+              executionUnresolved: EFFECT_EXECUTION_ID
+              state: UNKNOWN
+              when:
+                predicate: Within this execution and selected iteration, producing step saveStatus; original producing
+                  condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                  flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                  in force
+                args: *id003
+                evidence: *id030
+              reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+                UNKNOWN is bounded to actual persistence context, not unread call chain.
+          raise:
+            exception: Feil
+            evidence: *id005
+        else: *id003
+        merge: Next sibling when selected branch completes normally
+      - id: activeWait
+        kind: ACTION
+        action: READ
+        target: findByBehandlingIdAndAktiv(behandlingId,true)
+        with: *id004
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+          handler: SettPåVentService
+          lines:
+            start: 25
+            end: 34
+        result:
+          activeWait: SettPåVent?; query scoped to treatmentId
+      - id: noWait
+        kind: DECISION
+        condition:
+          predicate: activeWait == null
+          args: *id003
+          evidence: &id037
+          - &id034
+            path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+            handler: SettPåVentService
+            lines:
+              start: 96
+              end: 101
+        then:
+        - id: missingWait
+          kind: END
+          result:
+            http: *id032
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: No active waiting record
+            background: *id033
+            failures:
+            - kind: BUSINESS
+              reason: No active waiting record
+              step: missingWait
+              exception: FunksjonellFeil
+              propagation: No local catch in this worker; exception propagates to the task-processing engine. Its retry/status result is outside application source.
+              evidence:
+              - *id034
+            effectDisposition: *id036
+          raise:
+            exception: FunksjonellFeil
+            evidence: *id037
+        else: *id003
+        merge: Next sibling when selected branch completes normally
+      - id: wrongResumeStatus
+        kind: DECISION
+        condition:
+          predicate: status != SATT_PÅ_VENT
+          args: *id003
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt
+            handler: SettPåVentUtils
+            lines:
+              start: 49
+              end: 65
+        then:
+        - id: machineWait
+          kind: DECISION
+          condition:
+            predicate: status == SATT_PÅ_MASKINELL_VENT
+            args: *id003
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt
+              handler: SettPåVentUtils
+              lines:
+                start: 53
+                end: 63
+          then:
+          - id: machine
+            kind: END
+            result:
+              http: *id032
+              business:
+                status: BUSINESS_FAILURE
+                code: null
+                meaning: Machine wait cannot resume here
+              background: *id033
+              failures:
+              - kind: BUSINESS
+                reason: Machine wait cannot resume here
+                step: machine
+                exception: FunksjonellFeil
+                propagation: No local catch in this worker; exception propagates to the task-processing engine. Its retry/status result is outside application source.
+                evidence:
+                - &id038
+                  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt
+                  handler: SettPåVentUtils
+                  lines:
+                    start: 53
+                    end: 57
+              effectDisposition: *id036
+            raise:
+              exception: FunksjonellFeil
+              evidence:
+              - *id038
+          else:
+          - id: wrongStatus
+            kind: END
+            result:
+              http: *id032
+              business:
+                status: BUSINESS_FAILURE
+                code: null
+                meaning: Treatment must be on manual wait
+              background: *id033
+              failures:
+              - kind: BUSINESS
+                reason: Treatment must be on manual wait
+                step: wrongStatus
+                exception: Feil
+                propagation: No local catch in this worker; exception propagates to the task-processing engine. Its retry/status result is outside application source.
+                evidence:
+                - &id039
+                  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt
+                  handler: SettPåVentUtils
+                  lines:
+                    start: 58
+                    end: 63
+              effectDisposition: *id036
+            raise:
+              exception: Feil
+              evidence:
+              - *id039
+          merge: Next sibling when selected branch completes normally
+        else: *id003
+        merge: Next sibling when selected branch completes normally
+      - id: writeLog
+        kind: ACTION
+        action: WRITE
+        target: gjenopptaBehandlingLogg
+        with: *id004
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+          handler: LoggService
+          lines:
+            start: 472
+            end: 483
+        localEffects:
+        - id: domainLog
+          target: Logg row for behandling.id
+          action: BEHANDLIG_GJENOPPTATT
+          when: All guards pass; update supplies differing cause/date so formatter early return unreachable unless
+            inputs somehow unchanged
+          transaction: mutate
+          phase: PENDING_COMMIT
+          evidence: *id007
+        details: LoggService.lagre increments metric before repository.save; metric is not rolled back with DB.
+      - id: prepareWait
+        kind: ACTION
+        action: COMPUTE
+        target: activeWait.aktiv=false; tidTattAvVent=default LocalDate.now()
+        with: *id004
+        evidence: &id042
+        - *id029
+      - id: statistics
+        kind: ACTION
+        action: SYNC_CALL
+        target: publish treatment statistics event BEFORE wait repository.save
+        with:
+          behandlingId:
+            ref: $steps.waitTreatmentId.result.id
+        evidence:
+        - &id041
+          path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+          handler: SettPåVentService
+          lines:
+            start: 36
+            end: 39
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventPublisher.kt
+          handler: SaksstatistikkEventPublisher
+          lines:
+            start: 14
+            end: 16
+        - *id040
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkService.kt
+          handler: SaksstatistikkService
+          lines:
+            start: 52
+            end: 126
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/Utils.kt
+          handler: Utils
+          lines:
+            start: 26
+            end: 43
+        sourceCallChain:
+        - Publisher14-16 -> ApplicationEventPublisher.publishEvent
+        - Listener19-31 treatment branch -> SaksstatistikkService.mapTilBehandlingDVH52-117
+        - Read previous decided treatment before takeIf revurdering/technical (not lazy guarded)
+        - Cause SØKNAD -> received-date min optional; else created timestamp
+        - Read stored working unit then resolve responsible unit by PDL applicant/children/address-protection fold
+          -> cached/retried integration request
+        - Read optional active vedtak and dual-control; UUID+time; lazy Maven property load (resource failure propagates;
+          missing property only falls back2)
+        - Result reason mapping excludes two henlagt results; otherwise optional decision->persisted periods->reason
+          DTOs
+        - Read active wait and map optional date fields; serialize NON_EMPTY; save outbox
+        dispatch: Source has ApplicationListener without @Async or custom multicaster. Standard inline dispatch
+          expected; actual dependency/runtime dispatch and participation retained UNKNOWN, not asserted as fire-and-forget.
+        localEffects:
+        - id: statisticsOutbox
+          target: SAKSSTATISTIKK_MELLOMLAGRING
+          action: Insert treatment DVH JSON with generated funksjonellId, version, type BEHANDLING and treatmentId
+          when: Listener invoked and map/serialize/save succeeds
+          transaction: mutate under inline dispatch if active, otherwise UNKNOWN
+          phase: PENDING_COMMIT
+          evidence: *id012
+        externalEffects:
+        - id: statisticsRemoteReads
+          target: PDL GraphQL and integration arbeidsfordeling/enhet/BAR
+          action: Read applicant/children and responsible unit on cache misses; child unsupported-person exception
+            filtered, other errors propagate; unit max3 attempts declared
+          when: Inline stats mapping reaches resolution and caches miss
+          evidence: *id014
+        asyncEffects:
+        - id: statisticsPendingDelivery
+          target: Committed outbox row
+          action: Eligible for separate leader polling; no send or completion guaranteed by this HTTP
+          when: outbox persisted and committed; worker polls later
+          continuationRef: continuation.saksstatistikk.send-pending
+          correlation:
+          - outbox.id
+          - funksjonellId
+          - typeId=behandlingId
+          evidence: *id016
+      - id: saveWait
+        kind: ACTION
+        action: WRITE
+        target: SettPåVentRepository.save prepared record
+        with: *id004
+        evidence:
+        - *id041
+        localEffects:
+        - id: waitRecord
+          target: sett_paa_vent
+          action: Deactivate waiting row; store time taken off wait
+          when: Statistics publication returned
+          transaction: mutate
+          phase: PENDING_COMMIT
+          evidence: *id018
+      - id: queryTasks
+        kind: ACTION
+        action: READ
+        target: OppgaveRepository.findByBehandlingIdAndIkkeFerdigstilt
+        with: *id004
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/domene/OppgaveRepository.kt
+          handler: OppgaveRepository
+          lines:
+            start: 21
+            end: 22
+        result:
+          tasks: All local erFerdigstilt=false for exact behandlingId; no explicit ordering
+      - id: tasks
+        kind: LOOP
+        over:
+          ref: $steps.queryTasks.result.tasks
+        item: dbOppgave
+        index: index
+        mode: SEQUENTIAL
+        evaluation: List read once at this step
+        body:
+        - id: getTask
+          kind: ACTION
+          action: SYNC_CALL
+          target: dbOppgave.gsakId.toLong -> OppgaveService.hentOppgave -> IntegrasjonClient.finnOppgaveMedId ->
+            GET /oppgave/{id} -> getDataOrThrow
+          with: *id004
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: IntegrasjonClient
+            lines:
+              start: 315
+              end: 325
+          result:
+            remote: Oppgave
+          externalEffects:
+          - id: getRemoteTask
+            target: Integration/Gosys task
+            action: Read task by converted local gsakId
+            when: Current iteration conversion succeeds
+            evidence: *id022
+        - id: taskGuard
+          kind: SWITCH
+          select: ordered predicates in source when
+          cases:
+          - when: remote.id == null
+            flow: *id003
+            meaning: Skip this item; no PATCH
+          - when: remote.ferdigstiltTidspunkt != null
+            flow: *id003
+            meaning: 'Already finished: skip PATCH'
+          default:
+            flow:
+            - id: newDeadline
+              kind: ACTION
+              action: COMPUTE
+              target: LocalDate.now().plusDays(1)
+              with: *id004
+              evidence: *id022
+              derivation: Exact requested date recomputed by service at call
+              failure: Bad stored date/conversion aborts without PATCH
+            - id: patchTask
+              kind: ACTION
+              action: SYNC_CALL
+              target: copy remote task with new fristFerdigstillelse; PATCH /oppgave/{remote.id}/oppdater
+              with: *id004
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+                handler: IntegrasjonClient
+                lines:
+                  start: 193
+                  end: 203
+              externalEffects:
+              - id: updateRemoteTask
+                target: Remote task ID from GET
+                action: PATCH copied task carrying current version/fields; response wrapper NOT inspected by kallEksternTjenesteUtenRespons
+                when: All guards passed and deadline computation succeeded
+                evidence: *id027
+              result:
+                confirmation: HTTP/client returned; remote business application not verified, timeout remote effect
+                  UNKNOWN
+            meaning: Only open task with usable id (and deadline for extension) is patched
+          evidence: *id022
+        onEmpty:
+          flow: *id003
+          meaning: No remote tasks read or patched
+        exit:
+          normal: All local tasks exhausted then service continues
+          early: No source retry/continue on exception
+        onItemFailure:
+          handling: PROPAGATE
+          remaining: Not processed
+          completed: Earlier remote requests/acknowledged effects retained; failed PATCH effect UNKNOWN on transport
+            failure; all local changes in active service transaction subject to its rollback, no remote compensation
+        evidence: *id022
+      - id: saveStatus
+        kind: ACTION
+        action: WRITE
+        target: behandling.status=UTREDES; BehandlingHentOgPersisterService.lagreOgFlush -> repository.saveAndFlush
+        with: *id004
+        evidence: *id042
+        localEffects:
+        - id: treatmentStatus
+          target: Behandling.id
+          action: Set status UTREDES and ORM version/audit fields if flushed
+          when: Reached status-save step
+          transaction: mutate
+          phase: PENDING_COMMIT
+          evidence: *id030
+      - id: serviceReturn
+        kind: ACTION
+        action: COMPUTE
+        target: Return SettPåVent to controller; controller ignores this object as HTTP payload
+        with: *id004
+        evidence: *id042
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt
+        handler: SettPåVentService
+        lines:
+          start: 92
+          end: 123
+    else: *id003
+    merge: Next sibling on normal branch completion
+  onEmpty:
+    flow: *id003
+    meaning: No active records ->normal worker no effects
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: None unless body explicitly terminates
+  onItemFailure:
+    handling: PROPAGATE no peritem catch
+    completed: Earlier per-service commits may remain if no shared outer engine transaction; remote task deadline
+      patches may remain regardless local rollback
+    remaining: Skipped
+  evidence: *id002
+- id: success
+  kind: END
+  result:
+    http: *id032
+    business:
+      status: SUCCESS
+      code: null
+      meaning: All active rows examined; only strictly expired waits resumed; no HTTP payload/result
+    background: *id033
+    failures: *id003
+    effectDisposition: *id036
+continuations: *id003
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-resume-worker.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+retry:
+  source: '@TaskStepBeskrivelse maxAntallFeil3, triggerTidVedFeilISekunder60'
+  semantics: Annotation configuration only, full processing engine attempt/commit policy UNKNOWN
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt
+    handler: TaBehandlingerEtterVentefristAvVentTask
+    lines:
+      start: 12
+      end: 17
+sourceTraceRefs:
+- reviews/stage-1-B02-sett-pa-vent.yaml
+- reviews/stage-1-shared-statistics.yaml
+- reviews/stage-1-shared-access.yaml

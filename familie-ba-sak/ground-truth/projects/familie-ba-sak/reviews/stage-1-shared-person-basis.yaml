@@ -1,0 +1,217 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+notAnIndependentEndpointDefinition: true
+scope:
+- hentOgLagreSøkerOgBarnINyttGrunnlag
+- hentPerson
+- hentFarEllerMedmorAktør
+- lagreOgDeaktiverGammel
+- relationship PDL adapter
+- citizenship/member and employment adapters
+- fastsettBehandlendeEnhet callbacks
+sourceOrder:
+- order: 1
+  action: Query old active basis; if present set active=false/saveAndFlush; save NEW EMPTY active basis for treatment
+    BEFORE PDL
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: lagreOgDeaktiverGammel
+    lines:
+      start: 324
+      end: 334
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+    lines:
+      start: 201
+      end: 260
+- order: 2
+  action: enkelPersonInfo=erMigrering||erSatsendring short circuit; applicant type NORMAL->SØKER,other cases->BARN;
+    hentPerson employment=automatic; add applicant
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+    lines:
+      start: 201
+      end: 260
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: hentPerson
+    lines:
+      start: 261
+      end: 311
+- order: 3
+  action: Current children union previous (distinct actor equality, current encounter order first); sequential hentPerson(BARN),
+    employment=false default; add each
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+    lines:
+      start: 201
+      end: 260
+  loop: Zero none; first/middle/last fetched/added in order; uncaught failure aborts, prior graph mutations depend
+    actual tx, remote reads retained
+- order: 4
+  action: 'Applicant current strongest membership EØS && automatic: query relations of CURRENT child list only;
+    distinct FAR/MEDMOR actors.singleOrNull; zero/multiple skip. Exactly1 ->hentOgLagreAktør(actorId,true) then
+    add ANNENPART with employment=true'
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: hentFarEllerMedmorAktør
+    lines:
+      start: 312
+      end: 323
+- order: 5
+  action: Save populated basis THEN fastsettBehandlendeEnhet THEN publishSaksstatistikk(case.id). Callback failure
+    follows save call, before return.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+    lines:
+      start: 201
+      end: 260
+  statisticsRef: reviews/stage-1-shared-statistics.yaml
+personFetch:
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+    handler: hentPerson
+    lines:
+      start: 261
+      end: 311
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlRestClient.kt
+    handler: hentPerson
+    lines:
+      start: 47
+      end: 103
+  mode: enkel=true ->ENKEL; false ->MED_RELASJONER_OG_REGISTERINFORMASJON; @Cacheable personopplysninger shortCache
+    actor/query; cache hit skips request/mapping
+  pdl: ActiveFNR.single ->GraphQL enum resource ->POST PDL/graphql JSON TemaBAR/behandlingsnummer. PdlUtil errors
+    not_found->PdlNotFound elsePdlRequest; mappednull->PdlRequest; person!!; no birth ->PdlPersonKanIkkeBehandlesIFagsystem;
+    first identifier statusOPPHOERT->same; parse first birth; first name/gender/death/estate contact.
+  relationMapping: Only full query maps nonnull relatedPersonsIdent through hentAktør(lagre=false), nullident skipped,
+    toSet. Permission map for relation FNRs; perrelation getValue(fnr) (missing key throws), allowed->ENKEL, catch
+    ONLY PdlPersonKanIkkeBehandlesIFagsystem and skip; denied->masked relation and system-only address-protection
+    firstgrade orUGRADERT; copy PersonInfo. Other failures propagate.
+  projection: Person fields fetched birth,name?:empty,gender?:UKJENT,caller målform/type/parent. Optional opphold->[];
+    domestic residences keep vegadresse||matrikkeladresse||ukjentBosted; map civilstatus; flatMap nationality membership/sort
+    optionalfom; death null/blank->null elseparse/set manuallyRegistered=false.
+  employment: 'If current strongest EØS && hentArbeidsforhold: POST aareg/arbeidsforhold(activeFNR,today-5years)
+    getDataOrThrow; @Retryable Exception3attempts/5000ms if proxy active. Map nullable periods, employerOrganisasjon->orgnr,Person->offentligIdent,other/null->null.
+    Applicant flag=automatic,children=false,otherparent=true.'
+  identityEvidenceRef: reviews/stage-1-shared-personident.yaml
+  accessEvidenceRef: reviews/stage-1-shared-access.yaml
+  extraEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PersonopplysningerService.kt
+    handler: hentPersoninfoMedRelasjonerOgRegisterinformasjon
+    lines:
+      start: 28
+      end: 66
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/domene/PdlHentPersonResponse.kt
+    handler: validerOmPersonKanBehandlesIFagsystem
+    lines:
+      start: 30
+      end: 59
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+    handler: feilsjekkOgReturnerData
+    lines:
+      start: 12
+      end: 41
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/arbeidsforhold/ArbeidsforholdService.kt
+    handler: hentArbeidsforhold
+    lines:
+      start: 12
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/Dødsfall.kt
+    handler: lagDødsfallFraPdl
+    lines:
+      start: 64
+      end: 81
+membership:
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/statsborgerskap/StatsborgerskapService.kt
+    handler: hentStatsborgerskapMedMedlemskap
+    lines:
+      start: 20
+      end: 80
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/statsborgerskap/StatsborgerskapService.kt
+    handler: finnMedlemskap
+    lines:
+      start: 141
+      end: 153
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/statsborgerskap/GrStatsborgerskap.kt
+    handler: finnSterkesteMedlemskap
+    lines:
+      start: 103
+      end: 114
+  orderedRules:
+  - Nordic NOR,SWE,FIN,DNK,ISL,FRO,GRL,ALA ->single NORDEN interval, no codebook.
+  - Else daily cached GET /kodeverk/landkoder/eea ->meanings[country] or[]; citizenship hentFom uses bekreftelsesdato
+    BEFORE gyldigFraOgMed.
+  - Both datesnull ->fom=today and membership at today. Otherwise flatten meaning start/end+1, filter strictly within
+    codebook1900-01-02/9990-01-01 and optionalcitizenshipbounds. Source does NOT sort/deduplicate date changes;
+    window adjacent dates including citizenshipbounds, nonlast ends next-1 (nullnext->Feil), last exactend.
+  - Classification priority NORDEN ->EØS(anymeaning contains evaluation date; null evaldate passes existingperiod)
+    ->TREDJELANDSBORGER(country!=XUK) ->STATSLØS(countryXXX) ->UKJENT. XXX is captured by preceding third-country
+    branch; preserve actual priority.
+  - Current membership includes periodnull else period.erInnenfor(today). Strongest priority NORDEN,EØS,TREDJELANDSBORGER,STATSLØS,UKJENT,null.
+  loops: Zero nationality rows skip calls; per nonNordic row cachedcodebook; date/Feil failure aborts, no catch
+distribution:
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+    handler: fastsettBehandlendeEnhet
+    lines:
+      start: 65
+      end: 122
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt
+    handler: postFastsattBehandlendeEnhet
+    lines:
+      start: 147
+      end: 172
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+    handler: endreTilordnetEnhetPåOppgaverForBehandling
+    lines:
+      start: 182
+      end: 193
+  orderedRules:
+  - Read active unit and remember oldid/name. Satsendring uses existingunit else explicit sisteBehandlingSomErIverksatt
+    parameter copy(id0,newparent); missingparameter/priorunit->Feil; default parameternull does not autoquery prior.
+  - Other treatment applicant ENKEL plus current basis child ENKEL; catch PdlPersonKanIkkeBehandlesIFagsystem perchild
+    only. Fold strictest priority STRENGT_FORTROLIG>STRENGT_FORTROLIG_UTLAND>FORTROLIG; equal retains earlier; ungraded
+    defaultnull ->applicant fallback. POST arbeidsfordeling/enhet/BAR with selectedident, shortCache +Retryable
+    Exception3/5s; singleOrNull unit elseFeil.
+  - Absentunit->save. Existing manuallyOverstyrt->retain; otherwise changedunitID->mutate id/name+save; sameID does
+    notrefreshname.
+  - 'If oldunit exists &&oldid!=newid: save unit-change LOGG then iterate unfinished DbOppgave: GETremote; statusFERDIGSTILT
+    &&typeVurderLivshendelse ->set localflagtrue(noexplicitsave); else remote.id!! PATCH oppgave/id/enhet/new?fjernMappeFraOppgave=true
+    getDataOrThrow. Zero none; uncaughtitemfailure stops remaining, priorremoteeffects retained/unknown on timeout.'
+localEffects: Old basis deactivate, empty/final new basis save and cascade person/subrecords (PERSIST/MERGE/REFRESH),
+  identity mutations, unit/log/taskflag effects occur at listed sources; method has no blanket remote rollback.
+  @EntityListeners write roles and BaseEntitet version/audit only on actual ORM writes.
+transaction: Public fresh @Transactional only if bean proxy traversed; refresh selfcall uses outer refreshtx; private/samebean
+  helpers not new boundaries. saveAndFlush is not independent commit; runtime engine/manager/proxy/ORM/cascade/cache/retry
+  UNKNOWN.
+evidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+  handler: hentOgLagreSøkerOgBarnINyttGrunnlag
+  lines:
+    start: 201
+    end: 260
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+  handler: hentPerson
+  lines:
+    start: 261
+    end: 311
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+  handler: lagreOgDeaktiverGammel
+  lines:
+    start: 324
+    end: 334
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonopplysningGrunnlag.kt
+  handler: PersonopplysningGrunnlag
+  lines:
+    start: 1
+    end: 97
+runtimeUnknowns:
+- Pinned PDL/codebook/Aareg contracts and cache/retry runtime
+- Actual proxy/ORM flush context; Error mapping outside source Exception advice
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

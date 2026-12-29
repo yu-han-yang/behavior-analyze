@@ -1,0 +1,95 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-resume-wait
+  projectRef: familie-ba-sak
+  name: Resume Behandling from wait
+  goal: Deactivate the active wait and restore treatment status to UTREDES.
+  triggers:
+  - operationRef: op.http.sett-pa-vent-controller.gjenoppta-behandling
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#gjenopptaBehandling
+  scenarios:
+  - id: resume-waiting-treatment
+    kind: MAIN
+    stateBindings:
+      wait:
+        aggregateRef: SettPåVent
+        instanceRef: activeWaitForBehandling
+        stateDimension: lifecycle
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id002
+      wait: ACTIVE
+      behandling: SATT_PÅ_VENT
+    steps:
+    - id: transition-1-wait
+      kind: TRANSITION
+      stateRef: wait
+      stateMutationRef: sm.wait.deactivate-on-resume
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+    - id: transition-2-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.resume-from-wait
+      from: SATT_PÅ_VENT
+      to: UTREDES
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+    finalState:
+      wait: INACTIVE
+      behandling: UTREDES
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#gjenopptaBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  - id: reject-resume-without-active-wait
+    kind: FAILURE
+    stateBindings:
+      wait:
+        aggregateRef: SettPåVent
+        instanceRef: activeWaitForBehandling
+        stateDimension: lifecycle
+    initialState: &id004
+      wait: INACTIVE
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: gjenopptaBehandling requires an active SettPåVent row.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#gjenopptaBehandling
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+    finalState:
+      wait: INACTIVE
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-resume-waiting-treatment
+    condition: Source path for resume-waiting-treatment
+    sourceCondition: scenario arm resume-waiting-treatment
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - resume-waiting-treatment
+    evidence: *id003
+  - id: branch-2-reject-resume-without-active-wait
+    condition: Source path for reject-resume-without-active-wait
+    sourceCondition: scenario arm reject-resume-without-active-wait
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-resume-without-active-wait
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#gjenopptaBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

@@ -1,0 +1,138 @@
+---
+behavior:
+  id: gt.familie-ba-sak.decide-vedtak
+  projectRef: familie-ba-sak
+  name: Decide a treatment
+  goal: Record the approver decision and route the treatment either to implementation
+    or back to investigation.
+  trigger:
+    operationRef: op.http.behandling-steg-controller.iverksett-vedtak
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#iverksettVedtak
+  scenarios:
+  - id: approve-with-payment
+    kind: MAIN
+    initialState:
+      Totrinnskontroll: PENDING
+      Behandling: FATTER_VEDTAK
+    steps:
+    - id: validate-approver-payment
+      kind: VALIDATE
+      detail: Require a different deciding user and a pending active control record.
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    - id: approve-control-payment
+      kind: TRANSITION
+      aggregateRef: Totrinnskontroll
+      from: PENDING
+      to: APPROVED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+    - id: move-to-implementation-payment
+      kind: TRANSITION
+      aggregateRef: Behandling
+      from: FATTER_VEDTAK
+      to: IVERKSETTER_VEDTAK
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+    - id: schedule-next-work-payment
+      kind: CREATE_TASK
+      detail: Create the payment-implementation task.
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    finalState:
+      Totrinnskontroll: APPROVED
+      Behandling: IVERKSETTER_VEDTAK
+    outcome:
+      kind: ACCEPTED
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  - id: approve-without-payment
+    kind: ALTERNATIVE
+    initialState:
+      Totrinnskontroll: PENDING
+      Behandling: FATTER_VEDTAK
+    steps:
+    - id: validate-approver-no-payment
+      kind: VALIDATE
+      detail: Require a different deciding user and a pending active control record.
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    - id: approve-control-no-payment
+      kind: TRANSITION
+      aggregateRef: Totrinnskontroll
+      from: PENDING
+      to: APPROVED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+    - id: move-to-implementation-no-payment
+      kind: TRANSITION
+      aggregateRef: Behandling
+      from: FATTER_VEDTAK
+      to: IVERKSETTER_VEDTAK
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+    - id: schedule-next-work-no-payment
+      kind: CREATE_TASK
+      detail: Create the source-selected downstream letter/finish work when no payment
+        task is needed.
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    finalState:
+      Totrinnskontroll: APPROVED
+      Behandling: IVERKSETTER_VEDTAK
+    outcome:
+      kind: ACCEPTED
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  - id: reject-to-investigation
+    kind: ALTERNATIVE
+    initialState:
+      Totrinnskontroll: PENDING
+      Behandling: FATTER_VEDTAK
+    steps:
+    - id: validate-rejection
+      kind: VALIDATE
+      detail: Require a different deciding user and rejection data.
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    - id: reject-control
+      kind: TRANSITION
+      aggregateRef: Totrinnskontroll
+      from: PENDING
+      to: REJECTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+    - id: return-to-investigation
+      kind: TRANSITION
+      aggregateRef: Behandling
+      from: FATTER_VEDTAK
+      to: UTREDES
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+    - id: create-rework-task
+      kind: CREATE_TASK
+      detail: Create the source-defined rework task.
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    finalState:
+      Totrinnskontroll: REJECTED
+      Behandling: UTREDES
+    outcome:
+      kind: ACCEPTED
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#iverksettVedtak
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll
+  review:
+    status: VERIFIED
+    annotationStatus: ANNOTATOR_A_VERIFIED
+    contaminationStatus: CLEAN
+
+
+

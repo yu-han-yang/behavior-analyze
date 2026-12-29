@@ -1,0 +1,608 @@
+dslVersion: 0.2.0
+kind: Endpoint
+id: op.http.feature-toggle-controller.hent-toggles
+method: POST
+routes:
+- /api/feature
+purpose: Evaluate feature keys in request order and return one Boolean per distinct key; later repeated keys overwrite
+  earlier results.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+  handler: FeatureToggleController.hentToggles
+  lines:
+    start: 15
+    end: 32
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring registration; azuread ProtectedWithClaims
+  unresolved:
+  - FT_AUTH
+  - FT_SDK
+inputs:
+- id: toggles
+  location: BODY
+  name: toggles
+  pointer: ''
+  type:
+    kotlin: List<String>
+    wire: JSON array of strings
+    element:
+      type: String
+      nullable: false
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - order: 1
+    rule: '@RequestBody non-null List<String>; @Validated, no size/key constraints'
+    failure: Binding and null-element handling version-dependent
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+      handler: FeatureToggleController.hentToggles
+      lines:
+        start: 15
+        end: 32
+  semantics: Empty and repeated keys allowed by visible source.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: '@ProtectedWithClaims(issuer=azuread)'
+    failure: JWT exception -> 401 if repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+      handler: FeatureToggleController.hentToggles
+      lines:
+        start: 15
+        end: 32
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+      handler: ApiExceptionHandler
+      lines:
+        start: 38
+        end: 41
+  semantics: Principal may be read by optional SDK strategy; no token literal.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: normal completion
+  semantics: 200 from RessursUtils.ok
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+    handler: RessursUtils
+    lines:
+      start: 32
+      end: 32
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type:
+    kotlin: Ressurs<Map<String,Boolean>>
+    payload: distinct key -> non-null Boolean
+    wrapperFields: UNKNOWN_EXTERNAL_DECLARATION
+  nullable: false
+  availableWhen: normal completion and serialization
+  semantics: Ressurs.success(acc); no object ID or version produced.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+    handler: RessursUtils
+    lines:
+      start: 32
+      end: 32
+- id: evaluations
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: Map<String,Boolean>
+  nullable: false
+  availableWhen: normal completion; wire pointer unresolved FT_WIRE
+  semantics: Payload passed to success; later calls cannot assume /data.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+    handler: RessursUtils
+    lines:
+      start: 32
+      end: 32
+objectIdentity:
+  targets: Feature keys only
+  requiredRecords: []
+  producedRecords: []
+  parentChild: []
+  ownershipValidation: No repository object or ownership check.
+initialization:
+  condition: enabled || activeProfiles.any(dev-postgres-preprod); || and any short-circuit in order
+  trueImplementation: UnleashFeatureToggleService
+  falseImplementation: DummyFeatureToggleService
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleInitializer.kt
+    handler: FeatureToggleInitializer.featureToggle
+    lines:
+      start: 11
+      end: 30
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/miljø/EnvironmentConfig.kt
+    handler: EnvironmentConfig
+    lines:
+      start: 1
+      end: 5
+  effects: Unleash constructor registers custom and random strategies; SDK setup/polling UNKNOWN. Not a request
+    continuation.
+callbacks:
+- name: byCluster
+  invocation: SDK-owned, not unconditional HTTP step
+  flow: parameters empty -> false; missing cluster key -> false; otherwise parameters[cluster].contains(clusterName),
+    substring comparison.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/ByClusterStrategy.kt
+    handler: ByClusterStrategy
+    lines:
+      start: 5
+      end: 13
+- name: byAnsvarligSaksbehandler
+  invocation: SDK-owned, not unconditional HTTP step
+  flow: >-
+    parameters empty -> false; missing saksbehandler key -> false without reading context; otherwise substring
+    contains(principal email). Only context acquisition is inside runCatching: its failure selects VL. Missing
+    azuread claims or preferred_username also selects VL in fold.onSuccess. getClaims/get/toString failures in
+    fold.onSuccess propagate out of this helper and do not select VL; SDK handling of that propagated callback
+    failure remains FT_SDK.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/ByAnsvarligSaksbehandler.kt
+    handler: ByAnsvarligSaksbehandler
+    lines:
+      start: 6
+      end: 15
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: SikkerhetContext
+    lines:
+      start: 33
+      end: 39
+flow:
+- id: authenticate
+  kind: ACTION
+  action: READ
+  target: azuread validation before handler
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: WebConfig
+    lines:
+      start: 17
+      end: 25
+  roleInterceptor: WebConfig excludes /api/feature; no added minimum-role check
+  onFailure:
+  - when: JwtTokenUnauthorizedException reaches advice
+    handling: FRAMEWORK_HANDLER
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+      handler: ApiExceptionHandler
+      lines:
+        start: 38
+        end: 41
+    result:
+      http:
+        status: 401
+        bodyPresent: true
+      business:
+        status: NOT_EVALUATED
+        code: null
+        meaning: Authentication failed
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Unauthorized token
+        step: authenticate
+        exception: JwtTokenUnauthorizedException
+        propagation: Repository advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+          handler: ApiExceptionHandler
+          lines:
+            start: 38
+            end: 41
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+- id: bind
+  kind: ACTION
+  action: READ
+  target: Bind body to List<String>
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+- id: initMap
+  kind: ACTION
+  action: COMPUTE
+  target: mutableMapOf<String,Boolean>()
+  with: {}
+  result:
+    acc: MutableMap<String,Boolean>; one initially empty accumulator shared by fold iterations
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+- id: keys
+  kind: LOOP
+  over:
+    ref: $endpoint.inputs.toggles
+  item: toggleId
+  index: index
+  mode: SEQUENTIAL
+  evaluation: Bound request list; fold, no parallelism
+  body:
+  - id: defaultFalse
+    kind: ACTION
+    action: COMPUTE
+    target: FeatureToggleService.isEnabled(toggleId) -> isEnabled(toggleId,false)
+    with:
+      toggleId:
+        ref: $loop.keys.item
+      defaultValue:
+        literal: false
+    result:
+      defaultValue:
+        literal: false
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleConfig.kt
+      handler: FeatureToggleService.isEnabled
+      lines:
+        start: 33
+        end: 40
+  - id: implementation
+    kind: DECISION
+    condition:
+      predicate: Injected implementation is DummyFeatureToggleService
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleInitializer.kt
+        handler: FeatureToggleInitializer.featureToggle
+        lines:
+          start: 11
+          end: 30
+    then:
+    - id: dummyLocal
+      kind: DECISION
+      condition:
+        predicate: unleash.cluster == lokalutvikling
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/DummyFeatureToggleService.kt
+          handler: DummyFeatureToggleService.isEnabled
+          lines:
+            start: 6
+            end: 21
+      then:
+      - id: localTrue
+        kind: ACTION
+        action: COMPUTE
+        target: return true from isEnabled only
+        with: {}
+        result:
+          value:
+            literal: true
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/DummyFeatureToggleService.kt
+          handler: DummyFeatureToggleService.isEnabled
+          lines:
+            start: 6
+            end: 21
+      else:
+      - id: overrideTrue
+        kind: ACTION
+        action: COMPUTE
+        target: overstyrteBrytere.getOrDefault(toggleId,true)
+        with:
+          toggleId:
+            ref: $loop.keys.item
+          defaultValue:
+            literal: true
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/DummyFeatureToggleService.kt
+          handler: DummyFeatureToggleService.isEnabled
+          lines:
+            start: 6
+            end: 21
+        result:
+          value: true for the sole override key and every other key; caller default ignored
+      merge: Next sibling when selected branch completes normally
+    else:
+    - id: sdk
+      kind: ACTION
+      action: SYNC_CALL
+      target: DefaultUnleash.isEnabled(toggleId,false)
+      with:
+        toggleId:
+          ref: $loop.keys.item
+        defaultValue:
+          ref: $steps.defaultFalse.result.defaultValue
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/UnleashFeatureToggleService.kt
+        handler: UnleashFeatureToggleService
+        lines:
+          start: 10
+          end: 40
+      result:
+        value: SDK Boolean
+      callbacks: See callbacks; SDK controls dispatch, composition, order and fallback
+      failure: Uncaught exception aborts fold; SDK-side effects UNKNOWN.
+      onFailure:
+      - when: Uncaught SDK Exception not matched by more specific advice
+        handling: FRAMEWORK_HANDLER
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+          handler: ApiExceptionHandler
+          lines:
+            start: 48
+            end: 53
+        result:
+          http:
+            status: 500
+            bodyPresent: true
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Feature evaluation interrupted
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            reason: SDK exception
+            step: sdk
+            exception: Exception; runtime subtype determines advice
+            propagation: No local catch
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/UnleashFeatureToggleService.kt
+              handler: UnleashFeatureToggleService
+              lines:
+                start: 37
+                end: 39
+          effectDisposition: []
+        control:
+          kind: PROPAGATE_FAILURE
+    merge: Next sibling when selected branch completes normally
+  - id: resolvedEvaluation
+    kind: ACTION
+    action: COMPUTE
+    target: Merge the normally returned Boolean from the selected implementation and Dummy cluster branch
+    with: {}
+    result:
+      value:
+        type: Boolean
+        nullable: false
+        bindings:
+        - when:
+            predicate: Injected implementation is DummyFeatureToggleService and cluster is lokalutvikling
+            args: []
+          from:
+            ref: $steps.localTrue.result.value
+        - when:
+            predicate: Injected implementation is DummyFeatureToggleService and cluster is not lokalutvikling
+            args: []
+          from:
+            ref: $steps.overrideTrue.result.value
+        - when:
+            predicate: Injected implementation is UnleashFeatureToggleService and SDK returned normally
+            args: []
+          from:
+            ref: $steps.sdk.result.value
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+      handler: FeatureToggleController.hentToggles
+      lines: {start: 26, end: 28}
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/DummyFeatureToggleService.kt
+      handler: DummyFeatureToggleService.isEnabled
+      lines: {start: 14, end: 19}
+  - id: assign
+    kind: ACTION
+    action: COMPUTE
+    target: acc[toggleId] = evaluated result
+    with:
+      acc:
+        ref: $steps.initMap.result.acc
+      toggleId:
+        ref: $loop.keys.item
+      value:
+        ref: $steps.resolvedEvaluation.result.value
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+      handler: FeatureToggleController.hentToggles
+      lines:
+        start: 15
+        end: 32
+    result:
+      acc: Map; repeated key overwritten; memory only
+  onEmpty:
+    flow: []
+    meaning: Returns empty map wrapped in success
+  exit:
+    normal: Last key -> wrap map
+    early: No break; implementation return ends called method only
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Partial in-memory map not returned; no repository writes
+    external: SDK effects UNKNOWN; cannot claim rollback
+  collect:
+    name: evaluations
+    value:
+      ref: $steps.initMap.result.acc
+    semantics: Final shared fold accumulator, available only after normal exhaustion; empty input preserves empty accumulator
+    ordering: Last value per distinct key; wire property order unproven
+    failure: No collection output or partial response on failed iteration
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleConfig.kt
+    handler: FeatureToggleService.isEnabled
+    lines:
+      start: 33
+      end: 40
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/DummyFeatureToggleService.kt
+    handler: DummyFeatureToggleService.isEnabled
+    lines:
+      start: 6
+      end: 21
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/UnleashFeatureToggleService.kt
+    handler: UnleashFeatureToggleService
+    lines:
+      start: 10
+      end: 40
+- id: wrap
+  kind: ACTION
+  action: COMPUTE
+  target: ResponseEntity.ok(Ressurs.success(acc))
+  with:
+    data:
+      ref: $steps.keys.result.evaluations
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+    handler: RessursUtils
+    lines:
+      start: 32
+      end: 32
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Feature evaluations returned
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition: []
+continuations: []
+transaction:
+  scope: No @Transactional in visible request chain
+  localPersistence: NONE
+  externalSDK: UNKNOWN; no rollback claim
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleController.kt
+    handler: FeatureToggleController.hentToggles
+    lines:
+      start: 15
+      end: 32
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/DummyFeatureToggleService.kt
+    handler: DummyFeatureToggleService.isEnabled
+    lines:
+      start: 6
+      end: 21
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/UnleashFeatureToggleService.kt
+    handler: UnleashFeatureToggleService
+    lines:
+      start: 10
+      end: 40
+failureBoundary:
+  mapping:
+  - exception: JwtTokenUnauthorizedException
+    status: 401
+  - exception: Other uncaught Exception reaching generic handler
+    status: 500
+  businessFailure: No per-key guard; no source catch/retry
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 47
+      end: 71
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+    handler: RessursUtils
+    lines:
+      start: 47
+      end: 60
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-2.yaml
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Required visible source chains and per-batch control/output/effect checks completed; remaining per-definition
+      runtime/wire issues retained, not complete semantic clearance
+unresolved:
+- id: FT_WIRE
+  question: 'External Ressurs declaration/serializer absent: complete fields, /data pointer and omission policy
+    unproven.'
+  evidenceBoundary: success(payload) visible; external class/build versions absent
+  blocking: true
+  scope: Downstream JSON binding
+  allowed: Whole response type and map semantics
+  forbidden: Assume complete wrapper or /data
+  next: Pinned kontrakter source or wire evidence
+  status: OPEN
+- id: FT_AUTH
+  question: Token transport, issuer validation and binding errors version-dependent.
+  evidenceBoundary: Annotation, interceptor exclusion and exception advice traced
+  blocking: false
+  scope: Source payload logic
+  next: Pinned security/Jackson runtime
+  status: OPEN
+- id: FT_SDK
+  question: Unleash runtime configuration, dispatch/cache/network/fallback unknown.
+  evidenceBoundary: Both implementations, constructor, custom callbacks and context fallback traced
+  blocking: false
+  scope: Runtime Boolean results cannot be predicted from keys alone
+  next: Pinned SDK/config; no per-request network or no-network guarantee
+  status: OPEN

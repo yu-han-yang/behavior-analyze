@@ -1,0 +1,124 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.planlegg-intern-konsistensavstemming
+  projectRef: familie-ba-sak
+  name: Planlegg intern konsistensavstemming
+  goal: Bare lederpoden persisterer intern konsistensavstemmingsoppgave.
+  triggers:
+  - operationRef: op.scheduled-job.intern-konsistensavstemming-scheduler.start-intern-konsistensavstemming
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+  scenarios:
+  - id: leader-task
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: internalConsistencyTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: check-leader
+      kind: INTERACTION
+      interactionRef: oi-112
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-113
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-intern-konsistensavstemming
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#startInternKonsistensavstemming
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+  - id: not-leader
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: internalConsistencyTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: check-leader
+      kind: INTERACTION
+      interactionRef: oi-112
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+    - id: skip-task
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+  branchCoverage:
+  - id: leader
+    condition: Poden har lederansvar eller tillatt lokalmiljø.
+    sourceCondition:
+      kind: PREDICATE
+      expression: LeaderClient.isLeader() == true
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt:16
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-intern-konsistensavstemming
+      interactionRefs:
+      - oi-112
+      - oi-113
+    disposition: SCENARIO
+    scenarioRefs:
+    - leader-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+  - id: not-leader
+    condition: Poden mangler lederansvar.
+    sourceCondition:
+      kind: ELSE
+      expression: LeaderClient.isLeader() == true
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt:16
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs:
+      - oi-112
+    disposition: SCENARIO
+    scenarioRefs:
+    - not-leader
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#InternKonsistensavstemmingScheduler.startInternKonsistensavstemming
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingScheduler.kt#startInternKonsistensavstemming
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

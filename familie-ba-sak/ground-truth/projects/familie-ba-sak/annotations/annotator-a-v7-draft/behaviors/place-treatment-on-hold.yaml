@@ -1,0 +1,81 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: IN_PROGRESS
+releaseStatus: ANNOTATOR_A_V7_DRAFT_PENDING_INDEPENDENT_REVIEW
+behavior:
+  id: gt.familie-ba-sak.place-treatment-on-hold
+  projectRef: familie-ba-sak
+  name: Sette behandling på vent
+  goal: Opprette aktiv venteregistrering og flytte UTREDES-behandling til SATT_PÅ_VENT.
+  effectScope: LOCAL_STATE
+  triggers:
+  - operationRef: op.http.sett-pa-vent-controller.sett-behandling-pa-vent
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+  scenarios:
+  - id: source-proven-main
+    kind: MAIN
+    stateBindings:
+      state1:
+        aggregateRef: SettPåVent
+        instanceRef: currentHold
+        stateDimension: lifecycle
+      state2:
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: status
+    initialState: &id001
+      state1: NON_EXISTENT
+      state2: UTREDES
+    steps:
+    - id: transition-1
+      kind: TRANSITION
+      stateRef: state1
+      stateMutationRef: sm-hold-record-created
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#lagreEllerOppdater
+    - id: transition-2
+      kind: TRANSITION
+      stateRef: state2
+      stateMutationRef: sm-treatment-set-on-hold
+      from: UTREDES
+      to: SATT_PÅ_VENT
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+    finalState:
+      state1: PERSISTED
+      state2: SATT_PÅ_VENT
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+  branchCoverage:
+  - id: source-proven-main
+    condition: Kildebevist hovedgren
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: behandling.status = BehandlingStatus.SATT_PÅ_VENT
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:52
+    expectedInitialState: *id001
+    effectRefs:
+      stateMutationRefs:
+      - sm-hold-record-created
+      - sm-treatment-set-on-hold
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - source-proven-main
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

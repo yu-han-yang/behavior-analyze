@@ -1,0 +1,2580 @@
+dslVersion: 0.2.3
+kind: Continuation
+id: continuation.saksstatistikk.send-pending
+purpose: Poll committed statistics outbox rows with no sent timestamp, send each independently, and retain failed
+  rows for a later poll.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+  handler: SaksstatistikkScheduler.sendKafkameldinger/sendSaksstatistikk
+  lines: &id001
+    start: 19
+    end: 46
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: '@Scheduled(fixedDelay=60000)'
+  condition: LeaderClient.isLeader()==true; false or null skips
+  durability: Committed outbox row, not a running HTTP continuation
+  correlation:
+  - row.id
+  - row.funksjonellId
+  - row.type
+  - row.typeId
+  executionId: UNKNOWN; no persisted per-poll execution ID
+inputs:
+- id: poll
+  type: Scheduler invocation
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: &id002 []
+  semantics: Independent tick, no request-local scope
+  evidence: &id003
+  - &id010
+    path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+    handler: SaksstatistikkScheduler.sendKafkameldinger/sendSaksstatistikk
+    lines: *id001
+  location: BODY
+  name: poll
+  pointer: ''
+outputs: *id002
+flow:
+- id: leader
+  kind: DECISION
+  condition:
+    predicate: LeaderClient.isLeader() == true
+    args: &statRepair_flow_001 []
+    evidence: &statRepair_flow_032
+    - &statRepair_flow_049
+      path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+      handler: SaksstatistikkScheduler.sendKafkameldinger/sendSaksstatistikk
+      lines:
+        start: 19
+        end: 46
+  then:
+  - id: load
+    kind: ACTION
+    action: READ
+    target: find all outbox rows where sendtTidspunkt IS NULL
+    with: {}
+    evidence:
+    - &statRepair_flow_050
+      path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagringRepository.kt
+      handler: SaksstatistikkMellomlagringRepository
+      lines:
+        start: 8
+        end: 13
+    result:
+      rows:
+        type: List<SaksstatistikkMellomlagring>
+        semantics: No ordering, pagination, lock or claim; rows are processed from the fetched list
+    onFailure:
+    - when:
+        predicate: The pending-row repository invocation or result materialization raises an Exception before the
+          loop
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagringRepository.kt
+          handler: finnMeldingerKlarForSending
+          lines:
+            start: 8
+            end: 13
+        - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+          handler: sendSaksstatistikk query then loop
+          lines:
+            start: 26
+            end: 30
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+        handler: no local catch around load
+        lines:
+          start: 26
+          end: 30
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Poll stops before row iteration; no producer call or per-row catch runs
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          step: load
+          reason: Pending-row query or entity materialization failed before messages loop
+          exception: Exception; concrete repository or persistence subtype UNKNOWN
+          propagation: Uncaught from sendSaksstatistikk; no enclosing source catch
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+            handler: sendSaksstatistikk query then loop
+            lines:
+              start: 26
+              end: 30
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+      flow: []
+  - id: messages
+    kind: LOOP
+    over:
+      ref: $steps.load.result.rows
+    item: melding
+    index: index
+    mode: SEQUENTIAL
+    evaluation: List fetched once per invocation; no claim/exclusive row ownership in query
+    body:
+    - id: rowTry
+      kind: ACTION
+      action: COMPUTE
+      target: Actual scheduler row try enclosing only message type/selected producer invocation. Catch propagates
+        the same registered child event; handler normal completion advances this iteration.
+      with:
+        melding:
+          ref: $loop.messages.item
+      flow:
+      - id: messageType
+        kind: SWITCH
+        select:
+          ref: $loop.messages.item.type
+        cases:
+        - when: SAK
+          flow:
+          - id: producerSelection
+            kind: DECISION
+            condition:
+              predicate: Actually injectedproducer implementationDefaultKafkaProducer; deploymentselection remainsUNKNOWN
+              args: *statRepair_flow_001
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                handler: KafkaProducer
+                lines:
+                  start: 48
+                  end: 57
+            then:
+            - id: producerSAK
+              kind: TRANSACTION
+              manager: UNKNOWN (default manager not pinned)
+              propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+              scope: Cross-bean producer invocation; differs from scheduler self call
+              begin: At producer proxy entry if enabled
+              commit: Only an actually activated producer proxy attempts its REQUIRES_NEW exit; no exact commit/rollback
+                is inferred from annotation, save or normal return.
+              rollback: Active local transaction runtime exception rule depends on framework config; no Kafka rollback/compensation
+                in source
+              body:
+              - id: deserializeSAK
+                kind: ACTION
+                action: COMPUTE
+                target: melding.jsonToSakDVH then kafkaObjectMapper.writeValueAsString
+                with:
+                  row:
+                    ref: $loop.messages.item
+                evidence: &statRepair_flow_017
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                  handler: DefaultKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+                  lines:
+                    start: 79
+                    end: 107
+                failure: Bad stored JSON or serialization aborts item before send
+                result:
+                  json:
+                    type: String
+                onFailure:
+                - when:
+                    predicate: Actual JSON decoding or writeValueAsString failure before the send method is reached;
+                      no ordinary getter/logger fault assumed.
+                    args: []
+                    evidence: &statRepair_flow_002
+                    - &statRepair_flow_020
+                      path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagring.kt
+                      handler: actual JSON decode
+                      lines:
+                        start: 61
+                        end: 68
+                    - &statRepair_flow_003
+                      path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                      handler: selected Default producer
+                      lines:
+                        start: 79
+                        end: 107
+                  handling: PROPAGATE
+                  handlerEvidence: *statRepair_flow_002
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                        row failed or delivery succeeded.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: deserializeSAK
+                      reason: Actual JSON decoding or writeValueAsString failure before the send method is reached;
+                        no ordinary getter/logger fault assumed.
+                      exception: Actual boundary Throwable
+                      propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                      evidence: *statRepair_flow_002
+                    failureCollections:
+                    - ref: $steps.messages.result.pollFailures
+                    effectDisposition: &statRepair_flow_018
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: kafkaSAK
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: sendSAK
+                      state: NOT_EXECUTED
+                      when:
+                        predicate: For this reached messages iteration, the selected sendSAK method was not reached,
+                          including failed JSON/serialization or unselected Mock/type branch.
+                        args: []
+                        evidence: &statRepair_flow_004
+                        - *statRepair_flow_003
+                      reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established
+                        by await, not future construction.
+                      evidence: &statRepair_flow_005
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                        handler: DefaultKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+                        lines:
+                          start: 79
+                          end: 107
+                      sourceTransactionContext: &statRepair_flow_006
+                      - &statRepair_flow_007
+                        id: producerSAK
+                        propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+                        scope: Cross-bean producer invocation; differs from scheduler self call
+                        commit: On normal producer return; failure to commit does not undo acknowledged Kafka send
+                        rollback: Active local transaction runtime exception rule depends on framework config; no
+                          Kafka rollback/compensation in source
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: kafkaSAK
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: sendSAK
+                      state: UNKNOWN
+                      when:
+                        predicate: For this exact selected sendSAK boundary in this iteration, send may have issued
+                          but no normally returned get acknowledgement is available; do not replace unknown with
+                          not sent or infer physical retries.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established
+                        by await, not future construction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: *statRepair_flow_006
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: kafkaSAK
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: sendSAK
+                      state: RETAINED
+                      when:
+                        predicate: For this exact selected sendSAK / awaitSAK invocation pair in this iteration,
+                          get returned acknowledgement normally; preserve this observation through every later local
+                          save or proxy-exit failure; not consumer processing success.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established
+                        by await, not future construction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: *statRepair_flow_006
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: sentSAK
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: saveSAK
+                      state: NOT_EXECUTED
+                      when:
+                        predicate: For this reached iteration the selected saveSAK save call was not invoked; ordinary
+                          memory assignments do not establish a save.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Actual save invocation and memory assignment are separate from DB durability; a later
+                        item cannot undo a confirmed independent transaction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: &statRepair_flow_008
+                      - *statRepair_flow_007
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: sentSAK
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: saveSAK
+                      state: UNKNOWN
+                      when:
+                        predicate: The selected saveSAK save call was actually reached; exact owning transaction
+                          commit/rollback remains unobserved, including earlier independent producer invocations.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Actual save invocation and memory assignment are separate from DB durability; a later
+                        item cannot undo a confirmed independent transaction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: *statRepair_flow_008
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: mockSent
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: mockPersist
+                      state: NOT_EXECUTED
+                      when:
+                        predicate: For this reached iteration the selected mockPersist save call was not invoked;
+                          ordinary memory assignments do not establish a save.
+                        args: []
+                        evidence: &statRepair_flow_009
+                        - &statRepair_flow_021
+                          path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                          handler: selected Mock producer
+                          lines:
+                            start: 197
+                            end: 215
+                      reason: Actual save invocation and memory assignment are separate from DB durability; a later
+                        item cannot undo a confirmed independent transaction.
+                      evidence: &statRepair_flow_010
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                        handler: MockKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+                        lines:
+                          start: 196
+                          end: 215
+                      sourceTransactionContext: &statRepair_flow_011
+                      - id: producerMOCK
+                        propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+                        scope: Cross-bean producer invocation; differs from scheduler self call
+                        commit: On normal producer return; failure to commit does not undo acknowledged Kafka send
+                        rollback: Active local transaction runtime exception rule depends on framework config; no
+                          Kafka rollback/compensation in source
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: mockSent
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: mockPersist
+                      state: UNKNOWN
+                      when:
+                        predicate: The selected mockPersist save call was actually reached; exact owning transaction
+                          commit/rollback remains unobserved, including earlier independent producer invocations.
+                        args: []
+                        evidence: *statRepair_flow_009
+                      reason: Actual save invocation and memory assignment are separate from DB durability; a later
+                        item cannot undo a confirmed independent transaction.
+                      evidence: *statRepair_flow_010
+                      sourceTransactionContext: *statRepair_flow_011
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: kafkaBEHANDLING
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: sendBEHANDLING
+                      state: NOT_EXECUTED
+                      when:
+                        predicate: For this reached messages iteration, the selected sendBEHANDLING method was not
+                          reached, including failed JSON/serialization or unselected Mock/type branch.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established
+                        by await, not future construction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: &statRepair_flow_012
+                      - &statRepair_flow_013
+                        id: producerBEHANDLING
+                        propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+                        scope: Cross-bean producer invocation; differs from scheduler self call
+                        commit: On normal producer return; failure to commit does not undo acknowledged Kafka send
+                        rollback: Active local transaction runtime exception rule depends on framework config; no
+                          Kafka rollback/compensation in source
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: kafkaBEHANDLING
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: sendBEHANDLING
+                      state: UNKNOWN
+                      when:
+                        predicate: For this exact selected sendBEHANDLING boundary in this iteration, send may have
+                          issued but no normally returned get acknowledgement is available; do not replace unknown
+                          with not sent or infer physical retries.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established
+                        by await, not future construction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: *statRepair_flow_012
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: kafkaBEHANDLING
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: sendBEHANDLING
+                      state: RETAINED
+                      when:
+                        predicate: For this exact selected sendBEHANDLING / awaitBEHANDLING invocation pair in this
+                          iteration, get returned acknowledgement normally; preserve this observation through every
+                          later local save or proxy-exit failure; not consumer processing success.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established
+                        by await, not future construction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: *statRepair_flow_012
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: sentBEHANDLING
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: saveBEHANDLING
+                      state: NOT_EXECUTED
+                      when:
+                        predicate: For this reached iteration the selected saveBEHANDLING save call was not invoked;
+                          ordinary memory assignments do not establish a save.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Actual save invocation and memory assignment are separate from DB durability; a later
+                        item cannot undo a confirmed independent transaction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: &statRepair_flow_014
+                      - *statRepair_flow_013
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: sentBEHANDLING
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: saveBEHANDLING
+                      state: UNKNOWN
+                      when:
+                        predicate: The selected saveBEHANDLING save call was actually reached; exact owning transaction
+                          commit/rollback remains unobserved, including earlier independent producer invocations.
+                        args: []
+                        evidence: *statRepair_flow_004
+                      reason: Actual save invocation and memory assignment are separate from DB durability; a later
+                        item cannot undo a confirmed independent transaction.
+                      evidence: *statRepair_flow_005
+                      sourceTransactionContext: *statRepair_flow_014
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: mockSentBEHANDLING
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: mockPersistBEHANDLING
+                      state: NOT_EXECUTED
+                      when:
+                        predicate: For this reached iteration the selected mockPersistBEHANDLING save call was not
+                          invoked; ordinary memory assignments do not establish a save.
+                        args: []
+                        evidence: *statRepair_flow_009
+                      reason: Actual save invocation and memory assignment are separate from DB durability; a later
+                        item cannot undo a confirmed independent transaction.
+                      evidence: &statRepair_flow_015
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                        handler: MockKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+                        lines:
+                          start: 196
+                          end: 215
+                      sourceTransactionContext: &statRepair_flow_016
+                      - id: producerMOCKBEHANDLING
+                        propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+                        scope: Cross-bean producer invocation; differs from scheduler self call
+                        commit: On normal producer return; failure to commit does not undo acknowledged Kafka send
+                        rollback: Active local transaction runtime exception rule depends on framework config; no
+                          Kafka rollback/compensation in source
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                    - effectRef:
+                        definitionRef: continuation.saksstatistikk.send-pending
+                        effectId: mockSentBEHANDLING
+                        iterations:
+                        - loopId: messages
+                          index:
+                            ref: $quantifiers.i0
+                        executionId: UNKNOWN
+                      sourceStep: mockPersistBEHANDLING
+                      state: UNKNOWN
+                      when:
+                        predicate: The selected mockPersistBEHANDLING save call was actually reached; exact owning
+                          transaction commit/rollback remains unobserved, including earlier independent producer
+                          invocations.
+                        args: []
+                        evidence: *statRepair_flow_009
+                      reason: Actual save invocation and memory assignment are separate from DB durability; a later
+                        item cannot undo a confirmed independent transaction.
+                      evidence: *statRepair_flow_015
+                      sourceTransactionContext: *statRepair_flow_016
+                      quantification:
+                        forEach:
+                        - variable: i0
+                          loopId: messages
+                          domain: REACHED_ITERATIONS
+                      executionUnresolved: EFFECT_EXECUTION_ID
+                  control:
+                    kind: PROPAGATE_FAILURE
+              - id: sendSAK
+                kind: ACTION
+                action: SYNC_CALL
+                target: Actual kafkaAivenTemplate.send(topic, melding.funksjonellId, json); returns a future. A
+                  method invocation is not consumer success or a physical retry count.
+                with:
+                  topic:
+                    literal: teamfamilie.aapen-barnetrygd-saksstatistikk-sak-v1
+                  key:
+                    ref: $loop.messages.item.funksjonellId
+                  json:
+                    ref: $steps.deserializeSAK.result.json
+                evidence: *statRepair_flow_017
+                externalEffects:
+                - id: kafkaSAK
+                  target: teamfamilie.aapen-barnetrygd-saksstatistikk-sak-v1
+                  action: Kafka send invocation; get acknowledgement modeled separately
+                  when: Only actual selected Default/type path after JSON/serialization; physical emission/retry
+                    details remain bounded
+                  evidence: *statRepair_flow_017
+                failure: KafkaTemplate.send or un-timed Future.get fails or is interrupted; transmission/acknowledgement
+                  is UNKNOWN. This source call has no timeout argument; client-level timing policy is unresolved.
+                result:
+                  future:
+                    type: Future<SendResult<String,String>>
+                    nullable: false
+                onFailure:
+                - when:
+                    predicate: Actual send invocation throws; issuance/acknowledgement may be unknown at this real
+                      boundary.
+                    args: []
+                    evidence: *statRepair_flow_004
+                  handling: PROPAGATE
+                  handlerEvidence: *statRepair_flow_004
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                        row failed or delivery succeeded.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: sendSAK
+                      reason: Actual send invocation throws; issuance/acknowledgement may be unknown at this real
+                        boundary.
+                      exception: Actual boundary Throwable
+                      propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                      evidence: *statRepair_flow_004
+                    failureCollections:
+                    - ref: $steps.messages.result.pollFailures
+                    effectDisposition: *statRepair_flow_018
+                  control:
+                    kind: PROPAGATE_FAILURE
+              - id: awaitSAK
+                kind: ACTION
+                action: SYNC_CALL
+                target: Actual future.get() without timeout argument; acknowledgement is available only after this
+                  returns normally. Hidden Kafka retries/consumer processing are not modeled.
+                with:
+                  future:
+                    ref: $steps.sendSAK.result.future
+                result:
+                  ack:
+                    type: SendResult<String,String>
+                    nullable: false
+                evidence: *statRepair_flow_004
+                onFailure:
+                - when:
+                    predicate: Actual untimed future.get raises, including an actual interruption/ExecutionException;
+                      does not prove that send was never issued.
+                    args: []
+                    evidence: *statRepair_flow_004
+                  handling: PROPAGATE
+                  handlerEvidence: *statRepair_flow_004
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                        row failed or delivery succeeded.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: awaitSAK
+                      reason: Actual untimed future.get raises, including an actual interruption/ExecutionException;
+                        does not prove that send was never issued.
+                      exception: Actual boundary Throwable
+                      propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                      evidence: *statRepair_flow_004
+                    failureCollections:
+                    - ref: $steps.messages.result.pollFailures
+                    effectDisposition: *statRepair_flow_018
+                  control:
+                    kind: PROPAGATE_FAILURE
+              - id: ackLogSAK
+                kind: ACTION
+                action: COMPUTE
+                target: logger.info actual topic and ack.offset after Kafka acknowledgement; source order is before
+                  metrics and row marking, while logger sink delivery/exception behavior is runtime-limited
+                with:
+                  ack:
+                    ref: $steps.awaitSAK.result.ack
+                evidence: &statRepair_flow_019
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+                  handler: tick/type/catch
+                  lines:
+                    start: 19
+                    end: 46
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                  handler: produceractivation
+                  lines:
+                    start: 48
+                    end: 57
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                  handler: defaultsendmethods
+                  lines:
+                    start: 79
+                    end: 107
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                  handler: mocksendmethods
+                  lines:
+                    start: 197
+                    end: 215
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagringRepository.kt
+                  handler: pendingquery
+                  lines:
+                    start: 8
+                    end: 13
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagring.kt
+                  handler: JSONdecode andsentfields
+                  lines:
+                    start: 21
+                    end: 68
+              - id: counterSAK
+                kind: ACTION
+                action: COMPUTE
+                target: Metrics counter.increment before row assignment; telemetry only, not delivery proof
+                with: {}
+                evidence: *statRepair_flow_019
+              - id: markSAK
+                kind: ACTION
+                action: COMPUTE
+                target: Source memory assignments offsetVerdi then sendtTidspunkt, then explicit repository save.
+                  Assignments/ordinary offset getters have no invented default failure.
+                with:
+                  row:
+                    ref: $loop.messages.item
+                  ack:
+                    ref: $steps.awaitSAK.result.ack
+                evidence: *statRepair_flow_017
+                flow:
+                - id: offsetAssignSAK
+                  kind: ACTION
+                  action: WRITE
+                  target: row.offsetVerdi=ack.recordMetadata.offset beforetimestamp
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                    ack:
+                      ref: $steps.awaitSAK.result.ack
+                  evidence: *statRepair_flow_019
+                - id: sentTimeAssignSAK
+                  kind: ACTION
+                  action: WRITE
+                  target: Assign row.sendtTidspunkt=LocalDateTime.now() after offset assignment; repository save
+                    is the following separate step.
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_019
+                - id: saveSAK
+                  kind: ACTION
+                  action: WRITE
+                  target: saksstatistikkMellomlagringRepository.save(melding), after memory assignments; returned
+                    save is not a commit proof.
+                  with:
+                    melding:
+                      ref: $loop.messages.item
+                  result:
+                    row:
+                      type: SaksstatistikkMellomlagring
+                      nullable: false
+                  localEffects:
+                  - id: sentSAK
+                    target: SAKSSTATISTIKK_MELLOMLAGRING row id
+                    action: Store Aiven offset and sent timestamp
+                    when: Actual selected get acknowledgement returned; row assignments completed and save invoked
+                    transaction: producerSAK
+                    phase: PENDING_COMMIT
+                    evidence: *statRepair_flow_017
+                  evidence: *statRepair_flow_004
+                  onFailure:
+                  - when:
+                      predicate: Actual repository.save invocation fails after the Kafka get acknowledgement and
+                        memory assignments.
+                      args: []
+                      evidence: *statRepair_flow_004
+                    handling: PROPAGATE
+                    handlerEvidence: *statRepair_flow_004
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                          row failed or delivery succeeded.
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: saveSAK
+                        reason: Actual repository.save invocation fails after the Kafka get acknowledgement and
+                          memory assignments.
+                        exception: Actual boundary Throwable
+                        propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                        evidence: *statRepair_flow_004
+                      failureCollections:
+                      - ref: $steps.messages.result.pollFailures
+                      effectDisposition: *statRepair_flow_018
+                    control:
+                      kind: PROPAGATE_FAILURE
+              - id: returnOffsetSAK
+                kind: ACTION
+                action: COMPUTE
+                target: Return the source offset after save; ordinary offset getter is not a separate default fault.
+                  The actual proxy exit, if active, is separate.
+                with:
+                  ack:
+                    ref: $steps.awaitSAK.result.ack
+                evidence: *statRepair_flow_019
+                result:
+                  offset:
+                    type: Long
+              evidence: *statRepair_flow_017
+              onFailure:
+              - when:
+                  predicate: TransactionBegin or TransactionExit own failure at the actually activated injected
+                    producer proxy boundary; excludes propagated body child failure. Annotation/return does not
+                    prove proxy activation or commit.
+                  args: []
+                  evidence: *statRepair_flow_004
+                handling: PROPAGATE
+                handlerEvidence: *statRepair_flow_004
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                      row failed or delivery succeeded.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: producerSAK
+                    reason: TransactionBegin or TransactionExit own failure at the actually activated injected producer
+                      proxy boundary; excludes propagated body child failure. Annotation/return does not prove proxy
+                      activation or commit.
+                    exception: Actual boundary Throwable
+                    propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                    evidence: *statRepair_flow_004
+                  failureCollections:
+                  - ref: $steps.messages.result.pollFailures
+                  effectDisposition: *statRepair_flow_018
+                control:
+                  kind: PROPAGATE_FAILURE
+            else:
+            - id: producerMOCK
+              kind: TRANSACTION
+              manager: UNKNOWN (default manager not pinned)
+              propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+              scope: Cross-bean producer invocation; differs from scheduler self call
+              begin: At producer proxy entry if enabled
+              commit: Only an actually activated producer proxy attempts exit; normal method/save return is not
+                confirmation of commit.
+              rollback: Active local transaction runtime exception rule depends on framework config; no Kafka rollback/compensation
+                in source
+              body:
+              - id: mockDeserialize
+                kind: ACTION
+                action: COMPUTE
+                target: First actual JSON decode for the Mock log argument; then the source log call. Only decoder
+                  failure is a declared source slot; no default logger/getter exception is invented.
+                with:
+                  row:
+                    ref: $loop.messages.item
+                evidence: &statRepair_flow_023
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                  handler: MockKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+                  lines:
+                    start: 196
+                    end: 215
+                failure: JSON parsing may throw before map write; later repeat may fail after earlier work
+                result:
+                  logId:
+                    type: String
+                onFailure:
+                - when:
+                    predicate: Actual first JSON decode in the selected Mock log argument fails before map mutation
+                      or save; excludes unspecified logging-backend behavior.
+                    args: []
+                    evidence: &statRepair_flow_022
+                    - *statRepair_flow_020
+                    - *statRepair_flow_021
+                  handling: PROPAGATE
+                  handlerEvidence: *statRepair_flow_022
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                        row failed or delivery succeeded.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: mockDeserialize
+                      reason: Actual first JSON decode in the selected Mock log argument fails before map mutation
+                        or save; excludes unspecified logging-backend behavior.
+                      exception: Actual boundary Throwable
+                      propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                      evidence: *statRepair_flow_022
+                    failureCollections:
+                    - ref: $steps.messages.result.pollFailures
+                    effectDisposition: *statRepair_flow_018
+                  control:
+                    kind: PROPAGATE_FAILURE
+              - id: mockMap
+                kind: ACTION
+                action: COMPUTE
+                target: Decode storedSAK JSON again for memorykey sak-businessID and again for mapvalue; set processlocal
+                  companionmap after all decode/argumentevaluation; canoverwrite prior logicalkey
+                with:
+                  row:
+                    ref: $loop.messages.item
+                evidence: *statRepair_flow_023
+                result:
+                  memory: Process-local companion mutableMap; overwritten by same key; not a database effect
+                flow:
+                - id: mockKeyParse
+                  kind: ACTION
+                  action: COMPUTE
+                  target: SecondjsonToSakDVH().sakId for mapkey
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_019
+                  result:
+                    value:
+                      type: SakDVH
+                      nullable: false
+                  onFailure:
+                  - when:
+                      predicate: Actual second/third source JSON decode fails before the Mock map set; separate
+                        callpoint, same loop iteration.
+                      args: []
+                      evidence: &statRepair_flow_024
+                      - *statRepair_flow_020
+                      - *statRepair_flow_021
+                    handling: PROPAGATE
+                    handlerEvidence: *statRepair_flow_024
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                          row failed or delivery succeeded.
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: mockKeyParse
+                        reason: Actual second/third source JSON decode fails before the Mock map set; separate callpoint,
+                          same loop iteration.
+                        exception: Actual boundary Throwable
+                        propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                        evidence: *statRepair_flow_024
+                      failureCollections:
+                      - ref: $steps.messages.result.pollFailures
+                      effectDisposition: *statRepair_flow_018
+                    control:
+                      kind: PROPAGATE_FAILURE
+                - id: mockValueParse
+                  kind: ACTION
+                  action: COMPUTE
+                  target: ThirdjsonToSakDVH for mapvalue, no reuse
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_019
+                  result:
+                    value:
+                      type: SakDVH
+                      nullable: false
+                  onFailure:
+                  - when:
+                      predicate: Actual second/third source JSON decode fails before the Mock map set; separate
+                        callpoint, same loop iteration.
+                      args: []
+                      evidence: &statRepair_flow_025
+                      - *statRepair_flow_020
+                      - *statRepair_flow_021
+                    handling: PROPAGATE
+                    handlerEvidence: *statRepair_flow_025
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                          row failed or delivery succeeded.
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: mockValueParse
+                        reason: Actual second/third source JSON decode fails before the Mock map set; separate callpoint,
+                          same loop iteration.
+                        exception: Actual boundary Throwable
+                        propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                        evidence: *statRepair_flow_025
+                      failureCollections:
+                      - ref: $steps.messages.result.pollFailures
+                      effectDisposition: *statRepair_flow_018
+                    control:
+                      kind: PROPAGATE_FAILURE
+                semantics: After both explicit decodes return, set the process-local sendteMeldinger entry in source
+                  order. A later DB failure does not undo this memory operation. No Kafka method is called; no cross-poll
+                  map-state guarantee.
+              - id: mockSave
+                kind: ACTION
+                action: COMPUTE
+                target: Assign Mock on-prem offset then timestamp, then the separate repository save; no Aiven offset/send.
+                with:
+                  row:
+                    ref: $loop.messages.item
+                evidence: *statRepair_flow_023
+                flow:
+                - id: mockOffset
+                  kind: ACTION
+                  action: WRITE
+                  target: row.offsetVerdiOnPrem=43 before now andsave
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_019
+                - id: mockTime
+                  kind: ACTION
+                  action: WRITE
+                  target: Assign row.sendtTidspunkt=LocalDateTime.now() after on-prem offset; save follows separately.
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_019
+                - id: mockPersist
+                  kind: ACTION
+                  action: WRITE
+                  target: Actual repository.save after Mock memory-map and row assignments; no Kafka call and no
+                    inferred commit.
+                  with:
+                    melding:
+                      ref: $loop.messages.item
+                  result:
+                    row:
+                      type: SaksstatistikkMellomlagring
+                      nullable: false
+                  localEffects:
+                  - id: mockSent
+                    target: outbox row
+                    action: Mark sent without actual Kafka send
+                    when: Actual selected Mock path reached after all three decodes and memory map update; save invoked
+                    phase: PENDING_COMMIT
+                    transaction: producerMOCK
+                    evidence: *statRepair_flow_023
+                  evidence: *statRepair_flow_009
+                  onFailure:
+                  - when:
+                      predicate: Actual Mock repository.save fails after source map mutation and row assignments.
+                      args: []
+                      evidence: *statRepair_flow_009
+                    handling: PROPAGATE
+                    handlerEvidence: *statRepair_flow_009
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                          row failed or delivery succeeded.
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: mockPersist
+                        reason: Actual Mock repository.save fails after source map mutation and row assignments.
+                        exception: Actual boundary Throwable
+                        propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                        evidence: *statRepair_flow_009
+                      failureCollections:
+                      - ref: $steps.messages.result.pollFailures
+                      effectDisposition: *statRepair_flow_018
+                    control:
+                      kind: PROPAGATE_FAILURE
+              - id: mockReturn
+                kind: ACTION
+                action: COMPUTE
+                target: Return43 aftersave; pendingproducertransaction commit separately
+                with: {}
+                evidence: *statRepair_flow_019
+                result:
+                  offset:
+                    type: Long
+              evidence: *statRepair_flow_023
+              onFailure:
+              - when:
+                  predicate: TransactionBegin or TransactionExit own failure at actually activated Mock producer
+                    proxy boundary; excludes body child propagation; source annotation is not runtime activation/commit
+                    evidence.
+                  args: []
+                  evidence: *statRepair_flow_009
+                handling: PROPAGATE
+                handlerEvidence: *statRepair_flow_009
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                      row failed or delivery succeeded.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: producerMOCK
+                    reason: TransactionBegin or TransactionExit own failure at actually activated Mock producer
+                      proxy boundary; excludes body child propagation; source annotation is not runtime activation/commit
+                      evidence.
+                    exception: Actual boundary Throwable
+                    propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                    evidence: *statRepair_flow_009
+                  failureCollections:
+                  - ref: $steps.messages.result.pollFailures
+                  effectDisposition: *statRepair_flow_018
+                control:
+                  kind: PROPAGATE_FAILURE
+            merge: Next sibling when selected branch completes normally
+        - when: BEHANDLING
+          flow:
+          - id: producerSelectionBEHANDLING
+            kind: DECISION
+            condition:
+              predicate: Actually injectedproducer implementationDefaultKafkaProducer
+              args: []
+              evidence: *statRepair_flow_019
+            then:
+            - id: producerBEHANDLING
+              kind: TRANSACTION
+              manager: UNKNOWN (default manager not pinned)
+              propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+              scope: Cross-bean producer invocation; differs from scheduler self call
+              begin: At producer proxy entry if enabled
+              commit: Only an actually activated producer proxy attempts its REQUIRES_NEW exit; no exact commit/rollback
+                is inferred from annotation, save or normal return.
+              rollback: Active local transaction runtime exception rule depends on framework config; no Kafka rollback/compensation
+                in source
+              body:
+              - id: deserializeBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: melding.jsonToBehandlingDVH then kafkaObjectMapper.writeValueAsString
+                with:
+                  row:
+                    ref: $loop.messages.item
+                evidence: *statRepair_flow_017
+                failure: Bad stored JSON or serialization aborts item before send
+                result:
+                  json:
+                    type: String
+                onFailure:
+                - when:
+                    predicate: Actual JSON decoding or writeValueAsString failure before the send method is reached;
+                      no ordinary getter/logger fault assumed.
+                    args: []
+                    evidence: &statRepair_flow_026
+                    - *statRepair_flow_020
+                    - *statRepair_flow_003
+                  handling: PROPAGATE
+                  handlerEvidence: *statRepair_flow_026
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                        row failed or delivery succeeded.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: deserializeBEHANDLING
+                      reason: Actual JSON decoding or writeValueAsString failure before the send method is reached;
+                        no ordinary getter/logger fault assumed.
+                      exception: Actual boundary Throwable
+                      propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                      evidence: *statRepair_flow_026
+                    failureCollections:
+                    - ref: $steps.messages.result.pollFailures
+                    effectDisposition: *statRepair_flow_018
+                  control:
+                    kind: PROPAGATE_FAILURE
+              - id: sendBEHANDLING
+                kind: ACTION
+                action: SYNC_CALL
+                target: Actual kafkaAivenTemplate.send(topic, melding.funksjonellId, json); returns a future. A
+                  method invocation is not consumer success or a physical retry count.
+                with:
+                  topic:
+                    literal: teamfamilie.aapen-barnetrygd-saksstatistikk-behandling-v1
+                  key:
+                    ref: $loop.messages.item.funksjonellId
+                  json:
+                    ref: $steps.deserializeBEHANDLING.result.json
+                evidence: *statRepair_flow_017
+                externalEffects:
+                - id: kafkaBEHANDLING
+                  target: teamfamilie.aapen-barnetrygd-saksstatistikk-behandling-v1
+                  action: Kafka send invocation; get acknowledgement modeled separately
+                  when: Only actual selected Default/type path after JSON/serialization; physical emission/retry
+                    details remain bounded
+                  evidence: *statRepair_flow_017
+                failure: KafkaTemplate.send or un-timed Future.get fails or is interrupted; transmission/acknowledgement
+                  is UNKNOWN. This source call has no timeout argument; client-level timing policy is unresolved.
+                result:
+                  future:
+                    type: Future<SendResult<String,String>>
+                    nullable: false
+                onFailure:
+                - when:
+                    predicate: Actual send invocation throws; issuance/acknowledgement may be unknown at this real
+                      boundary.
+                    args: []
+                    evidence: *statRepair_flow_004
+                  handling: PROPAGATE
+                  handlerEvidence: *statRepair_flow_004
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                        row failed or delivery succeeded.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: sendBEHANDLING
+                      reason: Actual send invocation throws; issuance/acknowledgement may be unknown at this real
+                        boundary.
+                      exception: Actual boundary Throwable
+                      propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                      evidence: *statRepair_flow_004
+                    failureCollections:
+                    - ref: $steps.messages.result.pollFailures
+                    effectDisposition: *statRepair_flow_018
+                  control:
+                    kind: PROPAGATE_FAILURE
+              - id: awaitBEHANDLING
+                kind: ACTION
+                action: SYNC_CALL
+                target: Actual future.get() without timeout argument; acknowledgement is available only after this
+                  returns normally. Hidden Kafka retries/consumer processing are not modeled.
+                with:
+                  future:
+                    ref: $steps.sendBEHANDLING.result.future
+                result:
+                  ack:
+                    type: SendResult<String,String>
+                    nullable: false
+                evidence: *statRepair_flow_004
+                onFailure:
+                - when:
+                    predicate: Actual untimed future.get raises, including an actual interruption/ExecutionException;
+                      does not prove that send was never issued.
+                    args: []
+                    evidence: *statRepair_flow_004
+                  handling: PROPAGATE
+                  handlerEvidence: *statRepair_flow_004
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                        row failed or delivery succeeded.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: awaitBEHANDLING
+                      reason: Actual untimed future.get raises, including an actual interruption/ExecutionException;
+                        does not prove that send was never issued.
+                      exception: Actual boundary Throwable
+                      propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                      evidence: *statRepair_flow_004
+                    failureCollections:
+                    - ref: $steps.messages.result.pollFailures
+                    effectDisposition: *statRepair_flow_018
+                  control:
+                    kind: PROPAGATE_FAILURE
+              - id: ackLogBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: logger.info actual topic and ack.offset after Kafka acknowledgement; source order is before
+                  metrics and row marking, while logger sink delivery/exception behavior is runtime-limited
+                with:
+                  ack:
+                    ref: $steps.awaitBEHANDLING.result.ack
+                evidence: *statRepair_flow_019
+              - id: counterBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: Metrics counter.increment before row assignment; telemetry only, not delivery proof
+                with: {}
+                evidence: *statRepair_flow_019
+              - id: markBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: Source memory assignments offsetVerdi then sendtTidspunkt, then explicit repository save.
+                  Assignments/ordinary offset getters have no invented default failure.
+                with:
+                  row:
+                    ref: $loop.messages.item
+                  ack:
+                    ref: $steps.awaitBEHANDLING.result.ack
+                evidence: *statRepair_flow_017
+                flow:
+                - id: offsetAssignBEHANDLING
+                  kind: ACTION
+                  action: WRITE
+                  target: row.offsetVerdi=ack.recordMetadata.offset beforetimestamp
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                    ack:
+                      ref: $steps.awaitBEHANDLING.result.ack
+                  evidence: *statRepair_flow_019
+                - id: sentTimeAssignBEHANDLING
+                  kind: ACTION
+                  action: WRITE
+                  target: Assign row.sendtTidspunkt=LocalDateTime.now() after offset assignment; repository save
+                    is the following separate step.
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_019
+                - id: saveBEHANDLING
+                  kind: ACTION
+                  action: WRITE
+                  target: saksstatistikkMellomlagringRepository.save(melding), after memory assignments; returned
+                    save is not a commit proof.
+                  with:
+                    melding:
+                      ref: $loop.messages.item
+                  result:
+                    row:
+                      type: SaksstatistikkMellomlagring
+                      nullable: false
+                  localEffects:
+                  - id: sentBEHANDLING
+                    target: SAKSSTATISTIKK_MELLOMLAGRING row id
+                    action: Store Aiven offset and sent timestamp
+                    when: Actual selected get acknowledgement returned; row assignments completed and save invoked
+                    transaction: producerBEHANDLING
+                    phase: PENDING_COMMIT
+                    evidence: *statRepair_flow_017
+                  evidence: *statRepair_flow_004
+                  onFailure:
+                  - when:
+                      predicate: Actual repository.save invocation fails after the Kafka get acknowledgement and
+                        memory assignments.
+                      args: []
+                      evidence: *statRepair_flow_004
+                    handling: PROPAGATE
+                    handlerEvidence: *statRepair_flow_004
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                          row failed or delivery succeeded.
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: saveBEHANDLING
+                        reason: Actual repository.save invocation fails after the Kafka get acknowledgement and
+                          memory assignments.
+                        exception: Actual boundary Throwable
+                        propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                        evidence: *statRepair_flow_004
+                      failureCollections:
+                      - ref: $steps.messages.result.pollFailures
+                      effectDisposition: *statRepair_flow_018
+                    control:
+                      kind: PROPAGATE_FAILURE
+              - id: returnOffsetBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: Return the source offset after save; ordinary offset getter is not a separate default fault.
+                  The actual proxy exit, if active, is separate.
+                with:
+                  ack:
+                    ref: $steps.awaitBEHANDLING.result.ack
+                evidence: *statRepair_flow_019
+                result:
+                  offset:
+                    type: Long
+              evidence: *statRepair_flow_017
+              onFailure:
+              - when:
+                  predicate: TransactionBegin or TransactionExit own failure at the actually activated injected
+                    producer proxy boundary; excludes propagated body child failure. Annotation/return does not
+                    prove proxy activation or commit.
+                  args: []
+                  evidence: *statRepair_flow_004
+                handling: PROPAGATE
+                handlerEvidence: *statRepair_flow_004
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                      row failed or delivery succeeded.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: producerBEHANDLING
+                    reason: TransactionBegin or TransactionExit own failure at the actually activated injected producer
+                      proxy boundary; excludes propagated body child failure. Annotation/return does not prove proxy
+                      activation or commit.
+                    exception: Actual boundary Throwable
+                    propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                    evidence: *statRepair_flow_004
+                  failureCollections:
+                  - ref: $steps.messages.result.pollFailures
+                  effectDisposition: *statRepair_flow_018
+                control:
+                  kind: PROPAGATE_FAILURE
+            else:
+            - id: producerMOCKBEHANDLING
+              kind: TRANSACTION
+              manager: UNKNOWN (default manager not pinned)
+              propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+              scope: Cross-bean producer invocation; differs from scheduler self call
+              begin: At producer proxy entry if enabled
+              commit: Only an actually activated producer proxy attempts exit; normal method/save return is not
+                confirmation of commit.
+              rollback: Active local transaction runtime exception rule depends on framework config; no Kafka rollback/compensation
+                in source
+              body:
+              - id: mockDeserializeBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: First actual JSON decode for the Mock log argument; then the source log call. Only decoder
+                  failure is a declared source slot; no default logger/getter exception is invented.
+                with:
+                  row:
+                    ref: $loop.messages.item
+                evidence: &statRepair_flow_028
+                - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                  handler: MockKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+                  lines:
+                    start: 196
+                    end: 215
+                failure: JSON parsing may throw before map write; later repeat may fail after earlier work
+                result:
+                  logId:
+                    type: String
+                onFailure:
+                - when:
+                    predicate: Actual first JSON decode in the selected Mock log argument fails before map mutation
+                      or save; excludes unspecified logging-backend behavior.
+                    args: []
+                    evidence: &statRepair_flow_027
+                    - *statRepair_flow_020
+                    - *statRepair_flow_021
+                  handling: PROPAGATE
+                  handlerEvidence: *statRepair_flow_027
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                        row failed or delivery succeeded.
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: mockDeserializeBEHANDLING
+                      reason: Actual first JSON decode in the selected Mock log argument fails before map mutation
+                        or save; excludes unspecified logging-backend behavior.
+                      exception: Actual boundary Throwable
+                      propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                      evidence: *statRepair_flow_027
+                    failureCollections:
+                    - ref: $steps.messages.result.pollFailures
+                    effectDisposition: *statRepair_flow_018
+                  control:
+                    kind: PROPAGATE_FAILURE
+              - id: mockMapBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: Decode storedBEHANDLING JSON again for memorykey behandling-businessID and again for mapvalue;
+                  set processlocal companionmap after all decode/argumentevaluation; canoverwrite prior logicalkey
+                with:
+                  row:
+                    ref: $loop.messages.item
+                evidence: *statRepair_flow_028
+                result:
+                  memory: Process-local companion mutableMap; overwritten by same key; not a database effect
+                flow:
+                - id: mockKeyParseBEHANDLING
+                  kind: ACTION
+                  action: COMPUTE
+                  target: SecondjsonToBehandlingDVH().behandlingId for mapkey
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: &statRepair_flow_030
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+                    handler: tick/type/catch
+                    lines:
+                      start: 19
+                      end: 46
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                    handler: produceractivation
+                    lines:
+                      start: 48
+                      end: 57
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                    handler: defaultsendmethods
+                    lines:
+                      start: 79
+                      end: 107
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                    handler: mocksendmethods
+                    lines:
+                      start: 197
+                      end: 215
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagringRepository.kt
+                    handler: pendingquery
+                    lines:
+                      start: 8
+                      end: 13
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagring.kt
+                    handler: JSONdecode andsentfields
+                    lines:
+                      start: 21
+                      end: 68
+                  result:
+                    value:
+                      type: BehandlingDVH
+                      nullable: false
+                  onFailure:
+                  - when:
+                      predicate: Actual second/third source JSON decode fails before the Mock map set; separate
+                        callpoint, same loop iteration.
+                      args: []
+                      evidence: &statRepair_flow_029
+                      - *statRepair_flow_020
+                      - *statRepair_flow_021
+                    handling: PROPAGATE
+                    handlerEvidence: *statRepair_flow_029
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                          row failed or delivery succeeded.
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: mockKeyParseBEHANDLING
+                        reason: Actual second/third source JSON decode fails before the Mock map set; separate callpoint,
+                          same loop iteration.
+                        exception: Actual boundary Throwable
+                        propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                        evidence: *statRepair_flow_029
+                      failureCollections:
+                      - ref: $steps.messages.result.pollFailures
+                      effectDisposition: *statRepair_flow_018
+                    control:
+                      kind: PROPAGATE_FAILURE
+                - id: mockValueParseBEHANDLING
+                  kind: ACTION
+                  action: COMPUTE
+                  target: ThirdjsonToBehandlingDVH for mapvalue, no reuse
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_030
+                  result:
+                    value:
+                      type: BehandlingDVH
+                      nullable: false
+                  onFailure:
+                  - when:
+                      predicate: Actual second/third source JSON decode fails before the Mock map set; separate
+                        callpoint, same loop iteration.
+                      args: []
+                      evidence: &statRepair_flow_031
+                      - *statRepair_flow_020
+                      - *statRepair_flow_021
+                    handling: PROPAGATE
+                    handlerEvidence: *statRepair_flow_031
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                          row failed or delivery succeeded.
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: mockValueParseBEHANDLING
+                        reason: Actual second/third source JSON decode fails before the Mock map set; separate callpoint,
+                          same loop iteration.
+                        exception: Actual boundary Throwable
+                        propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                        evidence: *statRepair_flow_031
+                      failureCollections:
+                      - ref: $steps.messages.result.pollFailures
+                      effectDisposition: *statRepair_flow_018
+                    control:
+                      kind: PROPAGATE_FAILURE
+                semantics: After both explicit decodes return, set the process-local sendteMeldinger entry in source
+                  order. A later DB failure does not undo this memory operation. No Kafka method is called; no cross-poll
+                  map-state guarantee.
+              - id: mockSaveBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: Assign Mock on-prem offset then timestamp, then the separate repository save; no Aiven offset/send.
+                with:
+                  row:
+                    ref: $loop.messages.item
+                evidence: *statRepair_flow_028
+                flow:
+                - id: mockOffsetBEHANDLING
+                  kind: ACTION
+                  action: WRITE
+                  target: row.offsetVerdiOnPrem=42 before now andsave
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_030
+                - id: mockTimeBEHANDLING
+                  kind: ACTION
+                  action: WRITE
+                  target: Assign row.sendtTidspunkt=LocalDateTime.now() after on-prem offset; save follows separately.
+                  with:
+                    row:
+                      ref: $loop.messages.item
+                  evidence: *statRepair_flow_030
+                - id: mockPersistBEHANDLING
+                  kind: ACTION
+                  action: WRITE
+                  target: Actual repository.save after Mock memory-map and row assignments; no Kafka call and no
+                    inferred commit.
+                  with:
+                    melding:
+                      ref: $loop.messages.item
+                  result:
+                    row:
+                      type: SaksstatistikkMellomlagring
+                      nullable: false
+                  localEffects:
+                  - id: mockSentBEHANDLING
+                    target: outbox row
+                    action: Mark sent without actual Kafka send
+                    when: Actual selected Mock path reached after all three decodes and memory map update; save invoked
+                    phase: PENDING_COMMIT
+                    transaction: producerMOCK
+                    evidence: *statRepair_flow_028
+                  evidence: *statRepair_flow_009
+                  onFailure:
+                  - when:
+                      predicate: Actual Mock repository.save fails after source map mutation and row assignments.
+                      args: []
+                      evidence: *statRepair_flow_009
+                    handling: PROPAGATE
+                    handlerEvidence: *statRepair_flow_009
+                    result:
+                      http:
+                        status: NOT_APPLICABLE
+                        bodyPresent: NOT_APPLICABLE
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                          row failed or delivery succeeded.
+                      background:
+                        status: NOT_APPLICABLE
+                        continuationRefs: []
+                      failures:
+                      - kind: TECHNICAL
+                        step: mockPersistBEHANDLING
+                        reason: Actual Mock repository.save fails after source map mutation and row assignments.
+                        exception: Actual boundary Throwable
+                        propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                        evidence: *statRepair_flow_009
+                      failureCollections:
+                      - ref: $steps.messages.result.pollFailures
+                      effectDisposition: *statRepair_flow_018
+                    control:
+                      kind: PROPAGATE_FAILURE
+              - id: mockReturnBEHANDLING
+                kind: ACTION
+                action: COMPUTE
+                target: Return42 aftersave; pendingproducertransaction commit separately
+                with: {}
+                evidence: *statRepair_flow_030
+                result:
+                  offset:
+                    type: Long
+              evidence: *statRepair_flow_028
+              onFailure:
+              - when:
+                  predicate: TransactionBegin or TransactionExit own failure at actually activated Mock producer
+                    proxy boundary; excludes body child propagation; source annotation is not runtime activation/commit
+                    evidence.
+                  args: []
+                  evidence: *statRepair_flow_009
+                handling: PROPAGATE
+                handlerEvidence: *statRepair_flow_009
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Current poll reached prefix; captured row failures are not an assertion that every
+                      row failed or delivery succeeded.
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: producerMOCKBEHANDLING
+                    reason: TransactionBegin or TransactionExit own failure at actually activated Mock producer
+                      proxy boundary; excludes body child propagation; source annotation is not runtime activation/commit
+                      evidence.
+                    exception: Actual boundary Throwable
+                    propagation: Retain this occurrence through real catch/rethrow/propagation; no parent re-emission.
+                    evidence: *statRepair_flow_009
+                  failureCollections:
+                  - ref: $steps.messages.result.pollFailures
+                  effectDisposition: *statRepair_flow_018
+                control:
+                  kind: PROPAGATE_FAILURE
+            merge: Normal branch return joins next sibling; no implicit root END.
+            evidence: *statRepair_flow_019
+        default:
+          flow: *statRepair_flow_001
+          meaning: Enum is exhaustive in source; invalid persisted value fails ORM conversion before this switch;
+            future enum extension UNKNOWN
+        evidence: *statRepair_flow_032
+      evidence: &statRepair_flow_048
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+        handler: ordered row try/catch(Exception)
+        lines:
+          start: 26
+          end: 44
+      onFailure:
+      - handling: SOURCE_CATCH
+        exception: Exception
+        control:
+          kind: NEXT
+        remaining: Continue next row
+        completed: Prior confirmed Kafka acknowledgements retained; prior local saves remain invocation facts with
+          transaction durability unobserved.
+        current: Only actual Exception from selected producer/type body is caught; logs must return before CONTINUE.
+          Error bypasses. Existing event is propagated, not re-emitted.
+        retry: No retry within item; future polling of still-unsent row. Infrastructure Kafka retries UNKNOWN
+        flow:
+        - id: rowCaughtException
+          kind: ACTION
+          action: READ
+          target: 'Read actual catch(e: Exception) parameter without transforming it.'
+          with:
+            exception:
+              sourceLocal: e
+          result:
+            exception:
+              type: Exception
+              nullable: false
+          evidence: &statRepair_flow_034
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+            handler: ordered row try/catch(Exception)
+            lines:
+              start: 26
+              end: 44
+        - id: rowErrorLog
+          kind: ACTION
+          action: COMPUTE
+          target: Actual ordered catch log call; no default field/getter/logger failure source is added. A library
+            sink failure, if it occurs, escapes this catch and is runtime-bounded.
+          with:
+            row:
+              ref: $loop.messages.item
+          evidence: &statRepair_flow_033
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+            handler: tick/type/catch
+            lines:
+              start: 19
+              end: 46
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+            handler: produceractivation
+            lines:
+              start: 48
+              end: 57
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+            handler: defaultsendmethods
+            lines:
+              start: 79
+              end: 107
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+            handler: mocksendmethods
+            lines:
+              start: 197
+              end: 215
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagringRepository.kt
+            handler: pendingquery
+            lines:
+              start: 8
+              end: 13
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/domene/SaksstatistikkMellomlagring.kt
+            handler: JSONdecode andsentfields
+            lines:
+              start: 21
+              end: 68
+        - id: rowSecureErrorLog
+          kind: ACTION
+          action: COMPUTE
+          target: Actual ordered catch log call; no default field/getter/logger failure source is added. A library
+            sink failure, if it occurs, escapes this catch and is runtime-bounded.
+          with:
+            row:
+              ref: $loop.messages.item
+            exception:
+              ref: $steps.rowCaughtException.result.exception
+          evidence: *statRepair_flow_033
+        handlerEvidence: *statRepair_flow_034
+        result:
+          http:
+            status: NOT_APPLICABLE
+            bodyPresent: NOT_APPLICABLE
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Current poll reached prefix; captured row failures are not an assertion that every row failed
+              or delivery succeeded.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          failureCollections:
+          - ref: $steps.messages.result.pollFailures
+          effectDisposition:
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: kafkaSAK
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: sendSAK
+            state: NOT_EXECUTED
+            when:
+              predicate: For this reached messages iteration, the selected sendSAK method was not reached, including
+                failed JSON/serialization or unselected Mock/type branch.
+              args: []
+              evidence: &statRepair_flow_035
+              - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                handler: selected Default producer
+                lines:
+                  start: 79
+                  end: 107
+            reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established by
+              await, not future construction.
+            evidence: &statRepair_flow_036
+            - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+              handler: DefaultKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+              lines:
+                start: 79
+                end: 107
+            sourceTransactionContext: &statRepair_flow_037
+            - &statRepair_flow_038
+              id: producerSAK
+              propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+              scope: Cross-bean producer invocation; differs from scheduler self call
+              commit: On normal producer return; failure to commit does not undo acknowledged Kafka send
+              rollback: Active local transaction runtime exception rule depends on framework config; no Kafka rollback/compensation
+                in source
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: kafkaSAK
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: sendSAK
+            state: UNKNOWN
+            when:
+              predicate: For this exact selected sendSAK boundary in this iteration, send may have issued but no
+                normally returned get acknowledgement is available; do not replace unknown with not sent or infer
+                physical retries.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established by
+              await, not future construction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: *statRepair_flow_037
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: kafkaSAK
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: sendSAK
+            state: RETAINED
+            when:
+              predicate: For this exact selected sendSAK / awaitSAK invocation pair in this iteration, get returned
+                acknowledgement normally; preserve this observation through every later local save or proxy-exit
+                failure; not consumer processing success.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established by
+              await, not future construction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: *statRepair_flow_037
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: sentSAK
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: saveSAK
+            state: NOT_EXECUTED
+            when:
+              predicate: For this reached iteration the selected saveSAK save call was not invoked; ordinary memory
+                assignments do not establish a save.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Actual save invocation and memory assignment are separate from DB durability; a later item cannot
+              undo a confirmed independent transaction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: &statRepair_flow_039
+            - *statRepair_flow_038
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: sentSAK
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: saveSAK
+            state: UNKNOWN
+            when:
+              predicate: The selected saveSAK save call was actually reached; exact owning transaction commit/rollback
+                remains unobserved, including earlier independent producer invocations.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Actual save invocation and memory assignment are separate from DB durability; a later item cannot
+              undo a confirmed independent transaction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: *statRepair_flow_039
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: mockSent
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: mockPersist
+            state: NOT_EXECUTED
+            when:
+              predicate: For this reached iteration the selected mockPersist save call was not invoked; ordinary
+                memory assignments do not establish a save.
+              args: []
+              evidence: &statRepair_flow_040
+              - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+                handler: selected Mock producer
+                lines:
+                  start: 197
+                  end: 215
+            reason: Actual save invocation and memory assignment are separate from DB durability; a later item cannot
+              undo a confirmed independent transaction.
+            evidence: &statRepair_flow_041
+            - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+              handler: MockKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+              lines:
+                start: 196
+                end: 215
+            sourceTransactionContext: &statRepair_flow_042
+            - id: producerMOCK
+              propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+              scope: Cross-bean producer invocation; differs from scheduler self call
+              commit: On normal producer return; failure to commit does not undo acknowledged Kafka send
+              rollback: Active local transaction runtime exception rule depends on framework config; no Kafka rollback/compensation
+                in source
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: mockSent
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: mockPersist
+            state: UNKNOWN
+            when:
+              predicate: The selected mockPersist save call was actually reached; exact owning transaction commit/rollback
+                remains unobserved, including earlier independent producer invocations.
+              args: []
+              evidence: *statRepair_flow_040
+            reason: Actual save invocation and memory assignment are separate from DB durability; a later item cannot
+              undo a confirmed independent transaction.
+            evidence: *statRepair_flow_041
+            sourceTransactionContext: *statRepair_flow_042
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: kafkaBEHANDLING
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: sendBEHANDLING
+            state: NOT_EXECUTED
+            when:
+              predicate: For this reached messages iteration, the selected sendBEHANDLING method was not reached,
+                including failed JSON/serialization or unselected Mock/type branch.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established by
+              await, not future construction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: &statRepair_flow_043
+            - &statRepair_flow_044
+              id: producerBEHANDLING
+              propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+              scope: Cross-bean producer invocation; differs from scheduler self call
+              commit: On normal producer return; failure to commit does not undo acknowledged Kafka send
+              rollback: Active local transaction runtime exception rule depends on framework config; no Kafka rollback/compensation
+                in source
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: kafkaBEHANDLING
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: sendBEHANDLING
+            state: UNKNOWN
+            when:
+              predicate: For this exact selected sendBEHANDLING boundary in this iteration, send may have issued
+                but no normally returned get acknowledgement is available; do not replace unknown with not sent
+                or infer physical retries.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established by
+              await, not future construction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: *statRepair_flow_043
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: kafkaBEHANDLING
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: sendBEHANDLING
+            state: RETAINED
+            when:
+              predicate: For this exact selected sendBEHANDLING / awaitBEHANDLING invocation pair in this iteration,
+                get returned acknowledgement normally; preserve this observation through every later local save
+                or proxy-exit failure; not consumer processing success.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Per actual loop ordinal, never business-ID deduplication; acknowledgement is established by
+              await, not future construction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: *statRepair_flow_043
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: sentBEHANDLING
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: saveBEHANDLING
+            state: NOT_EXECUTED
+            when:
+              predicate: For this reached iteration the selected saveBEHANDLING save call was not invoked; ordinary
+                memory assignments do not establish a save.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Actual save invocation and memory assignment are separate from DB durability; a later item cannot
+              undo a confirmed independent transaction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: &statRepair_flow_045
+            - *statRepair_flow_044
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: sentBEHANDLING
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: saveBEHANDLING
+            state: UNKNOWN
+            when:
+              predicate: The selected saveBEHANDLING save call was actually reached; exact owning transaction commit/rollback
+                remains unobserved, including earlier independent producer invocations.
+              args: []
+              evidence: *statRepair_flow_035
+            reason: Actual save invocation and memory assignment are separate from DB durability; a later item cannot
+              undo a confirmed independent transaction.
+            evidence: *statRepair_flow_036
+            sourceTransactionContext: *statRepair_flow_045
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: mockSentBEHANDLING
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: mockPersistBEHANDLING
+            state: NOT_EXECUTED
+            when:
+              predicate: For this reached iteration the selected mockPersistBEHANDLING save call was not invoked;
+                ordinary memory assignments do not establish a save.
+              args: []
+              evidence: *statRepair_flow_040
+            reason: Actual save invocation and memory assignment are separate from DB durability; a later item cannot
+              undo a confirmed independent transaction.
+            evidence: &statRepair_flow_046
+            - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+              handler: MockKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+              lines:
+                start: 196
+                end: 215
+            sourceTransactionContext: &statRepair_flow_047
+            - id: producerMOCKBEHANDLING
+              propagation: REQUIRES_NEW declared; runtime proxy activation UNKNOWN
+              scope: Cross-bean producer invocation; differs from scheduler self call
+              commit: On normal producer return; failure to commit does not undo acknowledged Kafka send
+              rollback: Active local transaction runtime exception rule depends on framework config; no Kafka rollback/compensation
+                in source
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+          - effectRef:
+              definitionRef: continuation.saksstatistikk.send-pending
+              effectId: mockSentBEHANDLING
+              iterations:
+              - loopId: messages
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: mockPersistBEHANDLING
+            state: UNKNOWN
+            when:
+              predicate: The selected mockPersistBEHANDLING save call was actually reached; exact owning transaction
+                commit/rollback remains unobserved, including earlier independent producer invocations.
+              args: []
+              evidence: *statRepair_flow_040
+            reason: Actual save invocation and memory assignment are separate from DB durability; a later item cannot
+              undo a confirmed independent transaction.
+            evidence: *statRepair_flow_046
+            sourceTransactionContext: *statRepair_flow_047
+            quantification:
+              forEach:
+              - variable: i0
+                loopId: messages
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+        when:
+          predicate: Actual Exception from the selected producer/type body only; not Error and not a failure raised
+            by the already-entered catch handler.
+          args: []
+          evidence: *statRepair_flow_048
+    onEmpty:
+      flow: *statRepair_flow_001
+      meaning: No producer calls; finish normally
+    exit:
+      normal: After last row
+      early: No break/continue; per-item Exception is caught
+    onItemFailure:
+      handling: PROPAGATE
+      current: Any Throwable escaping rowTry (Error or catch-backend failure) stops later rows; no new synthetic
+        source.
+      completed: Retain all prior reached observations and explicit source occurrences.
+      remaining: Not started
+      control:
+        kind: PROPAGATE_FAILURE
+      flow: []
+    collect:
+      pollFailures:
+        type: FailureCollection
+        sources:
+        - deserializeSAK
+        - sendSAK
+        - awaitSAK
+        - saveSAK
+        - producerSAK
+        - deserializeBEHANDLING
+        - sendBEHANDLING
+        - awaitBEHANDLING
+        - saveBEHANDLING
+        - producerBEHANDLING
+        - mockDeserialize
+        - mockKeyParse
+        - mockValueParse
+        - mockPersist
+        - producerMOCK
+        - mockDeserializeBEHANDLING
+        - mockKeyParseBEHANDLING
+        - mockValueParseBEHANDLING
+        - mockPersistBEHANDLING
+        - producerMOCKBEHANDLING
+        availability: REACHED_PREFIX
+    evidence:
+    - *statRepair_flow_049
+    - *statRepair_flow_050
+    result:
+      pollFailures:
+        type: FailureCollection
+        nullable: false
+    onFailure:
+    - when:
+        predicate: An actual Throwable escapes rowTry or the row iterator; retain explicit source occurrence prefix,
+          no same-catch retry and no synthetic parent/log event.
+        args: []
+        evidence: *statRepair_flow_048
+      handling: PROPAGATE
+      handlerEvidence: *statRepair_flow_048
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Current poll reached prefix; captured row failures are not an assertion that every row failed
+            or delivery succeeded.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        failureCollections:
+        - ref: $steps.messages.result.pollFailures
+        effectDisposition: *statRepair_flow_018
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: pollDone
+    kind: END
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: SUCCESS
+        code: null
+        meaning: Poll exhausted; individual delivery failures may have been caught; no all-messages-success assertion
+      background: &statRepair_flow_051
+        status: NOT_APPLICABLE
+        continuationRefs: *statRepair_flow_001
+      failures: []
+      effectDisposition: *statRepair_flow_018
+      failureCollections:
+      - ref: $steps.messages.result.pollFailures
+  else:
+  - id: notLeader
+    kind: END
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: NO_OP
+        code: null
+        meaning: Not confirmed leader; no query or send
+      background: *statRepair_flow_051
+      failures: *statRepair_flow_001
+      effectDisposition: []
+  merge: Next sibling when selected branch completes normally
+boundary:
+  schedulerTransaction: sendKafkameldinger self-invokes @Transactional sendSaksstatistikk. Ordinary proxy interception
+    would be bypassed; do not claim whole-batch transaction. Direct external invocation may have a transaction.
+    Runtime weaving/proxy details UNKNOWN.
+  producerTransaction: Producer is injected separate bean; @Transactional(REQUIRES_NEW) declared on both real and
+    mock send methods. Actual activation/manager/default rollback rules unknown due missing build metadata.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt
+    handler: SaksstatistikkScheduler.sendKafkameldinger/sendSaksstatistikk
+    lines:
+      start: 19
+      end: 46
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: DefaultKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+    lines:
+      start: 79
+      end: 107
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: MockKafkaProducer.sendMessageForTopicBehandling/sendMessageForTopicSak
+    lines:
+      start: 196
+      end: 215
+availability:
+  default: kafka producer enabled=true AND !preprod-gcp & !prod-gcp; @Primary
+  mock: '@Service always registered in visible source; selected if no Default primary under standard bean selection'
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: KafkaProducer
+    lines:
+      start: 48
+      end: 57
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: KafkaProducer
+    lines:
+      start: 186
+      end: 194
+continuations: *id002
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml#/records/38
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: INTERNAL_REVIEWED_WITH_LIMITS
+    date: '2026-11-03'
+    evidence: reviews/stage-2-batch-0.yaml#/records/38
+    scope: 'RS-FACT-STAT-FAILURES bounded repair only: actual selected producer source slots, sequential occurrences,
+      send/get/save boundaries and source-scoped prefixes. Existing nine-scope findings retained; no new whole-continuation
+      review or runtime sink/retry/commit claim.'
+unresolved:
+- id: STAT_TX
+  question: Actual transaction proxy/weaving/manager/commit outcome and Kafka library policy are runtime-dependent
+  evidenceBoundary: Scheduler self-call and injected producer calls, annotations and explicit .get/save traced
+  blocking: false
+  scope: Use declared boundaries; no whole-batch atomicity or remote rollback/exactly-once claim
+  next: Pinned build/runtime config and failure injection
+  status: OPEN
+- id: STAT_LOG
+  question: Logger sink delivery and exception behavior is not pinned for post-ack producer logs, mock logs, or per-row catch logs
+  evidenceBoundary: Source establishes the actual call order at KafkaProducer lines 85, 100, 199 and 209 and Scheduler lines 42-43; logging backend/runtime is unavailable
+  blocking: false
+  scope: Do not claim durable log delivery or assume a logger invocation cannot fail. A post-ack logger failure stops before row marking; a catch logger failure escapes before the next row.
+  next: Pinned logging backend/config or runtime evidence if these sink outcomes are needed
+  status: OPEN
+- id: STAT_EXECUTION
+  question: No persisted execution ID for a scheduler tick/retry attempt
+  evidenceBoundary: Row ID/funksjonellId identify logical message but not every send attempt
+  blocking: false
+  scope: Do not merge repeated send effect instances; per-run invocation identity unavailable
+  next: Runtime execution/correlation evidence if instance-specific assertions needed
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+executionBoundary:
+  root: One scheduler poll/send execution, leader-gated
+  http: Independent of earlier HTTP that saved outbox rows
+  transaction: sendKafkameldinger self-invokes @Transactional sendSaksstatistikk. Ordinary proxy interception would
+    be bypassed; do not claim whole-batch transaction. Direct external invocation may have a transaction. Runtime
+    weaving/proxy details UNKNOWN.
+  producerTransaction: Producer is injected separate bean; @Transactional(REQUIRES_NEW) declared on both real and
+    mock send methods. Actual activation/manager/default rollback rules unknown due missing build metadata.
+  correlation: Outbox row ID plus actual poll execution; persisted per-poll executionID UNKNOWN

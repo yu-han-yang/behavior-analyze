@@ -1,0 +1,399 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-opprett-behandling",
+    "projectRef": "familie-ba-sak",
+    "name": "Opprett behandling",
+    "goal": "Create a new treatment or reset an eligible open treatment to its first processing step.",
+    "triggers": [
+      {
+        "operationRef": "op.http.behandling-controller.opprett-behandling",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-create-first-open-treatment",
+        "kind": "MAIN",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "newTreatment",
+            "stateDimension": "status"
+          },
+          "decision": {
+            "aggregateRef": "Vedtak",
+            "instanceRef": "newTreatmentDecision",
+            "stateDimension": "activeFlag"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT",
+          "decision": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "validate-new-treatment",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "save-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-new-treatment-status-utredes",
+            "from": "NON_EXISTENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "create-active-decision",
+            "kind": "TRANSITION",
+            "stateRef": "decision",
+            "stateMutationRef": "sm-new-treatment-decision-active",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettOgInitierNyttVedtakForBehandling"
+            ]
+          },
+          {
+            "id": "persist-behandle-sak-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-create-behandle-sak-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt#opprettTask"
+            ]
+          },
+          {
+            "id": "return-new-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "UTREDES",
+          "decision": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "sc-create-after-completed-active-treatment",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "oldActive": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "previousCompletedTreatment",
+            "stateDimension": "activeFlag"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "newTreatment",
+            "stateDimension": "status"
+          },
+          "decision": {
+            "aggregateRef": "Vedtak",
+            "instanceRef": "newTreatmentDecision",
+            "stateDimension": "activeFlag"
+          }
+        },
+        "initialState": {
+          "oldActive": "ACTIVE",
+          "status": "NON_EXISTENT",
+          "decision": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "deactivate-previous-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "oldActive",
+            "stateMutationRef": "sm-previous-treatment-active-inactive",
+            "from": "ACTIVE",
+            "to": "INACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#lagreNyOgDeaktiverGammel"
+            ]
+          },
+          {
+            "id": "save-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-new-treatment-status-utredes",
+            "from": "NON_EXISTENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "create-active-decision",
+            "kind": "TRANSITION",
+            "stateRef": "decision",
+            "stateMutationRef": "sm-new-treatment-decision-active",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettOgInitierNyttVedtakForBehandling"
+            ]
+          },
+          {
+            "id": "persist-behandle-sak-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-create-behandle-sak-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt#opprettTask"
+            ]
+          },
+          {
+            "id": "return-new-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "oldActive": "INACTIVE",
+          "status": "UTREDES",
+          "decision": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "sc-reset-at-first-step",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "existingOpenTreatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "REGISTRERE_PERSONGRUNNLAG"
+        },
+        "steps": [
+          {
+            "id": "append-first-step-state",
+            "kind": "ACTION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "return-reset-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "REGISTRERE_PERSONGRUNNLAG"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "sc-reject-late-open-treatment",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "existingOpenTreatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "BESLUTTE_VEDTAK"
+        },
+        "steps": [
+          {
+            "id": "compare-step-order",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+            ]
+          },
+          {
+            "id": "return-functional-error",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "BESLUTTE_VEDTAK"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      }
+    ],
+    "scenarioTemplates": [
+      {
+        "id": "tpl-reset-pre-decision-step",
+        "parameters": {
+          "priorStep": {
+            "values": [
+              "REGISTRERE_INSTITUSJON_OG_VERGE",
+              "REGISTRERE_SØKNAD",
+              "FILTRERING_FØDSELSHENDELSER",
+              "VILKÅRSVURDERING",
+              "BEHANDLINGSRESULTAT",
+              "VURDER_TILBAKEKREVING",
+              "SEND_TIL_BESLUTTER"
+            ]
+          }
+        },
+        "scenario": {
+          "id": "sc-reset-{priorStep}",
+          "kind": "ALTERNATIVE",
+          "stateBindings": {
+            "step": {
+              "aggregateRef": "Behandling",
+              "instanceRef": "existingOpenTreatment",
+              "stateDimension": "currentStep"
+            }
+          },
+          "initialState": {
+            "step": "{priorStep}"
+          },
+          "steps": [
+            {
+              "id": "append-first-step",
+              "kind": "TRANSITION",
+              "stateRef": "step",
+              "stateMutationRef": "sm-treatment-reset-{priorStep}",
+              "from": "{priorStep}",
+              "to": "REGISTRERE_PERSONGRUNNLAG",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+              ]
+            },
+            {
+              "id": "return-reset-treatment",
+              "kind": "RETURN",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling"
+              ]
+            }
+          ],
+          "finalState": {
+            "step": "REGISTRERE_PERSONGRUNNLAG"
+          },
+          "outcome": {
+            "kind": "SUCCESS"
+          },
+          "evidence": [
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+          ]
+        }
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-no-open-treatment",
+        "condition": "No active open treatment exists.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-create-first-open-treatment"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "br-completed-active-treatment",
+        "condition": "A completed treatment is still active and is deactivated before the replacement.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-create-after-completed-active-treatment"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "br-prior-first-step",
+        "condition": "The active treatment is already at REGISTRERE_PERSONGRUNNLAG; another first-step state is appended without changing the current step value.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-reset-at-first-step"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "br-prior-finite-pre-decision-step",
+        "condition": "The active treatment current step is one of the finite steps before BESLUTTE_VEDTAK other than FØRSTE_STEG.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "tpl-reset-pre-decision-step"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      },
+      {
+        "id": "br-at-or-after-decision",
+        "condition": "The active treatment current step is BESLUTTE_VEDTAK or later.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-reject-late-open-treatment"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#BehandlingController.opprettBehandling",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

@@ -1,0 +1,120 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.bestill-pensjonsidenter
+  projectRef: familie-ba-sak
+  name: Bestill eksport av pensjonsidenter
+  goal: Validere år og persistere en asynkron oppgave for eksport av pensjonsidenter.
+  triggers:
+  - operationRef: op.http.pensjon-controller.bestill-personer-med-barnetrygd-for-gitt-ar-pa-kafka
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  scenarios:
+  - id: valid-year
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: pensjonIdentityExportTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: validate-year
+      kind: VALIDATE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-003
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-pensjon-identeksport
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  - id: invalid-year
+    kind: FAILURE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: pensjonIdentityExportTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: reject-year
+      kind: VALIDATE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+    - id: throw-invalid-year
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+    outcome:
+      kind: BUSINESS_FAILURE
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  branchCoverage:
+  - id: valid
+    condition: Året ligger i det tillatte intervallet.
+    sourceCondition:
+      kind: PREDICATE
+      expression: år in minÅr..maxÅr
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt:148
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-pensjon-identeksport
+      interactionRefs:
+      - oi-003
+    disposition: SCENARIO
+    scenarioRefs:
+    - valid-year
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  - id: invalid
+    condition: Året ligger utenfor intervallet.
+    sourceCondition:
+      kind: ELSE
+      expression: else
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt:150
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - invalid-year
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#PensjonController.bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

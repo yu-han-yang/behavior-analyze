@@ -1,0 +1,81 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: IN_PROGRESS
+releaseStatus: ANNOTATOR_A_V7_DRAFT_PENDING_INDEPENDENT_REVIEW
+behavior:
+  id: gt.familie-ba-sak.save-corrected-back-payment
+  projectRef: familie-ba-sak
+  name: Lagre korrigert etterbetaling
+  goal: Deaktivere eksisterende korrigering og lagre ny aktiv korrigert etterbetaling.
+  effectScope: LOCAL_STATE
+  triggers:
+  - operationRef: op.http.korrigert-etterbetaling-controller.opprett-korrigert-etterbetaling-pa-behandling
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+  scenarios:
+  - id: source-proven-main
+    kind: MAIN
+    stateBindings:
+      state1:
+        aggregateRef: KorrigertEtterbetaling
+        instanceRef: existingCorrection
+        stateDimension: activeStatus
+      state2:
+        aggregateRef: KorrigertEtterbetaling
+        instanceRef: newCorrection
+        stateDimension: activeStatus
+    initialState: &id001
+      state1: ACTIVE
+      state2: NON_EXISTENT
+    steps:
+    - id: transition-1
+      kind: TRANSITION
+      stateRef: state1
+      stateMutationRef: sm-existing-corrected-payment-deactivated
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    - id: transition-2
+      kind: TRANSITION
+      stateRef: state2
+      stateMutationRef: sm-corrected-payment-created
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    finalState:
+      state1: INACTIVE
+      state2: ACTIVE
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  branchCoverage:
+  - id: source-proven-main
+    condition: Kildebevist hovedgren
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: return korrigertEtterbetalingRepository.save(korrigertEtterbetaling)
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt:30
+    expectedInitialState: *id001
+    effectRefs:
+      stateMutationRefs:
+      - sm-existing-corrected-payment-deactivated
+      - sm-corrected-payment-created
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - source-proven-main
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

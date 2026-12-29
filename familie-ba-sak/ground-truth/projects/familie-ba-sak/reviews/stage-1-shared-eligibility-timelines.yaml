@@ -1,0 +1,204 @@
+evidenceId: SHARED_ELIGIBILITY_TIMELINES
+status: SOURCE_TRACED
+notAnIndependentEndpointDefinition: true
+source:
+  entry:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/VilkårsvurderingTidslinjeService.kt
+    handler: fun hentTidslinjerThrows
+    lines:
+      start: 22
+      end: 31
+  applicant:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonEnkel.kt
+    handler: fun Collection<PersonEnkel>.søker
+    lines:
+      start: 18
+      end: 21
+  day:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/VilkårsresultatDagTidslinje.kt
+    handler: fun Iterable<VilkårResultat>.tilVilkår
+    lines:
+      start: 19
+      end: 36
+  month:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/VilkårsresultatMånedTidslinje.kt
+    handler: fun Tidslinje
+    lines:
+      start: 22
+      end: 25
+  aggregate:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/RegelverkKombinatorer.kt
+    handler: fun kombinerVilkår
+    lines:
+      start: 15
+      end: 58
+  combine:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/domene/VilkårRegelverkResultat.kt
+    handler: fun RegelverkResultat?.kombinerMed
+    lines:
+      start: 50
+      end: 101
+  children:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/VilkårsvurderingTidslinjer.kt
+    handler: class BarnetsTidslinjer
+    lines:
+      start: 86
+      end: 133
+  rest:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/rest/RestTidslinjer.kt
+    handler: fun VilkårsvurderingTidslinjer.tilRestTidslinjer
+    lines:
+      start: 20
+      end: 76
+  crop:
+    path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/transformasjon/BeskjæreTidslinje.kt
+    handler: 'fun <I, T : Tidsenhet> Tidslinje<I, T>.beskjærEtter'
+    lines:
+      start: 24
+      end: 40
+initialization:
+  order:
+  - Required active assessment via repository !! (NPE on missing)
+  - Applicant+children query through PersongrunnlagService.hentSøkerOgBarnPåBehandlingThrows; empty->error
+  - Children filter BARN; applicant singleOrNull SØKER, fallback only one total record and BARN, else error
+  - Associate personResults by actor (later duplicate overwrites); group each actor's conditions by type
+  - Per-condition day timeline keeps erOppfylt() records only; null date endpoints converted to infinite bounds,
+    preserving rule type/legislation/deepening flags
+  - Create applicant month aggregate, then each child month aggregate and age timeline
+  cache: Timeline.perioder computes lazily, sorts, validates, caches; exceptions may be raised at later evaluation,
+    not necessarily constructor
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/VilkårsvurderingTidslinjeService.kt
+    handler: fun hentTidslinjerThrows
+    lines:
+      start: 22
+      end: 31
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonEnkel.kt
+    handler: fun Collection<PersonEnkel>.søker
+    lines:
+      start: 18
+      end: 21
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/VilkårsresultatDagTidslinje.kt
+    handler: fun Iterable<VilkårResultat>.tilVilkår
+    lines:
+      start: 19
+      end: 36
+monthRule:
+  empty: No day bounds ->TomTidslinje
+  iteration: Month-before first through month-after last; mapper invoked only if previous month's last day AND current
+    month's first day have values
+  predicate: If both are fulfilled ->current month's first-day result; otherwise null
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/VilkårsresultatMånedTidslinje.kt
+    handler: fun Tidslinje
+    lines:
+      start: 22
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/transformasjon/EndreTid.kt
+    handler: fun <I, R> Tidslinje<I, Dag>.tilMånedFraMånedsskifteIkkeNull
+    lines:
+      start: 52
+      end: 75
+aggregateRule:
+  requirements: Vilkår.hentVilkårFor(personType,fagsakType,subcategory), then excludes UTVIDET_BARNETRYGD; legislation-required
+    subset uses harRegelverk
+  orderedReturn:
+  - All present results have null.result (including empty) ->null
+  - Any IKKE_OPPFYLT ->IKKE_OPPFYLT
+  - All fulfilled AND distinct condition types contain every necessary type ->evaluate law priority EØS covers all
+    law types, else national covers all, else any EØS/national present ->mixed, else fulfilled-law-unset
+  - Else IKKE_FULLT_VURDERT
+  shortCircuit: all/any/containsAll short-circuit in their own evaluation order; guard variables computed before
+    source when
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/RegelverkKombinatorer.kt
+    handler: fun kombinerVilkår
+    lines:
+      start: 15
+      end: 58
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/domene/Vilkår.kt
+    handler: fun hentVilkårFor
+    lines:
+      start: 69
+      end: 97
+child:
+  age: True from month after birth through month before eighteenth-birthday month (not inclusive birth/eighteenth
+    month)
+  own: Combine own conditions, then crop bounds to age timeline
+  withApplicant: Combine own law result with applicant by source asymmetric matrix; then crop to applicant timeline
+    bounds
+  matrix:
+    'null': parent null->null; any nonnull parent->not fully assessed
+    EØS: parent EØS->EØS; parent national/mixed/lawunset->mixed; parent null/notfull->notfull; parent notfulfilled->notfulfilled
+    national: parent national->national; parent EØS/mixed/lawunset->mixed; parent null/notfull->notfull; parent
+      notfulfilled->notfulfilled
+    mixed: parent fulfilled anylaw->mixed; null/notfull->notfull; notfulfilled->notfulfilled
+    lawUnset: parent lawUnset->lawUnset; other fulfilled->mixed; null/notfull->notfull; notfulfilled->notfulfilled
+    notFulfilled: Always notfulfilled regardless parent
+    notFullyAssessed: Always notfullyassessed regardless parent
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/VilkårsvurderingTidslinjer.kt
+    handler: class BarnetsTidslinjer
+    lines:
+      start: 86
+      end: 133
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/domene/VilkårRegelverkResultat.kt
+    handler: fun RegelverkResultat?.kombinerMed
+    lines:
+      start: 50
+      end: 101
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/TidslinjeUtil.kt
+    handler: fun erUnder18ÅrVilkårTidslinje
+    lines:
+      start: 14
+      end: 22
+categoriesForCore:
+  currentMonth: Use child's egetRegelverkResultatTidslinje directly (before applicant combination), .innholdForTidspunkt
+    current month; EØS satisfied child any triggers EØS category in caller. Caller fallback NASJONAL is independent.
+  mixed: harBlandetRegelverk checks applicant timeline first via || then child.any own timeline; lazy short circuit
+rest:
+  childrenKey: Actor.aktivFødselsnummer ->single active identity; zero/multiple exception
+  childFields: List of day-condition timelines cropped to own age bounds; combined result enum timeline; combined
+    law enum timeline; cropped again to own age bounds
+  applicantFields: Own condition day timelines and own result month timeline cropped only at end to any-child-age
+    timeline
+  noChildren: any-child-age combined timeline empty; applicant output crops to empty; child map empty
+  period: filter null content ->perioder -> {fraOgMed:first day of period month,tilOgMed:last day,innhold:nonnull};
+    DTO tilOgMed nullable declaration, actual conversion may represent infinity per source converters
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/rest/RestTidslinjer.kt
+    handler: fun VilkårsvurderingTidslinjer.tilRestTidslinjer
+    lines:
+      start: 20
+      end: 76
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/vilkårsvurdering/rest/RestTidslinjer.kt
+    handler: 'fun <I, T : Tidsenhet> Tidslinje<I, T>.tilRestTidslinje'
+    lines:
+      start: 60
+      end: 72
+crop:
+  fullBounds: Empty limit ->TomTidslinje; otherwise max(start),min(end); infinite endpoints preserve source extreme
+    according code
+  endOnly: Empty limit ->TomTidslinje; else uses this.fraOgMed()!! and limit.end; this empty with nonempty limit
+    can NPE
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/transformasjon/BeskjæreTidslinje.kt
+    handler: 'fun <I, T : Tidsenhet> Tidslinje<I, T>.beskjærEtter'
+    lines:
+      start: 24
+      end: 40
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tidslinje/transformasjon/BeskjæreTidslinje.kt
+    handler: 'fun <I, T : Tidsenhet> Tidslinje<I, T>.beskjær('
+    lines:
+      start: 51
+      end: 72
+effects: Pure timeline/DTO computation plus repository reads; no explicit local persistence/network/async in this
+  subtree after access. ORM lazy loading/cache/library serialization details runtime UNKNOWN.
+failure: Endpoint uses hentTidslinjerThrows, so sibling hentTidslinjer catch(NPE)->null is NOT used. Required missing
+  records/applicant, malformed/overlap timelines, missing active identities and nullable-forced bounds abort root;
+  no partial payload.
+checks: Zero/one/multiple children, missing applicant fallback, duplicate actors, no assessment, empty day/month
+  timelines, first/middle/last period folding, crop-empty, mapping failure reviewed.
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

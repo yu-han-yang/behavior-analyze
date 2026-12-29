@@ -1,0 +1,219 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+notAnIndependentEndpointDefinition: true
+scope:
+- initierVilkårsvurderingForBehandling
+- opprettVilkårsvurderingUtenomHovedflyt and migration/Satsendring branches
+- initial/copy/person/condition helper tree
+- birth automatic condition evaluation
+initializationOrder:
+- Required active person basis; automatic &&basis.barna.empty ->IllegalStateException (condition is automatic flag,
+  despite function name birth).
+- Read active assessment nullable. Generate new initial assessment with already-assessed child actors matched against
+  new basis, then codebook-free metrics (no business path), then determine running undercategory via previous decided
+  grants.any(erUtvidet&&tom>currentMonth).
+- 'If previous decided exists &&no current active assessment: require previous active assessment; move copied results
+  into initial; if typeREVURDERING cap last-ending condition pertype at death date ONLY when death strictly before
+  oldTom-orinfinity AND strictly after fom; same-date boundaries do not cap. Copy prior changed-payment rows id0/current
+  treatment, THEN deactivate/save old and save new assessment.'
+- 'Else current active assessment exists: move deep-copied results; if residual source persons remain &&!bekreftEndringerViaFrontend
+  ->FunksjonellFeil (warning formatting uses active FNR may itself fail); else deactivate/save old then save new.'
+- 'Else lagreInitielt: independently require no active assessment else error; save initial.'
+initialSelection:
+  order: birth cause first, else !automatic manual, else blank automatic
+  birth: Read annenForelder=singleOrNull ANNENPART; choose maxByOrNull(fødselsdato) among children NOT already assessed
+    (actual max, despite variable name eldste); none ->Feil. For each applicant/child derive allowed condition types,
+    evaluate each via enum dispatch, populate dates and automatic evaluation; nested loops sequential/set sort.
+  manual: For each applicant/child create condition set. fom=birth only GIFT_PARTNERSKAP/UNDER18 else null. tom=death
+    if person.erDød, ELSE18th birthday-1 for UNDER18, else null. UNDER18 OPPFYLT; marriage OPPFYLT if civilstatus
+    empty OR lateststatus(expected UOPPGITT/UGIFT), else IKKE_VURDERT; all other IKKE_VURDERT. automatic flag true
+    only UNDER18/marriage. Source latest civilstatus single list takes single even null fom; multiple ->max valid
+    fom or null.
+  blankAutomatic: Each allowed condition IKKE_VURDERT/erAutomatiskVurdert=true, no dates; parent/lastChanged current
+    treatment.
+typeSelection:
+  NORMAL:
+    BARN:
+    - UNDER18
+    - BOR_MED_SØKER
+    - GIFT_PARTNERSKAP
+    - BOSATT_I_RIKET
+    - LOVLIG_OPPHOLD
+    SØKER: BOSATT_I_RIKET+LOVLIG_OPPHOLD; addUTVIDET only undercategoryUTVIDET
+    ANNENPART: []
+  INSTITUSJON:
+    BARN: Same five child conditions
+    SØKER: []
+    ANNENPART: []
+  BARN_ENSLIG_MINDREÅRIG:
+    BARN: Samefive+UTVIDET if extended
+    SØKER: []
+    ANNENPART: []
+moveDeepCopy:
+  source: VilkårsvurderingUtils.flyttResultaterTilInitielt
+  rules:
+  - Uses custom deep kopier; initial copy default omits andreVurderinger, active copy includes them. New parent/person/condition
+    IDs default new; no mutation of persisted active graph in the comparison stage.
+  - Iterate initial persons. No same-actor source person ->copy generated conditions. Existing ->per initial condition
+    type match source periods; when copying from different treatment only OPPFYLT eligible, within same treatment
+    all eligible. No eligible ->keep initial; otherwise copy all eligible and remove them from residual source-copy.
+  - Other assessments copied ONLY within same treatment. Additional extended condition copied when no extended condition
+    already updated AND(actor had extended grants previous ORrunning undercategoryextended); eligible source extended
+    periods same filter.
+  - Remove source-copy person if no residual conditions, otherwise update remaining. Return new initial+residual
+    copies. setSorted... clears/adds sorted set; not direct old DB deletion.
+  - 'Death cap: person basis .single actor match (zero/multiple throws); only person with death and per conditiontype
+    maxTom-orinfinity candidate; strict date inequalities.'
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+    handler: flyttResultaterTilInitielt
+    lines:
+      start: 195
+      end: 242
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+    handler: oppdaterEksisterendePerson
+    lines:
+      start: 243
+      end: 316
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingUtils.kt
+    handler: filtrerVilkårÅKopiere
+    lines:
+      start: 412
+      end: 419
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingUtils.kt
+    handler: hentVilkårsvurderingMedDødsdatoSomTomDato
+    lines:
+      start: 75
+      end: 99
+specialCauseOrder:
+- case: ENDRE_MIGRERINGSDATO
+  action: Require previous treatment and newdate. Pernewbasis person require exactly1 previous matching actor, keep
+    fulfilled conditions, shift selected earliest FOM pertype; copy with new parent; changed interval updates lastChanged
+    current, blank reason becomes Migrering. Save assessment then lagreNedMigreringsdato.
+- case: HELMANUELL_MIGRERING
+  action: Require newdate. Per allowed condition OPPFYLT/nonautomatic; fom birth for UNDER18/marriage or birth after
+    migration, else migration; tom18th birthday-1 only UNDER18; save then migration date.
+- case: SATSENDRING
+  action: Require previous and both active bases/assessment. tilKopiForNyBehandling filters persons to matching
+    new-basis actor IDs, conditions fulfilled only, does NOT copy other assessments. Copy changed-payment rows id0/current
+    treatment, save new/deactivate old.
+- case: Other except SØKNAD/FØDSELSHENDELSE
+  action: Call generic initialization bekreftEndringerViaFrontend=true
+- case: SØKNAD/FØDSELSHENDELSE
+  action: No out-of-main-flow initialization here (only log); later actual step may initialize
+migrationDates:
+  fom: If birth after migration OR condition always-frombirth ->birth; else prior comparator-min fom nonnull before
+    migration ->priorfom; else migration.
+  tom: UNDER18 uses periodFom+18years-1 (source uses passed fom), else prior comparator-min tom.
+  selection: Condition type list not distinct; choose minBy periodeFom!! within eachtype; nullFom may throw; copies
+    find shifted result by originalid.
+  persist: lagreNedMigreringsdato first latest storedcase migration else latest decided if migration ->activeassessment
+    minimum nonnullFOM excluding UNDER18/marriage (no fulfilled filter). For manual endre-migreringsdato and prior
+    notnull reject new YearMonth>=previous; else save migration info.
+automaticConditionRules:
+  UNDER18: Person current age<18 ->OPPFYLT elseIKKE_OPPFYLT; date from max(newbornreference,birth), tom18th birthday-1.
+  BOR_MED_SØKER: Child address list nonempty &&any childaddress where any applicantaddress interval contains full
+    childinterval (null bounds use infinity) and same address equality; unknown-address excluded from equality.
+  GIFT_PARTNERSKAP: Filter valid-fom civilstatus. Exactly1 UOPPGITT ->OPPFYLT first, ELSEany GIFT/REGISTRERT_PARTNER
+    ->IKKE_OPPFYLT, elseOPPFYLT.
+  BOSATT_I_RIKET: Noaddresses->notfulfilled; allinvalidfom->fulfilled; latest valid address starts strictly before
+    referenceMONTH and open-ended->fulfilled; >1invalidfom->notfulfilled; else validfom nonempty &&max uncovered
+    days fromreference through today==0 ->fulfilled else not. Gap helper sorts intervals, closes previousopen atnextfom-1,
+    filters intersecting bounds; no periods gap=Duration reference-today; initial gap chooses leading else trailing
+    else0, zipNext maxgaps.
+  LOVLIG_OPPHOLD_CHILD: Always OPPFYLT (no actor remote check in rule).
+  LOVLIG_OPPHOLD_APPLICANT: 'Strongest currentmembership NORDEN->fulfilled; TREDJELAND: anyUKR->IKKE_VURDERT before
+    permitcheck; else any current permit with type!=OPPLYSNING_MANGLER ->fulfilled else not; EØS ->own ongoing work(anyperiod.tom
+    null inclnullperiod OR>=today) fulfilled; elseotherparentnull->not; not cohabiting currentaddresses->not; other
+    NORDENfulfilled,otherEØS requiresongoingwork,otherthird/stateless/unknown not,othernull IKKE_VURDERT; applicantSTATSLØS/UKJENT
+    requires validpermit else not; nullmembership IKKE_VURDERT.'
+  UTVIDET: Automatic enum dispatch throws Feil unsupported.
+  payload: Rule evaluation and objectMapper.writeValueAsString(ruleinput) occur before result record construction;
+    JSON failure propagates. Result enums source OPPFYLT/IKKE_OPPFYLT/IKKE_VURDERT; no external calls in rule tree.
+persistence:
+  order: lagreNyOgDeaktiverGammel ->lookup active ->ifnonnull setactivefalse/saveAndFlush ->save new assessment;
+    source service body no own @Transactional annotation. lagreInitielt rejects existing active before save.
+  copyChanges: EndretUtbetalingAndelService.kopier... @Transactional proxy when traversed; sequential prior-row
+    repository saves of copy(id0,new treatment), no subscriber callback in copy method. Empty rows zero saves; midfailure
+    stops, prior saves dependactualtx.
+  cascade: Assessment personResultater PERSIST/MERGE/REFRESH; child PersonResultat conditions/other assessments
+    ALL+orphanRemoval; roles/version callbacks on actual writes; deep comparison copies do not themselves delete
+    old data.
+  remote: No remote calls in init/copy/condition rule computation itself, aside from referenced type-category timeline
+    reads not remote; subsequent shared statistics/parent source may have remote work.
+loopReview: Source sequential map/forEach/set construction; zero people/conditions may yield empty graph except
+  explicit birth-no-newchild/automatic-nochildren guards; first/middle/last records use matched parent. Uncaught
+  date/single/null/JSON/evaluation failure aborts; earlier saves/independent remote work governed by actual caller
+  tx, no generic compensation.
+evidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+  handler: initierVilkårsvurderingForBehandling
+  lines:
+    start: 148
+    end: 199
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+  handler: opprettVilkårsvurderingUtenomHovedflyt
+  lines:
+    start: 35
+    end: 85
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingService.kt
+  handler: genererNyVilkårsvurderingForBehandling
+  lines:
+    start: 200
+    end: 225
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/grunnlagForNyBehandling/VilkårsvurderingForNyBehandlingUtils.kt
+  handler: VilkårsvurderingForNyBehandlingUtils
+  lines:
+    start: 1
+    end: 270
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/domene/Vilkår.kt
+  handler: hentVilkårFor
+  lines:
+    start: 69
+    end: 90
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårResultatUtils.kt
+  handler: VilkårResultatUtils
+  lines:
+    start: 1
+    end: 47
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingMigreringUtils.kt
+  handler: VilkårsvurderingMigreringUtils
+  lines:
+    start: 1
+    end: 77
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt
+  handler: lagreNyOgDeaktiverGammel
+  lines:
+    start: 40
+    end: 51
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/vilkårsvurdering/Regler.kt
+  handler: Regler
+  lines:
+    start: 1
+    end: 301
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/sivilstand/GrSivilstand.kt
+  handler: GrSivilstand
+  lines:
+    start: 1
+    end: 96
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/bostedsadresse/GrBostedsadresse.kt
+  handler: GrBostedsadresse
+  lines:
+    start: 1
+    end: 144
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/arbeidsforhold/GrArbeidsforhold.kt
+  handler: GrArbeidsforhold
+  lines:
+    start: 1
+    end: 54
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/opphold/GrOpphold.kt
+  handler: GrOpphold
+  lines:
+    start: 1
+    end: 98
+runtimeUnknowns:
+- External objectMapper/contract enum versions
+- Actual caller proxy/ORM transactions and cascade flush timing
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

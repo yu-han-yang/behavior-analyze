@@ -1,0 +1,3012 @@
+dslVersion: 0.2.5
+kind: Endpoint
+id: op.http.forvalter-controller.populer-stonad-fom-tom
+method: POST
+routes:
+- /api/forvalter/populer-stonad-fom-tom-alle/{limit}
+purpose: Select limited missing-range treatments, update each independently and swallow per-item Exception; return
+  ok.
+source: &id017
+  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+  handler: ForvalterController.populerStønadFomTom
+  lines: &id001
+    start: 199
+    end: 210
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Controller registered without @Profile; azuread + role interceptor
+  unresolved:
+  - ADMIN_RUNTIME
+inputs:
+- id: limit
+  location: PATH
+  name: limit
+  type: Int (no nonnegative guard)
+  required: true
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation:
+  - rule: Framework binding to non-null declared type; no additional @Valid/range/ownership validation at handler
+    evidence: &id002
+    - &id004
+      path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+      handler: ForvalterController.populerStønadFomTom
+      lines: *id001
+  semantics: Actual source input; no automatic object ownership relation
+  evidence: *id002
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: Minimum VEILEDER/system; write entity listeners can require SAKSBEHANDLER later
+    evidence:
+    - *id004
+    - &id013
+      path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+      handler: RollestyringMotDatabase
+      lines:
+        start: 18
+        end: 34
+  semantics: No explicit controller FORVALTER gate
+  evidence: *id002
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: Normal completion is HTTP 200 with fixed text ok; the response does not report item outcomes.
+  evidence: *id002
+- id: body
+  location: RESPONSE_BODY
+  pointer: ''
+  type: String
+  nullable: false
+  availableWhen: Normal completion and serialization
+  semantics: Literal ok does not report per-item failures
+  evidence: *id002
+flow:
+- id: security
+  kind: ACTION
+  action: READ
+  target: azuread + interceptor VEILEDER/system; no explicit FORVALTER role check in this controller
+  with: &id014 {}
+  evidence:
+  - *id004
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: RolletilgangInterceptor
+    lines:
+      start: 18
+      end: 29
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: SikkerhetContext
+    lines:
+      start: 49
+      end: 91
+  flow:
+  - id: securityRole
+    kind: ACTION
+    action: COMPUTE
+    target: SikkerhetContext.hentRolletilgangFraSikkerhetscontext with VEILEDER; traversable source choices
+    with:
+      minimum:
+        literal: VEILEDER
+    evidence: &id006
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+      handler: hentRolletilgangFraSikkerhetscontext
+      lines:
+        start: 49
+        end: 69
+    result:
+      rejected:
+        type: Boolean
+        semantics: Actual securityRoleRejectedValue.rejected on normal helper completion
+      role:
+        type: BehandlerRolle
+        semantics: Actual securityRoleChoice.value
+    flow:
+    - id: securityRoleSubject
+      kind: ACTION
+      action: COMPUTE
+      target: SikkerhetContext.hentSaksbehandler actual acquisition then fold
+      with: {}
+      evidence: &id005
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentSaksbehandler acquisition and fold
+        lines:
+          start: 25
+          end: 31
+      result:
+        value:
+          type: String
+          semantics: 'Guarded normal value: acquired=false ->Fallback; acquired=true claimsnull ->NullClaims; claimnull
+            ->NullClaim; present ->Text. Only selected normal branch supplies value.'
+      flow:
+      - id: securityRoleSubjectAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching protects only holder constructor and context getter
+        with: {}
+        evidence: *id005
+        result:
+          acquired:
+            type: Boolean
+            semantics: Result.isSuccess true on normal context, false only actual caughtThrowable
+          context:
+            type: TokenValidationContext
+            availableWhen: acquired=true
+            semantics: Normal securityRoleSubjectContext.value only
+        flow:
+        - id: securityRoleSubjectHolder
+          kind: ACTION
+          action: COMPUTE
+          target: SpringTokenValidationContextHolder constructor
+          with: {}
+          evidence: *id005
+          result:
+            value:
+              type: SpringTokenValidationContextHolder
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id005
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: SpringTokenValidationContextHolder constructor
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectHolder
+                reason: SpringTokenValidationContextHolder constructor
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id005
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityRoleSubjectContext
+          kind: ACTION
+          action: READ
+          target: holder.tokenValidationContext getter
+          with:
+            holder:
+              ref: $steps.securityRoleSubjectHolder.result.value
+          evidence: *id005
+          result:
+            value:
+              type: TokenValidationContext
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id005
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: holder.tokenValidationContext getter
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectContext
+                reason: holder.tokenValidationContext getter
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id005
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        onFailure:
+        - when: Actual Throwable propagated from Holder or Context within Result.runCatching only
+          handling: SOURCE_CATCH
+          handlerEvidence: *id005
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Captured acquisition failure, fold selects literalfallback
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - ref: $steps.security.result.sourceFailures
+          flow: []
+          control:
+            kind: NEXT
+      - id: securityRoleSubjectFold
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityRoleSubjectAcquire.result.acquired
+          - literal: true
+        then:
+        - id: securityRoleSubjectClaims
+          kind: ACTION
+          action: READ
+          target: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+          with:
+            context:
+              ref: $steps.securityRoleSubjectAcquire.result.context
+          evidence: *id005
+          result:
+            value:
+              type: Claims?
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id005
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityRoleSubjectClaims
+                reason: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id005
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityRoleSubjectClaimsPresent
+          kind: DECISION
+          condition:
+            ne:
+            - ref: $steps.securityRoleSubjectClaims.result.value
+            - literal: null
+          then:
+          - id: securityRoleSubjectClaim
+            kind: ACTION
+            action: READ
+            target: claims.get NAVident in fold.onSuccess OUTSIDE capture
+            with:
+              claims:
+                ref: $steps.securityRoleSubjectClaims.result.value
+              name:
+                literal: NAVident
+            evidence: *id005
+            result:
+              value:
+                type: Any?
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id005
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleSubjectClaim
+                  reason: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id005
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleSubjectClaimPresent
+            kind: DECISION
+            condition:
+              ne:
+              - ref: $steps.securityRoleSubjectClaim.result.value
+              - literal: null
+            then:
+            - id: securityRoleSubjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Present claim.toString in fold.onSuccess OUTSIDE capture
+              with:
+                value:
+                  ref: $steps.securityRoleSubjectClaim.result.value
+              evidence: *id005
+              result:
+                value:
+                  type: String
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id005
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Present claim.toString in fold.onSuccess OUTSIDE capture
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleSubjectText
+                    reason: Present claim.toString in fold.onSuccess OUTSIDE capture
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id005
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            else:
+            - id: securityRoleSubjectNullClaim
+              kind: ACTION
+              action: READ
+              target: Actual source Elvis or onFailure fallback literal
+              with:
+                value:
+                  literal: VL
+              evidence: *id005
+              result:
+                value:
+                  type: String
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id005
+          else:
+          - id: securityRoleSubjectNullClaims
+            kind: ACTION
+            action: READ
+            target: Actual source Elvis or onFailure fallback literal
+            with:
+              value:
+                literal: VL
+            evidence: *id005
+            result:
+              value:
+                type: String
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *id005
+        else:
+        - id: securityRoleSubjectFallback
+          kind: ACTION
+          action: READ
+          target: Actual source Elvis or onFailure fallback literal
+          with:
+            value:
+              literal: VL
+          evidence: *id005
+          result:
+            value:
+              type: String
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *id005
+    - id: securityRoleChoice
+      kind: ACTION
+      action: COMPUTE
+      target: Source normal role return merge; SYSTEM bypasses groups and threshold
+      with: {}
+      evidence: *id006
+      result:
+        value:
+          type: BehandlerRolle
+          semantics: Subject==VL ->System.value; nonsystem thresholdnull->NullMinimum.value; sufficient->Requested.value;
+            otherwise Insufficient.value. Branches mutually exclusive.
+      flow:
+      - id: securityRoleIsSystem
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityRoleSubject.result.value
+          - literal: VL
+        then:
+        - id: securityRoleSystem
+          kind: ACTION
+          action: READ
+          target: Source immediate SYSTEM return; groups skipped
+          with:
+            value:
+              literal: SYSTEM
+          evidence: *id006
+          result:
+            value:
+              type: BehandlerRolle
+        else:
+        - id: securityRoleGroups
+          kind: ACTION
+          action: COMPUTE
+          target: SikkerhetContext.hentGrupper acquisition and fold
+          with: {}
+          evidence: &id007
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentGrupper acquisition/callback
+            lines:
+              start: 83
+              end: 92
+          result:
+            value:
+              type: List<String>
+              semantics: acquired=false->Fallback[]; claimsnull->NullClaims[]; castnull->NullGroups[]; otherwise
+                Cast.value. Present invalid nonList throws outside capture, not fallback.
+          flow:
+          - id: securityRoleGroupsAcquire
+            kind: ACTION
+            action: COMPUTE
+            target: Result.runCatching holder and context only
+            with: {}
+            evidence: *id007
+            result:
+              acquired:
+                type: Boolean
+                semantics: normal true/caught false Result discriminator
+              context:
+                type: TokenValidationContext
+                availableWhen: acquired=true
+                semantics: Normal securityRoleGroupsContext.value
+            flow:
+            - id: securityRoleGroupsHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder constructor
+              with: {}
+              evidence: *id007
+              result:
+                value:
+                  type: SpringTokenValidationContextHolder
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: SpringTokenValidationContextHolder constructor
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsHolder
+                    reason: SpringTokenValidationContextHolder constructor
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id007
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleGroupsContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext getter
+              with:
+                holder:
+                  ref: $steps.securityRoleGroupsHolder.result.value
+              evidence: *id007
+              result:
+                value:
+                  type: TokenValidationContext
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: holder.tokenValidationContext getter
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsContext
+                    reason: holder.tokenValidationContext getter
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id007
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            onFailure:
+            - when: Throwable from holder/context within Result.runCatching, not fold callback
+              handling: SOURCE_CATCH
+              handlerEvidence: *id007
+              flow: []
+              control:
+                kind: NEXT
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual captured acquisition failure selects fold emptyList
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures: []
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+          - id: securityRoleGroupsFold
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.securityRoleGroupsAcquire.result.acquired
+              - literal: true
+            then:
+            - id: securityRoleGroupsClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside runCatching
+              with:
+                context:
+                  ref: $steps.securityRoleGroupsAcquire.result.context
+              evidence: *id007
+              result:
+                value:
+                  type: Claims?
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: context.getClaims azuread outside runCatching
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleGroupsClaims
+                    reason: context.getClaims azuread outside runCatching
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id007
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleGroupsClaimsPresent
+              kind: DECISION
+              condition:
+                ne:
+                - ref: $steps.securityRoleGroupsClaims.result.value
+                - literal: null
+              then:
+              - id: securityRoleGroupsRaw
+                kind: ACTION
+                action: READ
+                target: claims.get(groups) outside capture
+                with:
+                  claims:
+                    ref: $steps.securityRoleGroupsClaims.result.value
+                evidence: *id007
+                result:
+                  value:
+                    type: Any?
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *id007
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: claims.get(groups) outside capture
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleGroupsRaw
+                      reason: claims.get(groups) outside capture
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation preserves this
+                        occurrence
+                      evidence: *id007
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleGroupsCast
+                kind: ACTION
+                action: COMPUTE
+                target: Actual unchecked as List<String>? outside capture; nonList nonnull fails, element generic
+                  types unchecked
+                with:
+                  raw:
+                    ref: $steps.securityRoleGroupsRaw.result.value
+                evidence: *id007
+                result:
+                  value:
+                    type: List<String>?
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *id007
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Actual unchecked as List<String>? outside capture; nonList nonnull fails, element
+                        generic types unchecked
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleGroupsCast
+                      reason: Actual unchecked as List<String>? outside capture; nonList nonnull fails, element
+                        generic types unchecked
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation preserves this
+                        occurrence
+                      evidence: *id007
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleGroupsCastPresent
+                kind: DECISION
+                condition:
+                  ne:
+                  - ref: $steps.securityRoleGroupsCast.result.value
+                  - literal: null
+                then: []
+                else:
+                - id: securityRoleGroupsNullGroups
+                  kind: ACTION
+                  action: READ
+                  target: Source emptyList fallback
+                  with:
+                    value:
+                      literal: []
+                  evidence: *id007
+                  result:
+                    value:
+                      type: List<String>
+                merge: Selected normal helper branch joins next sibling; no root END
+                evidence: *id007
+              else:
+              - id: securityRoleGroupsNullClaims
+                kind: ACTION
+                action: READ
+                target: Source emptyList fallback
+                with:
+                  value:
+                    literal: []
+                evidence: *id007
+                result:
+                  value:
+                    type: List<String>
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence: *id007
+            else:
+            - id: securityRoleGroupsFallback
+              kind: ACTION
+              action: READ
+              target: Source emptyList fallback
+              with:
+                value:
+                  literal: []
+              evidence: *id007
+              result:
+                value:
+                  type: List<String>
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id007
+        - id: securityRolePriority
+          kind: ACTION
+          action: COMPUTE
+          target: Source ordered when role selection
+          with:
+            groups:
+              ref: $steps.securityRoleGroups.result.value
+          evidence: *id006
+          result:
+            value:
+              type: BehandlerRolle
+              semantics: First matching branch Role literal; none UKJENT
+          flow:
+          - id: securityRoleBESLUTTERMember
+            kind: ACTION
+            action: READ
+            target: groups.contains(roleConfig.BESLUTTER_ROLLE)
+            with:
+              groups:
+                ref: $steps.securityRoleGroups.result.value
+            evidence: *id006
+            result:
+              value:
+                type: Boolean
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id006
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: groups.contains(roleConfig.BESLUTTER_ROLLE)
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleBESLUTTERMember
+                  reason: groups.contains(roleConfig.BESLUTTER_ROLLE)
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id006
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleBESLUTTERSelected
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.securityRoleBESLUTTERMember.result.value
+              - literal: true
+            then:
+            - id: securityRoleBESLUTTERValue
+              kind: ACTION
+              action: READ
+              target: Source literal role
+              with:
+                value:
+                  literal: BESLUTTER
+              evidence: *id006
+              result:
+                value:
+                  type: BehandlerRolle
+            else:
+            - id: securityRoleSAKSBEHANDLERMember
+              kind: ACTION
+              action: READ
+              target: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+              with:
+                groups:
+                  ref: $steps.securityRoleGroups.result.value
+              evidence: *id006
+              result:
+                value:
+                  type: Boolean
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id006
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityRoleSAKSBEHANDLERMember
+                    reason: groups.contains(roleConfig.SAKSBEHANDLER_ROLLE)
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id006
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            - id: securityRoleSAKSBEHANDLERSelected
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.securityRoleSAKSBEHANDLERMember.result.value
+                - literal: true
+              then:
+              - id: securityRoleSAKSBEHANDLERValue
+                kind: ACTION
+                action: READ
+                target: Source literal role
+                with:
+                  value:
+                    literal: SAKSBEHANDLER
+                evidence: *id006
+                result:
+                  value:
+                    type: BehandlerRolle
+              else:
+              - id: securityRoleVEILEDERMember
+                kind: ACTION
+                action: READ
+                target: groups.contains(roleConfig.VEILEDER_ROLLE)
+                with:
+                  groups:
+                    ref: $steps.securityRoleGroups.result.value
+                evidence: *id006
+                result:
+                  value:
+                    type: Boolean
+                onFailure:
+                - when: Actual new Throwable raised by this source operation, excluding child propagation
+                  handling: PROPAGATE
+                  handlerEvidence: *id006
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: groups.contains(roleConfig.VEILEDER_ROLLE)
+                    background:
+                      status: NOT_APPLICABLE
+                      continuationRefs: []
+                    failures:
+                    - kind: TECHNICAL
+                      step: securityRoleVEILEDERMember
+                      reason: groups.contains(roleConfig.VEILEDER_ROLLE)
+                      exception: Actual source invocation Throwable
+                      propagation: Actual new failure at source operation; subsequent propagation preserves this
+                        occurrence
+                      evidence: *id006
+                    effectDisposition: []
+                    failureCollections:
+                    - ref: $steps.security.result.sourceFailures
+                  control:
+                    kind: PROPAGATE_FAILURE
+                  flow: []
+              - id: securityRoleVEILEDERSelected
+                kind: DECISION
+                condition:
+                  eq:
+                  - ref: $steps.securityRoleVEILEDERMember.result.value
+                  - literal: true
+                then:
+                - id: securityRoleVEILEDERValue
+                  kind: ACTION
+                  action: READ
+                  target: Source literal role
+                  with:
+                    value:
+                      literal: VEILEDER
+                  evidence: *id006
+                  result:
+                    value:
+                      type: BehandlerRolle
+                else:
+                - id: securityRoleUnknownPriority
+                  kind: ACTION
+                  action: READ
+                  target: Source UKJENT literal
+                  with:
+                    value:
+                      literal: UKJENT
+                  evidence: *id006
+                  result:
+                    value:
+                      type: BehandlerRolle
+                merge: Selected normal helper branch joins next sibling; no root END
+                evidence: *id006
+              merge: Selected normal helper branch joins next sibling; no root END
+              evidence: *id006
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id006
+        - id: securityRoleMinimum
+          kind: ACTION
+          action: READ
+          target: Actual interceptor argument BehandlerRolle.VEILEDER
+          with:
+            minimum:
+              literal: VEILEDER
+          evidence: *id006
+          result:
+            value:
+              type: BehandlerRolle?
+        - id: securityRoleNullThreshold
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.securityRoleMinimum.result.value
+            - literal: null
+          then:
+          - id: securityRoleNullMinimum
+            kind: ACTION
+            action: READ
+            target: Source UKJENT literal
+            with:
+              value:
+                literal: UKJENT
+            evidence: *id006
+            result:
+              value:
+                type: BehandlerRolle
+          else:
+          - id: securityRoleLevels
+            kind: ACTION
+            action: READ
+            target: Read selectedPriority.nivå then minimum.nivå
+            with:
+              highest:
+                ref: $steps.securityRolePriority.result.value
+              minimum:
+                ref: $steps.securityRoleMinimum.result.value
+            evidence: *id006
+            result:
+              highest:
+                type: Int
+              minimum:
+                type: Int
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id006
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Read selectedPriority.nivå then minimum.nivå
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityRoleLevels
+                  reason: Read selectedPriority.nivå then minimum.nivå
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id006
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityRoleSufficient
+            kind: DECISION
+            condition:
+              ge:
+              - ref: $steps.securityRoleLevels.result.highest
+              - ref: $steps.securityRoleLevels.result.minimum
+            then:
+            - id: securityRoleRequested
+              kind: ACTION
+              action: READ
+              target: Return supplied minimum, not highest
+              with:
+                value:
+                  ref: $steps.securityRoleMinimum.result.value
+              evidence: *id006
+              result:
+                value:
+                  type: BehandlerRolle
+            else:
+            - id: securityRoleInsufficient
+              kind: ACTION
+              action: READ
+              target: Source UKJENT literal
+              with:
+                value:
+                  literal: UKJENT
+              evidence: *id006
+              result:
+                value:
+                  type: BehandlerRolle
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id006
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *id006
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *id006
+    - id: securityRoleRejectedValue
+      kind: ACTION
+      action: COMPUTE
+      target: Compare actual returned role == UKJENT
+      with:
+        role:
+          ref: $steps.securityRoleChoice.result.value
+      evidence: *id006
+      result:
+        rejected:
+          type: Boolean
+          semantics: eq(role,UKJENT)
+  - id: securityRejected
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.securityRole.result.rejected
+      - literal: true
+    then:
+    - id: securityDeniedSubject
+      kind: ACTION
+      action: COMPUTE
+      target: SikkerhetContext.hentSaksbehandler actual acquisition then fold
+      with: {}
+      evidence: &id008
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentSaksbehandler acquisition and fold
+        lines:
+          start: 25
+          end: 31
+      result:
+        value:
+          type: String
+          semantics: 'Guarded normal value: acquired=false ->Fallback; acquired=true claimsnull ->NullClaims; claimnull
+            ->NullClaim; present ->Text. Only selected normal branch supplies value.'
+      flow:
+      - id: securityDeniedSubjectAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching protects only holder constructor and context getter
+        with: {}
+        evidence: *id008
+        result:
+          acquired:
+            type: Boolean
+            semantics: Result.isSuccess true on normal context, false only actual caughtThrowable
+          context:
+            type: TokenValidationContext
+            availableWhen: acquired=true
+            semantics: Normal securityDeniedSubjectContext.value only
+        flow:
+        - id: securityDeniedSubjectHolder
+          kind: ACTION
+          action: COMPUTE
+          target: SpringTokenValidationContextHolder constructor
+          with: {}
+          evidence: *id008
+          result:
+            value:
+              type: SpringTokenValidationContextHolder
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id008
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: SpringTokenValidationContextHolder constructor
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectHolder
+                reason: SpringTokenValidationContextHolder constructor
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id008
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityDeniedSubjectContext
+          kind: ACTION
+          action: READ
+          target: holder.tokenValidationContext getter
+          with:
+            holder:
+              ref: $steps.securityDeniedSubjectHolder.result.value
+          evidence: *id008
+          result:
+            value:
+              type: TokenValidationContext
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id008
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: holder.tokenValidationContext getter
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectContext
+                reason: holder.tokenValidationContext getter
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id008
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        onFailure:
+        - when: Actual Throwable propagated from Holder or Context within Result.runCatching only
+          handling: SOURCE_CATCH
+          handlerEvidence: *id008
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Captured acquisition failure, fold selects literalfallback
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - ref: $steps.security.result.sourceFailures
+          flow: []
+          control:
+            kind: NEXT
+      - id: securityDeniedSubjectFold
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.securityDeniedSubjectAcquire.result.acquired
+          - literal: true
+        then:
+        - id: securityDeniedSubjectClaims
+          kind: ACTION
+          action: READ
+          target: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+          with:
+            context:
+              ref: $steps.securityDeniedSubjectAcquire.result.context
+          evidence: *id008
+          result:
+            value:
+              type: Claims?
+          onFailure:
+          - when: Actual new Throwable raised by this source operation, excluding child propagation
+            handling: PROPAGATE
+            handlerEvidence: *id008
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: securityDeniedSubjectClaims
+                reason: context.getClaims(azuread) in fold.onSuccess OUTSIDE capture
+                exception: Actual source invocation Throwable
+                propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                evidence: *id008
+              effectDisposition: []
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+            flow: []
+        - id: securityDeniedSubjectClaimsPresent
+          kind: DECISION
+          condition:
+            ne:
+            - ref: $steps.securityDeniedSubjectClaims.result.value
+            - literal: null
+          then:
+          - id: securityDeniedSubjectClaim
+            kind: ACTION
+            action: READ
+            target: claims.get NAVident in fold.onSuccess OUTSIDE capture
+            with:
+              claims:
+                ref: $steps.securityDeniedSubjectClaims.result.value
+              name:
+                literal: NAVident
+            evidence: *id008
+            result:
+              value:
+                type: Any?
+            onFailure:
+            - when: Actual new Throwable raised by this source operation, excluding child propagation
+              handling: PROPAGATE
+              handlerEvidence: *id008
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures:
+                - kind: TECHNICAL
+                  step: securityDeniedSubjectClaim
+                  reason: claims.get NAVident in fold.onSuccess OUTSIDE capture
+                  exception: Actual source invocation Throwable
+                  propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                  evidence: *id008
+                effectDisposition: []
+                failureCollections:
+                - ref: $steps.security.result.sourceFailures
+              control:
+                kind: PROPAGATE_FAILURE
+              flow: []
+          - id: securityDeniedSubjectClaimPresent
+            kind: DECISION
+            condition:
+              ne:
+              - ref: $steps.securityDeniedSubjectClaim.result.value
+              - literal: null
+            then:
+            - id: securityDeniedSubjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Present claim.toString in fold.onSuccess OUTSIDE capture
+              with:
+                value:
+                  ref: $steps.securityDeniedSubjectClaim.result.value
+              evidence: *id008
+              result:
+                value:
+                  type: String
+              onFailure:
+              - when: Actual new Throwable raised by this source operation, excluding child propagation
+                handling: PROPAGATE
+                handlerEvidence: *id008
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Present claim.toString in fold.onSuccess OUTSIDE capture
+                  background:
+                    status: NOT_APPLICABLE
+                    continuationRefs: []
+                  failures:
+                  - kind: TECHNICAL
+                    step: securityDeniedSubjectText
+                    reason: Present claim.toString in fold.onSuccess OUTSIDE capture
+                    exception: Actual source invocation Throwable
+                    propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+                    evidence: *id008
+                  effectDisposition: []
+                  failureCollections:
+                  - ref: $steps.security.result.sourceFailures
+                control:
+                  kind: PROPAGATE_FAILURE
+                flow: []
+            else:
+            - id: securityDeniedSubjectNullClaim
+              kind: ACTION
+              action: READ
+              target: Actual source Elvis or onFailure fallback literal
+              with:
+                value:
+                  literal: VL
+              evidence: *id008
+              result:
+                value:
+                  type: String
+            merge: Selected normal helper branch joins next sibling; no root END
+            evidence: *id008
+          else:
+          - id: securityDeniedSubjectNullClaims
+            kind: ACTION
+            action: READ
+            target: Actual source Elvis or onFailure fallback literal
+            with:
+              value:
+                literal: VL
+            evidence: *id008
+            result:
+              value:
+                type: String
+          merge: Selected normal helper branch joins next sibling; no root END
+          evidence: *id008
+        else:
+        - id: securityDeniedSubjectFallback
+          kind: ACTION
+          action: READ
+          target: Actual source Elvis or onFailure fallback literal
+          with:
+            value:
+              literal: VL
+          evidence: *id008
+          result:
+            value:
+              type: String
+        merge: Selected normal helper branch joins next sibling; no root END
+        evidence: *id008
+    - id: securityDeniedLog
+      kind: ACTION
+      action: COMPUTE
+      target: logger.info denied using freshly resolved principal
+      with:
+        principal:
+          ref: $steps.securityDeniedSubject.result.value
+      evidence: &id009
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: denial log/sendError/false
+        lines:
+          start: 17
+          end: 25
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding child propagation
+        handling: PROPAGATE
+        handlerEvidence: *id009
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: logger.info denied using freshly resolved principal
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedLog
+            reason: logger.info denied using freshly resolved principal
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+            evidence: *id009
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    - id: securityDeniedSend
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual servlet response.sendError403 Bruker har ikke tilgang
+      with:
+        status:
+          literal: 403
+        message:
+          literal: Bruker har ikke tilgang
+      evidence: *id009
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding child propagation
+        handling: PROPAGATE
+        handlerEvidence: *id009
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Actual servlet response.sendError403 Bruker har ikke tilgang
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedSend
+            reason: Actual servlet response.sendError403 Bruker har ikke tilgang
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+            evidence: *id009
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    - id: securityDenied
+      kind: END
+      result:
+        http:
+          status: 403
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Role interceptor invokes sendError403 and returns false before handler
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        effectDisposition: []
+        failureCollections:
+        - ref: $steps.security.result.sourceFailures
+      evidence: &id011
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: preHandle
+        lines:
+          start: 19
+          end: 25
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentRolletilgangFraSikkerhetscontext
+        lines:
+          start: 48
+          end: 69
+    else:
+    - id: securityDeniedSuper
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual super.preHandle request/response/handler after known role; external default Boolean implementation
+        UNKNOWN
+      with: {}
+      evidence: *id009
+      result:
+        allowed:
+          type: Boolean
+      onFailure:
+      - when: Actual new Throwable raised by this source operation, excluding child propagation
+        handling: PROPAGATE
+        handlerEvidence: *id009
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Actual super.preHandle request/response/handler after known role; external default Boolean
+              implementation UNKNOWN
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: securityDeniedSuper
+            reason: Actual super.preHandle request/response/handler after known role; external default Boolean implementation
+              UNKNOWN
+            exception: Actual source invocation Throwable
+            propagation: Actual new failure at source operation; subsequent propagation preserves this occurrence
+            evidence: *id009
+          effectDisposition: []
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+        control:
+          kind: PROPAGATE_FAILURE
+        flow: []
+    evidence: *id011
+    merge: Denied branch sends403 then returnsfalse, rootEND only after actual log/send succeed. Known role branch
+      calls super; handler runs only if actual framework accepts its returned Boolean. No assumed true.
+  collect:
+    sourceFailures:
+      type: FailureCollection
+      sources:
+      - securityRoleSubjectHolder
+      - securityRoleSubjectContext
+      - securityRoleSubjectClaims
+      - securityRoleSubjectClaim
+      - securityRoleSubjectText
+      - securityRoleGroupsHolder
+      - securityRoleGroupsContext
+      - securityRoleGroupsClaims
+      - securityRoleGroupsRaw
+      - securityRoleGroupsCast
+      - securityRoleBESLUTTERMember
+      - securityRoleSAKSBEHANDLERMember
+      - securityRoleVEILEDERMember
+      - securityRoleLevels
+      - securityDeniedSubjectHolder
+      - securityDeniedSubjectContext
+      - securityDeniedSubjectClaims
+      - securityDeniedSubjectClaim
+      - securityDeniedSubjectText
+      - securityDeniedLog
+      - securityDeniedSend
+      - securityDeniedSuper
+      availability: REACHED_PREFIX
+  result:
+    sourceFailures:
+      type: FailureCollection
+      nullable: false
+- id: queryMissing
+  kind: ACTION
+  action: READ
+  target: finnAktiveBehandlingerSomManglerStønadTom(limit); query failure before loop propagates
+  with:
+    limit:
+      ref: $endpoint.inputs.limit
+  evidence: &populateFix_001
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingRepository.kt
+    handler: BehandlingRepository
+    lines:
+      start: 159
+      end: 171
+  result:
+    ids:
+      type: List<Long>
+      semantics: source distinct activeclosed runningcase IDs lacking tom/payment; no order/negative-limit validation
+  onFailure:
+  - when:
+      predicate: RepositoryInvocation actual Exception at this own invocation; exclude separately described listener
+        rejection.
+      args: []
+      evidence: *populateFix_001
+    handling: PROPAGATE
+    handlerEvidence: *populateFix_001
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Actual candidate/benefit repository query failure, including missing required benefit row at the
+          declared non-null lookup boundary; precise library exception mapping is unavailable.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: queryMissing
+        exception: Actual Exception from this boundary; exclude separately evidenced listener rejection and propagated
+          descendant failures
+        reason: Actual candidate/benefit repository query failure, including missing required benefit row at the
+          declared non-null lookup boundary; precise library exception mapping is unavailable.
+        propagation: One new occurrence at this actual source boundary; preserve its identity/category through transaction
+          propagation and the real controller catch; do not emit again at a wrapper.
+        evidence: *populateFix_001
+      failureCollections:
+      - ref: $steps.security.result.sourceFailures
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+  - when:
+      predicate: RepositoryInvocation actual own Error
+      args: []
+      evidence: *populateFix_001
+    handling: PROPAGATE
+    handlerEvidence: *populateFix_001
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: An actual Error at this real repository/transaction boundary escapes catch(Exception); later candidates
+          and final fixed response are not reached. No arbitrary getter/setter/log Error source is introduced.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: queryMissing
+        exception: Actual Error; not an Exception
+        reason: An actual Error at this real repository/transaction boundary escapes catch(Exception); later candidates
+          and final fixed response are not reached. No arbitrary getter/setter/log Error source is introduced.
+        propagation: One new occurrence at this actual source boundary; preserve its identity/category through transaction
+          propagation and the real controller catch; do not emit again at a wrapper.
+        evidence: *populateFix_001
+      failureCollections:
+      - ref: $steps.security.result.sourceFailures
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+- id: treatments
+  kind: LOOP
+  over:
+    ref: $steps.queryMissing.result.ids
+  item: behandlingId
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: populateItem
+    kind: ACTION
+    action: SYNC_CALL
+    target: 'The actual per-item try: service call including proxy exit, then source info; Exception catch belongs
+      here and does not catch Error.'
+    with:
+      behandlingId:
+        ref: $loop.treatments.item
+    flow:
+    - id: populateTx
+      kind: TRANSACTION
+      manager: UNKNOWN default manager
+      propagation: REQUIRES_NEW declared; cross-bean service invocation, actual proxy enablement UNKNOWN
+      scope: One ForvalterService.oppdaterStønadFomTomForBehandling call
+      begin: If the actual cross-bean proxy is active, enter independent transaction and suspend any caller transaction;
+        do not infer deployment activation.
+      commit: Normal service-body return requests configured transaction exit; the caller receives updated only
+        after actual invocation exit. Neither return nor annotation is observation of a DB commit.
+      rollback: A failure triggers only actual configured rules for this invocation. Capture actual owner exit failure
+        separately from a propagated child event. This invocation does not revoke an earlier independent item transaction.
+      body:
+      - id: readBenefit
+        kind: ACTION
+        action: READ
+        target: tilkjentYtelseRepository.findByBehandling(behandlingId)
+        with:
+          behandlingId: &populateFix_013
+            ref: $loop.treatments.item
+        evidence: &populateFix_002
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelseRepository.kt
+          handler: TilkjentYtelseRepository
+          lines:
+            start: 13
+            end: 14
+        result:
+          benefit:
+            type: TilkjentYtelse
+            semantics: non-null repository declared result, missingrow mapping runtime UNKNOWN
+        onFailure:
+        - when:
+            predicate: RepositoryInvocation actual Exception at this own invocation; exclude separately described
+              listener rejection.
+            args: []
+            evidence: *populateFix_002
+          handling: PROPAGATE
+          handlerEvidence: *populateFix_002
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Actual candidate/benefit repository query failure, including missing required benefit row
+                at the declared non-null lookup boundary; precise library exception mapping is unavailable.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: readBenefit
+              exception: Actual Exception from this boundary; exclude separately evidenced listener rejection and
+                propagated descendant failures
+              reason: Actual candidate/benefit repository query failure, including missing required benefit row
+                at the declared non-null lookup boundary; precise library exception mapping is unavailable.
+              propagation: One new occurrence at this actual source boundary; preserve its identity/category through
+                transaction propagation and the real controller catch; do not emit again at a wrapper.
+              evidence: *populateFix_002
+            failureCollections:
+            - ref: $steps.security.result.sourceFailures
+            - ref: $steps.treatments.result.itemFailures
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                effectId: rangeUpdate
+                iterations:
+                - loopId: treatments
+                  index:
+                    ref: $quantifiers.reachedItem
+              quantification:
+                forEach:
+                - variable: reachedItem
+                  loopId: treatments
+                  domain: REACHED_ITERATIONS
+              state: NOT_EXECUTED
+              when:
+                predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+                  false guard, lookup failure, or transaction begin failure.'
+                args: []
+                evidence:
+                - &populateFix_004
+                  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+                  handler: populerStønadFomTom
+                  lines:
+                    start: 199
+                    end: 210
+                - &populateFix_003
+                  path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+                  handler: oppdaterStønadFomTomForBehandling
+                  lines:
+                    start: 405
+                    end: 419
+              reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+                or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+              evidence:
+              - *populateFix_003
+              - &populateFix_005
+                path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelse.kt
+                handler: range fields, listener and cascade mappings
+                lines:
+                  start: 30
+                  end: 75
+            - effectRef:
+                definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                effectId: rangeUpdate
+                iterations:
+                - loopId: treatments
+                  index:
+                    ref: $quantifiers.reachedItem
+              quantification:
+                forEach:
+                - variable: reachedItem
+                  loopId: treatments
+                  domain: REACHED_ITERATIONS
+              state: UNKNOWN
+              when:
+                predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+                  completion was not observed, whether save/exit failed or service returned normally.
+                args: []
+                evidence:
+                - *populateFix_004
+                - *populateFix_003
+              reason: Save invocation and prior in-memory assignments are reached facts. Neither save success, return
+                true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an earlier independent
+                transaction outcome; no earlier-item rollback is inferred.
+              evidence:
+              - *populateFix_003
+              - *populateFix_005
+          control:
+            kind: PROPAGATE_FAILURE
+        - when:
+            predicate: RepositoryInvocation actual own Error
+            args: []
+            evidence: *populateFix_002
+          handling: PROPAGATE
+          handlerEvidence: *populateFix_002
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: An actual Error at this real repository/transaction boundary escapes catch(Exception); later
+                candidates and final fixed response are not reached. No arbitrary getter/setter/log Error source
+                is introduced.
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures:
+            - kind: TECHNICAL
+              step: readBenefit
+              exception: Actual Error; not an Exception
+              reason: An actual Error at this real repository/transaction boundary escapes catch(Exception); later
+                candidates and final fixed response are not reached. No arbitrary getter/setter/log Error source
+                is introduced.
+              propagation: One new occurrence at this actual source boundary; preserve its identity/category through
+                transaction propagation and the real controller catch; do not emit again at a wrapper.
+              evidence: *populateFix_002
+            failureCollections:
+            - ref: $steps.security.result.sourceFailures
+            - ref: $steps.treatments.result.itemFailures
+            effectDisposition:
+            - effectRef:
+                definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                effectId: rangeUpdate
+                iterations:
+                - loopId: treatments
+                  index:
+                    ref: $quantifiers.reachedItem
+              quantification:
+                forEach:
+                - variable: reachedItem
+                  loopId: treatments
+                  domain: REACHED_ITERATIONS
+              state: NOT_EXECUTED
+              when:
+                predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+                  false guard, lookup failure, or transaction begin failure.'
+                args: []
+                evidence:
+                - *populateFix_004
+                - *populateFix_003
+              reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+                or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+              evidence:
+              - *populateFix_003
+              - *populateFix_005
+            - effectRef:
+                definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                effectId: rangeUpdate
+                iterations:
+                - loopId: treatments
+                  index:
+                    ref: $quantifiers.reachedItem
+              quantification:
+                forEach:
+                - variable: reachedItem
+                  loopId: treatments
+                  domain: REACHED_ITERATIONS
+              state: UNKNOWN
+              when:
+                predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+                  completion was not observed, whether save/exit failed or service returned normally.
+                args: []
+                evidence:
+                - *populateFix_004
+                - *populateFix_003
+              reason: Save invocation and prior in-memory assignments are reached facts. Neither save success, return
+                true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an earlier independent
+                transaction outcome; no earlier-item rollback is inferred.
+              evidence:
+              - *populateFix_003
+              - *populateFix_005
+          control:
+            kind: PROPAGATE_FAILURE
+      - id: canPopulate
+        kind: DECISION
+        condition:
+          predicate: stønadFom==null && stønadTom==null && utbetalingsoppdrag==null && andeler.isNotEmpty(), left-to-right
+          args:
+          - ref: $steps.readBenefit.result.benefit
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService
+            lines:
+              start: 406
+              end: 418
+        then:
+        - id: range
+          kind: ACTION
+          action: COMPUTE
+          target: Compute maximum tom, assign it, then compute minimum fom from the nonempty share set; ordinary
+            source computations, no new failure slots.
+          with:
+            benefit:
+              ref: $steps.readBenefit.result.benefit
+          evidence: &populateFix_006
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService
+            lines:
+              start: 408
+              end: 410
+          flow:
+          - id: maximumTom
+            kind: ACTION
+            action: COMPUTE
+            target: maxOfOrNull over ordinary non-null AndelTilkjentYtelse.stønadTom fields
+            with:
+              benefit:
+                ref: $steps.readBenefit.result.benefit
+            result:
+              tom:
+                type: YearMonth?
+                semantics: nonempty source set maximal stønadTom
+            evidence: *populateFix_006
+          - id: setMaximumTom
+            kind: ACTION
+            action: WRITE
+            target: Assign benefit.stønadTom immediately BEFORE minimumFom reduction
+            with:
+              benefit:
+                ref: $steps.readBenefit.result.benefit
+              tom:
+                ref: $steps.maximumTom.result.tom
+            result:
+              changed:
+                type: Boolean
+                value:
+                  literal: true
+                semantics: In-memory stønadTom assignment executed; no persistence or commit asserted
+            evidence: *populateFix_006
+          - id: minimumFom
+            kind: ACTION
+            action: COMPUTE
+            target: minOfOrNull over ordinary non-null stønadFom fields after the tom assignment
+            with:
+              benefit:
+                ref: $steps.readBenefit.result.benefit
+            result:
+              fom:
+                type: YearMonth?
+                semantics: nonempty source set minimal stønadFom
+            evidence: *populateFix_006
+          result:
+            fom:
+              type: YearMonth?
+              normalFrom: $steps.minimumFom.result.fom
+            tom:
+              type: YearMonth?
+              normalFrom: $steps.maximumTom.result.tom
+        - id: setMinimumFom
+          kind: ACTION
+          action: WRITE
+          target: Assign the computed minimum to benefit.stønadFom, after the tom assignment and before repository.save;
+            in-memory mutation only.
+          with:
+            benefit:
+              ref: $steps.readBenefit.result.benefit
+            fom:
+              ref: $steps.range.result.fom
+          result:
+            changed:
+              type: Boolean
+              value:
+                literal: true
+              semantics: In-memory fom assignment executed; no commit asserted
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: fom assignment before save
+            lines:
+              start: 409
+              end: 411
+        - id: saveRange
+          kind: ACTION
+          action: WRITE
+          target: Invoke tilkjentYtelseRepository.save on this already mutated benefit; save is not flush/commit
+            proof. Registered role callbacks may run at the actual ORM lifecycle boundary, not unconditionally before
+            this call.
+          with:
+            entity:
+              ref: $steps.readBenefit.result.benefit
+          evidence: &populateFix_010
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: repository.save(this)
+            lines:
+              start: 408
+              end: 412
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/TilkjentYtelseRepository.kt
+            handler: findByBehandling; inherited JpaRepository.save
+            lines:
+              start: 8
+              end: 17
+          - &populateFix_007
+            path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+            handler: kontrollerSkrivetilgang; fresh principal role; registered callback
+            lines:
+              start: 18
+              end: 34
+          - *populateFix_005
+          - &populateFix_008
+            path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+            handler: listener and ordinary YearMonth fields
+            lines:
+              start: 43
+              end: 76
+          localEffects:
+          - id: rangeUpdate
+            target: Existing TilkjentYtelse identified by behandlingId FK
+            action: repository.save(this) invocation after in-memory tom/fom assignments
+            when: Eligible branch; saveRange invocation reached
+            phase: PENDING_COMMIT
+            transaction: populateTx when its declared proxy is active; actual proxy/commit outcome UNKNOWN
+            evidence:
+            - *populateFix_003
+            - *populateFix_005
+          onFailure:
+          - when:
+              predicate: RepositoryInvocation actual own failure is the listener role rejection; exclude already
+                emitted descendant propagation and preserve source callback identity. No callback is assumed for
+                a no-op.
+              args: []
+              evidence: &populateFix_009
+              - *populateFix_007
+              - *populateFix_005
+              - *populateFix_008
+              - *populateFix_003
+            handling: PROPAGATE
+            handlerEvidence: *populateFix_009
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: BUSINESS_FAILURE
+                code: null
+                meaning: Registered RollestyringMotDatabase callback, when actually invoked for benefit/cascaded
+                  share persistence, freshly evaluates roles and rejects level below SAKSBEHANDLER. Exact ORM callback/flush
+                  timing is runtime-bound.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: BUSINESS
+                step: saveRange
+                exception: RolleTilgangskontrollFeil or evidenced wrapping preserving that same listener event
+                reason: Registered RollestyringMotDatabase callback, when actually invoked for benefit/cascaded
+                  share persistence, freshly evaluates roles and rejects level below SAKSBEHANDLER. Exact ORM callback/flush
+                  timing is runtime-bound.
+                propagation: One new occurrence at this actual source boundary; preserve its identity/category through
+                  transaction propagation and the real controller catch; do not emit again at a wrapper.
+                evidence: *populateFix_009
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+              - ref: $steps.treatments.result.itemFailures
+              effectDisposition:
+              - effectRef:
+                  definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                  effectId: rangeUpdate
+                  iterations:
+                  - loopId: treatments
+                    index:
+                      ref: $quantifiers.reachedItem
+                quantification:
+                  forEach:
+                  - variable: reachedItem
+                    loopId: treatments
+                    domain: REACHED_ITERATIONS
+                state: NOT_EXECUTED
+                when:
+                  predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+                    false guard, lookup failure, or transaction begin failure.'
+                  args: []
+                  evidence:
+                  - *populateFix_004
+                  - *populateFix_003
+                reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+                  or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+                evidence:
+                - *populateFix_003
+                - *populateFix_005
+              - effectRef:
+                  definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                  effectId: rangeUpdate
+                  iterations:
+                  - loopId: treatments
+                    index:
+                      ref: $quantifiers.reachedItem
+                quantification:
+                  forEach:
+                  - variable: reachedItem
+                    loopId: treatments
+                    domain: REACHED_ITERATIONS
+                state: UNKNOWN
+                when:
+                  predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+                    completion was not observed, whether save/exit failed or service returned normally.
+                  args: []
+                  evidence:
+                  - *populateFix_004
+                  - *populateFix_003
+                reason: Save invocation and prior in-memory assignments are reached facts. Neither save success,
+                  return true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an
+                  earlier independent transaction outcome; no earlier-item rollback is inferred.
+                evidence:
+                - *populateFix_003
+                - *populateFix_005
+            control:
+              kind: PROPAGATE_FAILURE
+          - when:
+              predicate: RepositoryInvocation actual Exception at this own invocation; exclude separately described
+                listener rejection.
+              args: []
+              evidence: *populateFix_010
+            handling: PROPAGATE
+            handlerEvidence: *populateFix_010
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Unclassified actual persistence/transaction-boundary Exception caught by the broad controller
+                  catch; no unread application method is hidden here. Precise library exception category is unavailable.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: UNKNOWN
+                step: saveRange
+                exception: Actual Exception from this boundary; exclude separately evidenced listener rejection
+                  and propagated descendant failures
+                reason: Unclassified actual persistence/transaction-boundary Exception caught by the broad controller
+                  catch; no unread application method is hidden here. Precise library exception category is unavailable.
+                propagation: One new occurrence at this actual source boundary; preserve its identity/category through
+                  transaction propagation and the real controller catch; do not emit again at a wrapper.
+                evidence: *populateFix_010
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+              - ref: $steps.treatments.result.itemFailures
+              effectDisposition:
+              - effectRef:
+                  definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                  effectId: rangeUpdate
+                  iterations:
+                  - loopId: treatments
+                    index:
+                      ref: $quantifiers.reachedItem
+                quantification:
+                  forEach:
+                  - variable: reachedItem
+                    loopId: treatments
+                    domain: REACHED_ITERATIONS
+                state: NOT_EXECUTED
+                when:
+                  predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+                    false guard, lookup failure, or transaction begin failure.'
+                  args: []
+                  evidence:
+                  - *populateFix_004
+                  - *populateFix_003
+                reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+                  or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+                evidence:
+                - *populateFix_003
+                - *populateFix_005
+              - effectRef:
+                  definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                  effectId: rangeUpdate
+                  iterations:
+                  - loopId: treatments
+                    index:
+                      ref: $quantifiers.reachedItem
+                quantification:
+                  forEach:
+                  - variable: reachedItem
+                    loopId: treatments
+                    domain: REACHED_ITERATIONS
+                state: UNKNOWN
+                when:
+                  predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+                    completion was not observed, whether save/exit failed or service returned normally.
+                  args: []
+                  evidence:
+                  - *populateFix_004
+                  - *populateFix_003
+                reason: Save invocation and prior in-memory assignments are reached facts. Neither save success,
+                  return true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an
+                  earlier independent transaction outcome; no earlier-item rollback is inferred.
+                evidence:
+                - *populateFix_003
+                - *populateFix_005
+            control:
+              kind: PROPAGATE_FAILURE
+          - when:
+              predicate: RepositoryInvocation actual own Error
+              args: []
+              evidence: *populateFix_010
+            handling: PROPAGATE
+            handlerEvidence: *populateFix_010
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: An actual Error at this real repository/transaction boundary escapes catch(Exception);
+                  later candidates and final fixed response are not reached. No arbitrary getter/setter/log Error
+                  source is introduced.
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures:
+              - kind: TECHNICAL
+                step: saveRange
+                exception: Actual Error; not an Exception
+                reason: An actual Error at this real repository/transaction boundary escapes catch(Exception); later
+                  candidates and final fixed response are not reached. No arbitrary getter/setter/log Error source
+                  is introduced.
+                propagation: One new occurrence at this actual source boundary; preserve its identity/category through
+                  transaction propagation and the real controller catch; do not emit again at a wrapper.
+                evidence: *populateFix_010
+              failureCollections:
+              - ref: $steps.security.result.sourceFailures
+              - ref: $steps.treatments.result.itemFailures
+              effectDisposition:
+              - effectRef:
+                  definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                  effectId: rangeUpdate
+                  iterations:
+                  - loopId: treatments
+                    index:
+                      ref: $quantifiers.reachedItem
+                quantification:
+                  forEach:
+                  - variable: reachedItem
+                    loopId: treatments
+                    domain: REACHED_ITERATIONS
+                state: NOT_EXECUTED
+                when:
+                  predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+                    false guard, lookup failure, or transaction begin failure.'
+                  args: []
+                  evidence:
+                  - *populateFix_004
+                  - *populateFix_003
+                reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+                  or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+                evidence:
+                - *populateFix_003
+                - *populateFix_005
+              - effectRef:
+                  definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+                  effectId: rangeUpdate
+                  iterations:
+                  - loopId: treatments
+                    index:
+                      ref: $quantifiers.reachedItem
+                quantification:
+                  forEach:
+                  - variable: reachedItem
+                    loopId: treatments
+                    domain: REACHED_ITERATIONS
+                state: UNKNOWN
+                when:
+                  predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+                    completion was not observed, whether save/exit failed or service returned normally.
+                  args: []
+                  evidence:
+                  - *populateFix_004
+                  - *populateFix_003
+                reason: Save invocation and prior in-memory assignments are reached facts. Neither save success,
+                  return true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an
+                  earlier independent transaction outcome; no earlier-item rollback is inferred.
+                evidence:
+                - *populateFix_003
+                - *populateFix_005
+            control:
+              kind: PROPAGATE_FAILURE
+        - id: updatedTrue
+          kind: ACTION
+          action: COMPUTE
+          target: Return true from service body after save invocation; actual proxy exit is handled by populateTx,
+            not by this body result.
+          with: &populateFix_011 {}
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService
+            lines:
+              start: 412
+              end: 412
+          result:
+            updated:
+              type: Boolean
+              value:
+                literal: true
+        else:
+        - id: unchangedFalse
+          kind: ACTION
+          action: COMPUTE
+          target: Return false after optional empty-share info; no assignment or save
+          with: *populateFix_011
+          evidence: &populateFix_012
+          - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+            handler: ForvalterService
+            lines:
+              start: 413
+              end: 418
+          result:
+            updated:
+              type: Boolean
+              value:
+                literal: false
+          flow:
+          - id: emptyAndelBranch
+            kind: DECISION
+            condition:
+              predicate: fomnull && tomnull && paymentnull && andelerempty, same source shortcircuit repeated on
+                else
+              args:
+              - ref: $steps.readBenefit.result.benefit
+              evidence: *populateFix_012
+            then:
+            - id: logEmptyAndeler
+              kind: ACTION
+              action: COMPUTE
+              target: Source info call on empty shares; only treatment id interpolation, no business-affecting parameter
+                computation or new failure slot
+              with:
+                id: *populateFix_013
+              evidence: *populateFix_012
+            else: []
+            merge: Source false returned after emptylog or ordinary no-op; no write
+        result:
+          updated:
+            type: Boolean
+            nullable: false
+            then:
+              ref: $steps.updatedTrue.result.updated
+            else:
+              ref: $steps.unchangedFalse.result.updated
+      evidence: &populateFix_015
+      - &populateFix_018
+        path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt
+        handler: ForvalterService
+        lines:
+          start: 405
+          end: 419
+      result:
+        updated:
+          type: Boolean
+          nullable: false
+          normalFrom: $steps.canPopulate.result.updated
+      onFailure:
+      - when:
+          predicate: TransactionBeginOrExit actual own failure is the listener role rejection; exclude already emitted
+            descendant propagation and preserve source callback identity. No callback is assumed for a no-op.
+          args: []
+          evidence: &populateFix_014
+          - *populateFix_007
+          - *populateFix_005
+          - *populateFix_008
+          - *populateFix_003
+        handling: PROPAGATE
+        handlerEvidence: *populateFix_014
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Registered RollestyringMotDatabase callback, when actually invoked for benefit/cascaded share
+              persistence, freshly evaluates roles and rejects level below SAKSBEHANDLER. Exact ORM callback/flush
+              timing is runtime-bound.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            step: populateTx
+            exception: RolleTilgangskontrollFeil or evidenced wrapping preserving that same listener event
+            reason: Registered RollestyringMotDatabase callback, when actually invoked for benefit/cascaded share
+              persistence, freshly evaluates roles and rejects level below SAKSBEHANDLER. Exact ORM callback/flush
+              timing is runtime-bound.
+            propagation: One new occurrence at this actual source boundary; preserve its identity/category through
+              transaction propagation and the real controller catch; do not emit again at a wrapper.
+            evidence: *populateFix_014
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+          - ref: $steps.treatments.result.itemFailures
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+              effectId: rangeUpdate
+              iterations:
+              - loopId: treatments
+                index:
+                  ref: $quantifiers.reachedItem
+            quantification:
+              forEach:
+              - variable: reachedItem
+                loopId: treatments
+                domain: REACHED_ITERATIONS
+            state: NOT_EXECUTED
+            when:
+              predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+                false guard, lookup failure, or transaction begin failure.'
+              args: []
+              evidence:
+              - *populateFix_004
+              - *populateFix_003
+            reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+              or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+            evidence:
+            - *populateFix_003
+            - *populateFix_005
+          - effectRef:
+              definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+              effectId: rangeUpdate
+              iterations:
+              - loopId: treatments
+                index:
+                  ref: $quantifiers.reachedItem
+            quantification:
+              forEach:
+              - variable: reachedItem
+                loopId: treatments
+                domain: REACHED_ITERATIONS
+            state: UNKNOWN
+            when:
+              predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+                completion was not observed, whether save/exit failed or service returned normally.
+              args: []
+              evidence:
+              - *populateFix_004
+              - *populateFix_003
+            reason: Save invocation and prior in-memory assignments are reached facts. Neither save success, return
+              true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an earlier independent
+              transaction outcome; no earlier-item rollback is inferred.
+            evidence:
+            - *populateFix_003
+            - *populateFix_005
+        control:
+          kind: PROPAGATE_FAILURE
+      - when:
+          predicate: TransactionBeginOrExit actual Exception at this own invocation; begin/flush/commit/rollback/exit
+            only, never pure body propagation; exclude separately described listener rejection.
+          args: []
+          evidence: *populateFix_015
+        handling: PROPAGATE
+        handlerEvidence: *populateFix_015
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Unclassified actual persistence/transaction-boundary Exception caught by the broad controller
+              catch; no unread application method is hidden here. Precise library exception category is unavailable.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: UNKNOWN
+            step: populateTx
+            exception: Actual Exception from this boundary; exclude separately evidenced listener rejection and
+              propagated descendant failures
+            reason: Unclassified actual persistence/transaction-boundary Exception caught by the broad controller
+              catch; no unread application method is hidden here. Precise library exception category is unavailable.
+            propagation: One new occurrence at this actual source boundary; preserve its identity/category through
+              transaction propagation and the real controller catch; do not emit again at a wrapper.
+            evidence: *populateFix_015
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+          - ref: $steps.treatments.result.itemFailures
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+              effectId: rangeUpdate
+              iterations:
+              - loopId: treatments
+                index:
+                  ref: $quantifiers.reachedItem
+            quantification:
+              forEach:
+              - variable: reachedItem
+                loopId: treatments
+                domain: REACHED_ITERATIONS
+            state: NOT_EXECUTED
+            when:
+              predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+                false guard, lookup failure, or transaction begin failure.'
+              args: []
+              evidence:
+              - *populateFix_004
+              - *populateFix_003
+            reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+              or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+            evidence:
+            - *populateFix_003
+            - *populateFix_005
+          - effectRef:
+              definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+              effectId: rangeUpdate
+              iterations:
+              - loopId: treatments
+                index:
+                  ref: $quantifiers.reachedItem
+            quantification:
+              forEach:
+              - variable: reachedItem
+                loopId: treatments
+                domain: REACHED_ITERATIONS
+            state: UNKNOWN
+            when:
+              predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+                completion was not observed, whether save/exit failed or service returned normally.
+              args: []
+              evidence:
+              - *populateFix_004
+              - *populateFix_003
+            reason: Save invocation and prior in-memory assignments are reached facts. Neither save success, return
+              true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an earlier independent
+              transaction outcome; no earlier-item rollback is inferred.
+            evidence:
+            - *populateFix_003
+            - *populateFix_005
+        control:
+          kind: PROPAGATE_FAILURE
+      - when:
+          predicate: TransactionBeginOrExit actual own Error; begin/flush/commit/rollback/exit only, excluding propagated
+            child Error
+          args: []
+          evidence: *populateFix_015
+        handling: PROPAGATE
+        handlerEvidence: *populateFix_015
+        result:
+          http:
+            status: UNKNOWN
+            bodyPresent: UNKNOWN
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: An actual Error at this real repository/transaction boundary escapes catch(Exception); later
+              candidates and final fixed response are not reached. No arbitrary getter/setter/log Error source is
+              introduced.
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: TECHNICAL
+            step: populateTx
+            exception: Actual Error; not an Exception
+            reason: An actual Error at this real repository/transaction boundary escapes catch(Exception); later
+              candidates and final fixed response are not reached. No arbitrary getter/setter/log Error source is
+              introduced.
+            propagation: One new occurrence at this actual source boundary; preserve its identity/category through
+              transaction propagation and the real controller catch; do not emit again at a wrapper.
+            evidence: *populateFix_015
+          failureCollections:
+          - ref: $steps.security.result.sourceFailures
+          - ref: $steps.treatments.result.itemFailures
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+              effectId: rangeUpdate
+              iterations:
+              - loopId: treatments
+                index:
+                  ref: $quantifiers.reachedItem
+            quantification:
+              forEach:
+              - variable: reachedItem
+                loopId: treatments
+                domain: REACHED_ITERATIONS
+            state: NOT_EXECUTED
+            when:
+              predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+                false guard, lookup failure, or transaction begin failure.'
+              args: []
+              evidence:
+              - *populateFix_004
+              - *populateFix_003
+            reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+              or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+            evidence:
+            - *populateFix_003
+            - *populateFix_005
+          - effectRef:
+              definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+              effectId: rangeUpdate
+              iterations:
+              - loopId: treatments
+                index:
+                  ref: $quantifiers.reachedItem
+            quantification:
+              forEach:
+              - variable: reachedItem
+                loopId: treatments
+                domain: REACHED_ITERATIONS
+            state: UNKNOWN
+            when:
+              predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+                completion was not observed, whether save/exit failed or service returned normally.
+              args: []
+              evidence:
+              - *populateFix_004
+              - *populateFix_003
+            reason: Save invocation and prior in-memory assignments are reached facts. Neither save success, return
+              true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an earlier independent
+              transaction outcome; no earlier-item rollback is inferred.
+            evidence:
+            - *populateFix_003
+            - *populateFix_005
+        control:
+          kind: PROPAGATE_FAILURE
+    - id: logReturned
+      kind: ACTION
+      action: COMPUTE
+      target: Source info call after service/proxy normal return, using the returned Boolean and current Long id
+        only; text omitted, no default logger failure source.
+      with:
+        id: *populateFix_013
+        updated:
+          ref: $steps.populateTx.result.updated
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+        handler: ForvalterController.populerStønadFomTom
+        lines: &populateFix_016
+          start: 199
+          end: 210
+        baselineRef: source-manifest.yaml
+        treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+    evidence:
+    - *populateFix_004
+    onFailure:
+    - when:
+        predicate: Actual Exception escaping this try body; includes service/actual transaction failure, excludes
+          Error and failures raised after entering this handler
+        args: []
+        evidence:
+        - *populateFix_004
+      handling: SOURCE_CATCH
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+        handler: 'catch(e: Exception)'
+        lines:
+          start: 204
+          end: 206
+      flow:
+      - id: readCaughtItemException
+        kind: ACTION
+        action: READ
+        target: 'Bind the real catch(e: Exception) parameter without reading properties or re-emitting the failure.'
+        with:
+          exception:
+            sourceLocal: e
+        result:
+          exception:
+            type: Exception
+            nullable: false
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+          handler: 'catch(e: Exception)'
+          lines:
+            start: 204
+            end: 205
+      - id: warnCaughtItem
+        kind: ACTION
+        action: COMPUTE
+        target: Invoke the real catch warning with current id and the same caught exception; warning text and logger
+          internals omitted.
+        with:
+          behandlingId:
+            ref: $loop.treatments.item
+          exception:
+            ref: $steps.readCaughtItemException.result.exception
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+          handler: warning before continuing
+          lines:
+            start: 204
+            end: 206
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Caught actual Exception; original occurrence and source classification retained; warning executes,
+            then next item. No failure in the HTTP body is produced.
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        failureCollections:
+        - ref: $steps.security.result.sourceFailures
+        - ref: $steps.treatments.result.itemFailures
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+            effectId: rangeUpdate
+            iterations:
+            - loopId: treatments
+              index:
+                ref: $quantifiers.reachedItem
+          quantification:
+            forEach:
+            - variable: reachedItem
+              loopId: treatments
+              domain: REACHED_ITERATIONS
+          state: NOT_EXECUTED
+          when:
+            predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached:
+              false guard, lookup failure, or transaction begin failure.'
+            args: []
+            evidence:
+            - *populateFix_004
+            - *populateFix_003
+          reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits
+            or synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+          evidence:
+          - *populateFix_003
+          - *populateFix_005
+        - effectRef:
+            definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+            effectId: rangeUpdate
+            iterations:
+            - loopId: treatments
+              index:
+                ref: $quantifiers.reachedItem
+          quantification:
+            forEach:
+            - variable: reachedItem
+              loopId: treatments
+              domain: REACHED_ITERATIONS
+          state: UNKNOWN
+          when:
+            predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+              completion was not observed, whether save/exit failed or service returned normally.
+            args: []
+            evidence:
+            - *populateFix_004
+            - *populateFix_003
+          reason: Save invocation and prior in-memory assignments are reached facts. Neither save success, return
+            true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an earlier independent
+            transaction outcome; no earlier-item rollback is inferred.
+          evidence:
+          - *populateFix_003
+          - *populateFix_005
+      control:
+        kind: CONTINUE
+        target: treatments
+  onEmpty:
+    flow: []
+    meaning: No service or callback, itemFailures is empty; proceed to fixed ok response
+  exit:
+    normal: Exhaust the single query result in its returned order; no SQL ORDER BY guarantee
+    early: An uncaught Error/unmatched failure stops later candidates; caught Exception continues
+  onItemFailure:
+    handling: PROPAGATE
+    when: Any failure escaping the actual populateItem catch; Error does not match Exception.
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Unhandled item failure; preserve prior caught occurrences and this current failure, with reached
+          save prefixes. No subsequent item or normal response executes.
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      failureCollections:
+      - ref: $steps.security.result.sourceFailures
+      - ref: $steps.treatments.result.itemFailures
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+          effectId: rangeUpdate
+          iterations:
+          - loopId: treatments
+            index:
+              ref: $quantifiers.reachedItem
+        quantification:
+          forEach:
+          - variable: reachedItem
+            loopId: treatments
+            domain: REACHED_ITERATIONS
+        state: NOT_EXECUTED
+        when:
+          predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached: false
+            guard, lookup failure, or transaction begin failure.'
+          args: []
+          evidence:
+          - *populateFix_004
+          - *populateFix_003
+        reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits or
+          synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+        evidence:
+        - *populateFix_003
+        - *populateFix_005
+      - effectRef:
+          definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+          effectId: rangeUpdate
+          iterations:
+          - loopId: treatments
+            index:
+              ref: $quantifiers.reachedItem
+        quantification:
+          forEach:
+          - variable: reachedItem
+            loopId: treatments
+            domain: REACHED_ITERATIONS
+        state: UNKNOWN
+        when:
+          predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction
+            completion was not observed, whether save/exit failed or service returned normally.
+          args: []
+          evidence:
+          - *populateFix_004
+          - *populateFix_003
+        reason: Save invocation and prior in-memory assignments are reached facts. Neither save success, return
+          true nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an earlier independent
+          transaction outcome; no earlier-item rollback is inferred.
+        evidence:
+        - *populateFix_003
+        - *populateFix_005
+    control:
+      kind: PROPAGATE_FAILURE
+    completed: Earlier independent transaction outcomes are unchanged by this failure; exact outcomes remain UNKNOWN
+      without runtime observation.
+    remaining: Not started; no synthetic effect instances for them
+  evidence:
+  - &populateFix_019
+    path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt
+    handler: ForvalterController.populerStønadFomTom
+    lines: *populateFix_016
+  collect:
+    itemFailures:
+      type: FailureCollection
+      sources:
+      - readBenefit
+      - saveRange
+      - populateTx
+      availability: REACHED_PREFIX
+  result:
+    itemFailures:
+      type: FailureCollection
+      nullable: false
+- id: response
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Candidate loop exhausted; return literal ok even after caught item Exceptions. This asserts neither
+        that every row updated nor that a transaction committed.
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: &populateFix_017 []
+    failures: []
+    effectDisposition:
+    - effectRef:
+        definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+        effectId: rangeUpdate
+        iterations:
+        - loopId: treatments
+          index:
+            ref: $quantifiers.reachedItem
+      quantification:
+        forEach:
+        - variable: reachedItem
+          loopId: treatments
+          domain: REACHED_ITERATIONS
+      state: NOT_EXECUTED
+      when:
+        predicate: 'For this reached iteration the repository.save invocation at saveRange was not reached: false
+          guard, lookup failure, or transaction begin failure.'
+        args: []
+        evidence:
+        - *populateFix_004
+        - *populateFix_003
+      reason: No persistence call for this instance. Memory assignment facts are ACTION results, not commits or
+        synthetic dirty-write effects. Zero reached iterations yields zero dispositions.
+      evidence:
+      - *populateFix_003
+      - *populateFix_005
+    - effectRef:
+        definitionRef: op.http.forvalter-controller.populer-stonad-fom-tom
+        effectId: rangeUpdate
+        iterations:
+        - loopId: treatments
+          index:
+            ref: $quantifiers.reachedItem
+      quantification:
+        forEach:
+        - variable: reachedItem
+          loopId: treatments
+          domain: REACHED_ITERATIONS
+      state: UNKNOWN
+      when:
+        predicate: For this reached iteration repository.save at saveRange was invoked; its actual transaction completion
+          was not observed, whether save/exit failed or service returned normally.
+        args: []
+        evidence:
+        - *populateFix_004
+        - *populateFix_003
+      reason: Save invocation and prior in-memory assignments are reached facts. Neither save success, return true
+        nor REQUIRES_NEW annotation proves a commit. Later item failure does not alter an earlier independent transaction
+        outcome; no earlier-item rollback is inferred.
+      evidence:
+      - *populateFix_003
+      - *populateFix_005
+    failureCollections:
+    - ref: $steps.security.result.sourceFailures
+    - ref: $steps.treatments.result.itemFailures
+continuations: *populateFix_017
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml#/records/14
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-11-02'
+    evidence: reviews/stage-2-batch-0.yaml#/records/14
+    scope: Nine source scopes rechecked; real item occurrence collection and transaction/save prefixes closed. Runtime-only
+      ADMIN_RUNTIME limits retained; external review not requested.
+unresolved:
+- id: ADMIN_RUNTIME
+  question: Pinned framework/proxy activation, repository/ORM callback timing, actual DB transaction outcome and
+    exact exceptional HTTP wire behavior are not supplied.
+  evidenceBoundary: Current controller, service, repository, entities, registered role listener and role helper
+    source checked. Missing dependency/runtime metadata only; no application-source debt.
+  blocking: false
+  scope: Source-flow/occurrence/save-prefix use allowed; no deployed proxy activation, commit/rollback result, SQL
+    row order, lifecycle invocation count or exact exception serialization inferred.
+  next: Supply pinned deployment/ORM/transaction/wire evidence only for uses that need those guarantees.
+  status: OPEN
+  allowed: Required limit binding, source branch/order, ordinary memory assignments, actual save invocation, distinct
+    failure occurrences and Exception-versus-Error control at source boundaries.
+  forbidden: Infer a commit from save or service return; predict unseen callback invocation/count, exact library
+    exception category, or assert that ok means all items updated.
+transaction:
+  scope: Each helper cross-bean call REQUIRES_NEW; no outer transaction on controller
+  failure: Each item actual transaction exit is distinct. Prior independent transaction outcome is retained unchanged
+    across later failures; no exact commit inferred from annotation/return.
+  evidence:
+  - *populateFix_018
+  - *populateFix_019
+objectIdentity:
+  target: TilkjentYtelse identified by behandlingId relation
+  requiredRecords: Benefit row must exist; no source check that caller owns treatment
+  producedRecords: *populateFix_017
+  evidence: *populateFix_002

@@ -1,0 +1,112 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.test-start-gjenoppta-fra-vent
+  projectRef: familie-ba-sak
+  name: Teststart gjenopptak fra vent
+  goal: Persistere gjenopptaksoppgave bare i utviklings- og preproduksjonsmiljø.
+  triggers:
+  - operationRef: op.http.test-verktoy-controller.ta-behandlinger-etter-ventefrist-av-vent
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+  scenarios:
+  - id: task-created
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: testResumeWaitingTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-132
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-test-gjenoppta-vent
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#taBehandlingerEtterVentefristAvVent
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+  - id: no-task
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: testResumeWaitingTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: skip-task
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+  branchCoverage:
+  - id: create
+    condition: Miljøet er preprod eller dev.
+    sourceCondition:
+      kind: PREDICATE
+      expression: envService.erPreprod() || envService.erDev()
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt:116
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-test-gjenoppta-vent
+      interactionRefs:
+      - oi-132
+    disposition: SCENARIO
+    scenarioRefs:
+    - task-created
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+  - id: skip
+    condition: Miljøet er produksjon.
+    sourceCondition:
+      kind: ELSE
+      expression: else
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt:121
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - no-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.taBehandlingerEtterVentefristAvVent
+  - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#taBehandlingerEtterVentefristAvVent
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

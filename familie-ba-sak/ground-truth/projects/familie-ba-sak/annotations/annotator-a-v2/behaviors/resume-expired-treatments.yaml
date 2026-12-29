@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.resume-expired-treatments",
+    "projectRef": "familie-ba-sak",
+    "name": "Resume expired treatments",
+    "goal": "Deactivate the active wait record, restore treatment status UTREDES, and reset open-task deadlines.",
+    "trigger": {
+      "operationRef": "op.task-handler.ta-behandlinger-etter-ventefrist-av-vent-task.do-task",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "expired-or-manual-resume",
+        "kind": "MAIN",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "waitRecord": {
+            "aggregateRef": "SettPåVent",
+            "instanceRef": "currentWaitRecord",
+            "stateDimension": "activeStatus"
+          }
+        },
+        "initialState": {
+          "treatment": "SATT_PÅ_VENT",
+          "waitRecord": "ACTIVE"
+        },
+        "steps": [
+          {
+            "id": "deactivate-wait-record",
+            "kind": "TRANSITION",
+            "stateRef": "waitRecord",
+            "stateMutationRef": "sm-wait-record-deactivate",
+            "from": "ACTIVE",
+            "to": "INACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "publish-resume-statistics",
+            "kind": "PUBLISH_EVENT",
+            "interactionRef": "oi-resume-stat-event",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#lagreEllerOppdater"
+            ]
+          },
+          {
+            "id": "reset-task-deadlines",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-resume-task-deadline",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          },
+          {
+            "id": "restore-investigation",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-resume-status",
+            "from": "SATT_PÅ_VENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "UTREDES",
+          "waitRecord": "INACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling"
+        ]
+      },
+      {
+        "id": "reject-machine-wait",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "treatment": "SATT_PÅ_MASKINELL_VENT"
+        },
+        "steps": [
+          {
+            "id": "validate-resumable-status",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerKanGjenopptaBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "SATT_PÅ_MASKINELL_VENT"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerKanGjenopptaBehandling"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#TaBehandlingerEtterVentefristAvVentTask.doTask"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

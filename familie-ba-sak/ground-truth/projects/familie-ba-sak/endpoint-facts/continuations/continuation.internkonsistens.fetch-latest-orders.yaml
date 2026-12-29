@@ -1,0 +1,227 @@
+dslVersion: 0.2.4
+kind: Continuation
+id: continuation.internkonsistens.fetch-latest-orders
+purpose: Actual in-memory async client query for latest stored finance payment orders.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+  handler: InternKonsistensavstemmingService
+  lines:
+    start: 74
+    end: 77
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: CoroutineScope(SupervisorJob()).async
+  activation: Actual source in-memory coroutine launch
+  correlation: Parent worker task + captured Set<Long> (no persisted child identity)
+executionBoundary:
+  root: One task worker invocation
+  http: Independent of HTTP request
+  transaction: No worker @Transactional; task engine outer context UNKNOWN
+inputs:
+- id: caseIds
+  location: BODY
+  name: fagsakIder
+  pointer: ''
+  type: Set<Long>
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+      handler: InternKonsistensavstemmingService
+      lines:
+        start: 73
+        end: 77
+  semantics: Captured worker set snapshot
+  evidence: *id001
+outputs:
+- id: orders
+  location: ASYNC_RESULT
+  pointer: ''
+  type: List<UtbetalingsoppdragMedBehandlingOgFagsak>
+  nullable: false
+  availableWhen: Coroutine normal return; await succeeds
+  semantics: Source DTO fagsakId Long,behandlingIdLong,utbetalingsoppdrag external; parent map discards treatmentId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+    handler: ØkonomiKlient
+    lines:
+      start: 187
+      end: 191
+flow:
+- id: post
+  kind: ACTION
+  action: SYNC_CALL
+  target: ØkonomiKlient POST FAMILIE_OPPDRAG_API_URL/BA/fagsaker/siste-utbetalingsoppdrag with raw Set<Long>; common
+    Ressurs helper getDataOrThrow; no method Retryable
+  with:
+    fagsakIder:
+      ref: $continuation.inputs.caseIds
+  evidence: &id002
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+    handler: ØkonomiKlient
+    lines:
+      start: 174
+      end: 184
+  result:
+    orders:
+      type: List<UtbetalingsoppdragMedBehandlingOgFagsak>
+      nullable: false
+  externalEffects:
+  - id: orderQuery
+    target: familie-oppdrag
+    action: POST_LATEST_ORDER_QUERY
+    when: Coroutine executes query
+    evidence: *id002
+    confirmation: Transport+Ressurs acknowledgement only, read request; network failure propagates through awaited
+      deferred
+  onFailure:
+  - when:
+      predicate: URI construction, POST/getDataOrThrow, or kallEksternTjenesteRessurs fails before a normal List is returned; helper preserves RessursException and HttpClientErrorException, maps other Exception values to IntegrasjonException, and async await propagates the failed Deferred
+      args: []
+      evidence: &id005
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+        handler: hentSisteUtbetalingsoppdragForFagsaker
+        lines: {start: 174, end: 184}
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+        handler: kallEksternTjenesteRessurs and handleException
+        lines: {start: 35, end: 115}
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+        handler: async launch and runBlocking await
+        lines: {start: 74, end: 98}
+    handling: PROPAGATE
+    handlerEvidence: *id005
+    control: {kind: PROPAGATE_FAILURE}
+    result:
+      http: {status: NOT_APPLICABLE, bodyPresent: NOT_APPLICABLE}
+      business: {status: UNKNOWN, code: null, meaning: Remote query did not return a usable List; do not substitute an empty result}
+      background: {status: FAILED, continuationRefs: []}
+      failures:
+      - kind: UNKNOWN
+        step: post
+        exception: Exception (preserved RessursException or HttpClientErrorException; otherwise translated to IntegrasjonException)
+        reason: Remote Ressurs/client failure semantics cannot be classified as a local business rejection from available source and dependency contracts
+        propagation: Helper rethrows the selected exception; async stores it and await propagates it without a caller catch
+        evidence: *id005
+      effectDisposition:
+      - effectRef:
+          definitionRef: continuation.internkonsistens.fetch-latest-orders
+          effectId: orderQuery
+          iterations: []
+          executionId: UNKNOWN
+        sourceStep: post
+        evidence: *id005
+        state: NOT_EXECUTED
+        when: URI construction failed before issuing the POST
+        reason: No remote request was issued on this path
+      - effectRef:
+          definitionRef: continuation.internkonsistens.fetch-latest-orders
+          effectId: orderQuery
+          iterations: []
+          executionId: UNKNOWN
+        sourceStep: post
+        evidence: *id005
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when: POST/getDataOrThrow failed after request issue or response decoding; do not infer that the remote query was not processed
+        reason: Request-level outcome is not confirmed on an exceptional exit; endpoint is a read query with no source-declared mutation
+- id: success
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return actual list from async expression
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: &id003 []
+    failures: *id003
+    effectDisposition:
+    - effectRef: &id004
+        definitionRef: continuation.internkonsistens.fetch-latest-orders
+        effectId: orderQuery
+        iterations: *id003
+        executionId: UNKNOWN
+      sourceStep: post
+      evidence: *id002
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: NOT_EXECUTED
+      when:
+        predicate: Within this execution and selected iteration, producing step post; original producing condition
+          remains authoritative; effect-producing operation was not reached/issued
+        args: *id003
+        evidence: *id002
+      reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+    - effectRef: *id004
+      sourceStep: post
+      evidence: *id002
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: RETAINED
+      when:
+        predicate: Within this execution and selected iteration, producing step post; original producing condition
+          remains authoritative; actual described remote effect acknowledged according to this source client; mere
+          HTTP transport success does not establish a different business effect
+        args: *id003
+        evidence: *id002
+      reason: Local transaction exit does not reverse confirmed remote operation
+    - effectRef: *id004
+      sourceStep: post
+      evidence: *id002
+      sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+        service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+      executionUnresolved: EFFECT_EXECUTION_ID
+      state: UNKNOWN
+      when:
+        predicate: Within this execution and selected iteration, producing step post; original producing condition
+          remains authoritative; request may have been issued but its described effect is unconfirmed, including
+          timeout/current failure
+        args: *id003
+        evidence: *id002
+      reason: Do not infer remote nonapplication or compensation
+  return:
+    value:
+      ref: $steps.post.result.orders
+continuations: *id003
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-internal-reconciliation.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN

@@ -1,0 +1,225 @@
+groundTruth:
+  id: business-behavior-ground-truth-v1
+  type: SOURCE_GROUNDED
+  purpose:
+    - 独立恢复固定源码中可证明的业务行为事实
+    - 在 Ground Truth 冻结后评价待测生成系统的准确性与完整性
+    - 为后续面向 API 的测试模型生成提供人工裁决基线
+
+  constructionIsolation:
+    mode: BLIND_ANNOTATION
+    allowedInputs:
+      - target-project-src
+      - independent-ground-truth-specification
+      - human-review-decisions-produced-in-this-process
+    forbiddenInputs:
+      - installed-extraction-skills
+      - extraction-prompts
+      - existing-business-behavior-output
+      - generated-dsl-output
+      - previous-analysis-reports
+      - presentation-materials-derived-from-generated-output
+    comparisonWithEvaluationTarget: AFTER_GOLD_FREEZE_ONLY
+
+  sourcePolicy:
+    fixedSnapshots: true
+    versionTrackingRequired: false
+    root: src
+    included:
+      - src/main
+      - src/test
+    outsideSourcePolicy: EXCLUDED
+    authorityOrder:
+      - executable-source-and-persistence
+      - tests
+      - contracts-and-resources-under-src
+      - comments-under-src
+
+  truthPolicy:
+    evaluationTargetOutputMayBeUsedForConstruction: false
+    behaviorRequiresAtLeastOneStateTransitionAcrossAllScenarios: true
+    crossServiceBehaviorMayHaveNoLocalStateTransition: true
+    crossServiceBehaviorRequiresEffectScopeAndInteraction: true
+    everyScenarioRequiresStateTransition: false
+    zeroTransitionScenarioPolicy: FAILURE_OR_IDEMPOTENT_SUCCESS_WITH_UNCHANGED_STATE
+    evidenceRequiredForCoreElements: true
+    explicitUnknownAllowed: true
+    explicitUnknownAllowedInGoldTransitionEndpoint: false
+    humanReviewRequired: true
+    crossServiceClaimsRequireObservableEvidence: true
+    remoteStateTransitionRequiresOwningProjectEvidence: true
+    operationBehaviorDispositionRequired: true
+    includedMutationMustBeReferencedByBehavior: true
+    referencedInteractionMustBeLinkedFromBehaviorStep: true
+    sourceConditionMustBeAnchoredToExactSource: true
+    operationReachabilityMustBeProvenForMutationAndInteraction: true
+    noEntrypointClaimRequiresStructuredContradictionCheck: true
+    noEntrypointClaimChecksTransitiveSourceCalls: true
+    includedMutationRequiresStructuredPreAndPostStateProof: true
+    excludedUnknownPreStateRequiresStructuredSearch: true
+    interactionTargetAndObservableResultRequireSourceEvidence: true
+    branchEffectsMustMatchScenarioSteps: true
+    operationReachableEffectsMustBeUsedOrExplicitlyOmittedPerBehavior: true
+    outcomeCommitDispositionRequired: true
+    exclusionMayNotUseAnnotationDecisionAsItsOwnReason: true
+
+  stateContinuityPolicy:
+    validationScope: PER_SCENARIO_PER_STATE_BINDING
+    stateBindingIdentity:
+      - aggregateRef
+      - instanceRef
+      - stateDimension
+    firstTransitionFromMustEqualInitialState: true
+    nextTransitionFromMustEqualPreviousTo: true
+    finalStateMustEqualLastTransitionTo: true
+    wildcardTransitionEndpointsForbidden: [ANY, UNKNOWN, UNSPECIFIED]
+    implicitStateJumpForbidden: true
+    branchPolicy: EACH_SCENARIO_HAS_OWN_COMPLETE_STATE_CHAIN
+    multipleConcreteInitialStatesPolicy: SPLIT_SCENARIOS
+
+  scenarioCompletenessPolicy:
+    operationBoundary: ENTRYPOINT_TO_OBSERVABLE_TERMINATION
+    requiredBranchKindsWhenSourceProvesThem:
+      - MAIN
+      - ALTERNATIVE
+      - FAILURE
+      - RECOVERY
+    automaticContinuationRemainsInTriggerScenario: true
+    transactionalRollbackPolicy: DO_NOT_RECORD_ROLLED_BACK_INTERMEDIATE_TRANSITIONS
+    partialCommitPolicy: RECORD_COMMITTED_TRANSITIONS_WITH_PARTIAL_FAILURE
+
+  crossFileIntegrityPolicy:
+    operationIdAuthority: annotations/operations.yaml
+    transitionMustReferenceStateMutation: true
+    interactionStepMustReferenceInteraction: true
+    behaviorTriggerMustReferenceOperation: true
+    censusClosureRequired: true
+    unresolvedItemsAllowedBeforeVerification: true
+    unresolvedItemsAllowedForGold: false
+    mutationTriggerReferenceRequiresReachabilityPath: true
+    interactionCallerReferenceRequiresReachabilityPath: true
+    reachabilityPathMustStartAtOperationAndEndAtClaimedEffect: true
+    everyAdjacentReachabilityEdgeMustExistInSource: true
+    reachabilityEdgeRequiresInvocationSyntax: true
+    kotlinReceiverTypesAndOverloadsMustBeResolved: true
+    kotlinInterfaceImplementationsMustBeTraversed: true
+    kotlinExtensionReceiversMustBeTraversed: true
+    kotlinScopeFunctionReceiversMustBeTraversed: true
+    multipleCallerPathsMustPassThroughDeclaredConvergenceEvidence: true
+
+  sourceBranchPolicy:
+    conditionShape: STRUCTURED_SOURCE_ANCHOR
+    requiredFields:
+      - kind
+      - expression
+      - sourceLocation
+    sourceLocationFormat: src/relative/path.ext:startLine-endLine
+    exactSourceFragmentRequired: true
+    compoundPredicatePolicy: ALLOWED_ONLY_WHEN_COPIED_FROM_ONE_SOURCE_LOCATION
+    independentConditionsAtDifferentLocationsPolicy: SPLIT_BRANCH_RECORDS
+    generatedScenarioLabelsForbidden:
+      - scenario arm
+      - guard arm
+      - branch arm
+
+  effectCoveragePolicy:
+    branchEffectLedgerRequired: true
+    ledgerMustEqualReferencedScenarioEffects: true
+    relevantReachableMutationAndInteractionCandidatesMustBeAdjudicated: true
+    reachableEffectBehaviorClosureRequired: true
+    omissionRequiredWhenReachableEffectIsOutsideBehaviorBoundary: true
+    omissionFields:
+      - behaviorRef
+      - operationRefs
+      - reasonCode
+      - sourceFacts
+      - reason
+      - evidence
+
+  stateProofPolicy:
+    freeFormDerivationForbidden: true
+    preStateProofKinds:
+      - GUARD
+      - QUERY_RESULT
+      - CONSTRUCTOR_DEFAULT
+      - INVARIANT
+      - UNGUARDED_FINITE_DOMAIN
+    postStateProofMustAnchorAssignmentOrConstruction: true
+    postStateProofProvesStateMustEqualStateAfter: true
+    stateValuesMustBeSourceAuthentic: true
+    booleanLifecycleAliasesRequireSourceAssignment: true
+    unguardedFiniteDomainMustCloseAcrossSiblingMutationsAndExplicitExclusions: true
+    querySelectingActiveOrTypedStateProvesThatPreState: true
+    creationUsesNonExistentPreStateWhenConstructionIsSourceProven: true
+    requestValueWithoutPrestateExclusionRequiresPreStateSearch: true
+
+  noEntrypointPolicy:
+    structuredProofRequired: true
+    requiredFields:
+      - candidateEvidence
+      - searchedOperationKinds
+      - reason
+    directOrTransitiveOperationPathContradictionForbidden: true
+    searchedOperationKindsMustCoverCensusKindsExactly: true
+
+  interactionIdentityPolicy:
+    semanticIdsRequired: true
+    syntheticRemoteAuthorityForbidden: true
+    targetIdentityEvidenceRequired: true
+    observableSuccessAndFailureEvidenceRequired: true
+    noExplicitBindingRequiresAbsenceProof: true
+    persistentTaskRequiresExactlyOneTaskType: true
+    wrapperAndDirectTransportCandidatesMustConverge: true
+    correlationBindingRequiresSourceFlowEvidence: true
+    duplicateSemanticInteractionForbidden: true
+
+  censusDiscoveryPolicy:
+    taskHandlersIncludeDoTaskAndOnCompletion: true
+    scopeFunctionImplicitReceiverAssignmentsIncluded: [apply, also, let, run]
+    jpaDirtyCheckingAssignmentsIncluded: true
+    persistentCollectionMutationsIncluded: true
+    repositoryLifecycleMethodsIncluded: [save, saveAll, delete, deleteAll]
+    semanticBoundaryGroupingRequired: true
+
+  nonProductionEntrypointPolicy:
+    keepInOperationCensus: true
+    defaultClassification: TECHNICAL_ONLY
+    alternativeEntrypointAllowedOnlyWhenProductionStateChainIsSourceProven: true
+
+  transactionOutcomePolicy:
+    commitDispositionRequired: true
+    rollbackMustNotExposeRolledBackTransitions: true
+    partialFailureRequiresCommittedOrExternalObservableEffect: true
+    businessFailureWithTransitionsRequiresCommittedDisposition: true
+    businessFailureWithoutTransitionsRequiresNoChangeOrRolledBack: true
+
+  completenessDenominators:
+    - OPERATION_CENSUS
+    - STATE_MUTATION_CENSUS
+    - OUTBOUND_INTERACTION_CENSUS
+
+  annotationStatuses:
+    - IN_PROGRESS
+    - UNREVIEWED_COMPLETE
+    - ANNOTATOR_<ID>_UNREVIEWED_COMPLETE
+    - VERIFIED
+    - GOLD
+  itemReviewStatuses:
+    - UNREVIEWED
+    - VERIFIED
+    - GOLD
+
+  heuristicReviewWarnings:
+    - repeated-or-highly-similar-adjudication-text
+    - dominant-exclusion-reason-code
+    - repeated-observable-result-text
+    - direct-scenario-expansion-volume
+    - non-production-primary-trigger
+
+  completionGate:
+    commandRequiresFailOnWarnings: true
+    errorsMustEqual: 0
+    warningsMustEqual: 0
+
+  versions:
+    groundTruthSchema: "2.4"

@@ -1,0 +1,87 @@
+dslVersion: 0.2.8
+profile: qm-source-v1
+kind: Endpoint
+id: op.http.logout
+method: ANY
+routes:
+  - /quartz-manager/auth/logout
+scope: SUPPORT
+entry: FILTER_CONFIG
+purpose: 注销过滤器处理请求，方法匹配未显式限制。
+source:
+  path: src/quartz-manager-starter-security/src/main/java/it/fabioformosa/quartzmanager/api/security/helpers/impl/QuartzManagerHttpSecurity.java
+  handler: it.fabioformosa.quartzmanager.api.security.helpers.impl.QuartzManagerHttpSecurity#logout
+  lines:
+    start: 42
+    end: 49
+  baselineRef: source-manifest.yaml
+  treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+availability:
+  sourceSet: MAIN
+  conditions:
+    - Web Showcase 默认装配，管理 API 和安全模块生效
+  evidence:
+    - boot
+    - modules
+    - paths
+    - logout
+inputs: []
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    nullable: false
+    evidence:
+      - logout
+  - id: result
+    location: RESPONSE_BODY
+    pointer: /result
+    type: String
+    semantics: success
+    evidence:
+      - out
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+flow:
+  - kind: ACTION
+    id: logoutFilter
+    action: SYNC_CALL
+    target: AntPathRequestMatcher 匹配后回调 LogoutSuccess，按配置删除 Cookie。
+    with: {}
+    result: {}
+    evidence:
+      - logout
+      - out
+  - id: done
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        meaning: 无服务端令牌撤销证据。
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition: []
+    evidence:
+      - logout
+      - out
+exceptions: []
+effects: []
+continuations: []
+tests: []
+unresolved:
+  - SUPPORT
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+methodSemantics: ANY 表示源码 AntPathRequestMatcher 未指定动词，不推断任意方法都可通过部署过滤器。

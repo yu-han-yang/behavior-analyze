@@ -1,0 +1,326 @@
+dslVersion: 0.2.8
+profile: qm-source-v1
+kind: Endpoint
+id: op.http.detail
+method: GET
+routes:
+  - /quartz-manager/simple-triggers/{name}
+scope: CORE
+entry: HANDLER
+purpose: 按默认组名称查询 SimpleTrigger。
+source:
+  path: src/quartz-manager-starter-api/src/main/java/it/fabioformosa/quartzmanager/api/controllers/SimpleTriggerController.java
+  handler: it.fabioformosa.quartzmanager.api.controllers.SimpleTriggerController#getSimpleTrigger
+  lines:
+    start: 38
+    end: 49
+  baselineRef: source-manifest.yaml
+  treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+availability:
+  sourceSet: MAIN
+  conditions:
+    - Web Showcase 默认装配，管理 API 和安全模块生效
+  evidence:
+    - boot
+    - modules
+    - paths
+    - detail
+inputs:
+  - id: Authorization
+    type: BearerHeader
+    location: HEADER
+    name: Authorization
+    required: false
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 服务要求认证，可由其他启用的载体提供。本版固定用 Authorization 头，凭据来自受信夹具。
+    validation:
+      - 默认 Bearer 头，当前主体已认证
+    evidence:
+      - chain
+      - headerDefault
+      - bearer
+      - auth
+    requiredForProfile: true
+  - id: name
+    type: String
+    location: PATH
+    name: name
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 绑定默认组 TriggerKey 的名称
+    validation:
+      - 匹配路径段并成功绑定 String
+    evidence:
+      - detail
+      - build
+      - getKey
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    nullable: false
+    evidence:
+      - detail
+  - id: response
+    location: RESPONSE_BODY
+    pointer: ''
+    type: SimpleTriggerDTO
+    semantics: 完整响应；PUT 声明父类，重复字段以独立 GET 核实。
+    evidence:
+      - response
+      - subtype
+      - projection
+    availableWhen: HTTP 200 且 DTO 可解码
+    nullable: false
+  - id: triggerKeyDTO
+    location: RESPONSE_BODY
+    pointer: /triggerKeyDTO
+    type: TriggerKeyDTO
+    semantics: 名称和组
+    evidence:
+      - projection
+      - keyMap
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: jobKeyDTO
+    location: RESPONSE_BODY
+    pointer: /jobKeyDTO
+    type: JobKeyDTO
+    semantics: 关联的作业名称和组
+    evidence:
+      - projection
+      - jobKey
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: true
+  - id: jobDetailDTO
+    location: RESPONSE_BODY
+    pointer: /jobDetailDTO
+    type: JobDetailDTO
+    semantics: 通过 JobKey 查询实际作业类及描述
+    evidence:
+      - projection
+      - jobLookup
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: true
+  - id: misfireInstruction
+    location: RESPONSE_BODY
+    pointer: /misfireInstruction
+    type: int
+    semantics: 策略数值
+    evidence:
+      - projection
+      - codes
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: startTime
+    location: RESPONSE_BODY
+    pointer: /startTime
+    type: Date
+    semantics: 起始时间
+    evidence:
+      - projection
+      - projection
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: endTime
+    location: RESPONSE_BODY
+    pointer: /endTime
+    type: Date
+    semantics: 截止时间，可空
+    evidence:
+      - projection
+      - projection
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: true
+  - id: timesTriggered
+    location: RESPONSE_BODY
+    pointer: /timesTriggered
+    type: int
+    semantics: 已触发次数
+    evidence:
+      - projection
+      - simpleFields
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: repeatCount
+    location: RESPONSE_BODY
+    pointer: /repeatCount
+    type: int
+    semantics: 重复次数
+    evidence:
+      - projection
+      - simpleFields
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: repeatInterval
+    location: RESPONSE_BODY
+    pointer: /repeatInterval
+    type: long
+    semantics: 重复间隔，毫秒
+    evidence:
+      - projection
+      - simpleFields
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: jobDataMap
+    location: RESPONSE_BODY
+    pointer: /jobDataMap
+    type: Map
+    semantics: 触发器的数据映射
+    evidence:
+      - projection
+      - simpleFields
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: true
+  - id: error
+    location: RESPONSE_BODY
+    pointer: ''
+    type: ExceptionResponse
+    semantics: errorCode、errorMessage
+    evidence:
+      - notFound
+    availableWhen: HTTP 404 且由触发器缺失处理器生成
+    nullable: false
+flow:
+  - id: authenticated
+    kind: DECISION
+    condition:
+      predicate: principalAccepted
+      args:
+        - ref: $endpoint.inputs.Authorization
+      evidence:
+        - chain
+        - auth
+        - bearer
+        - loginChoice
+    then: []
+    else:
+      - id: denied
+        kind: END
+        result:
+          http:
+            status: 401
+            bodyPresent: UNKNOWN
+          business:
+            status: NOT_EVALUATED
+            meaning: 默认过滤链拒绝未认证请求，不进入业务处理器
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: TECHNICAL
+              step: denied
+              reason: 默认过滤链拒绝未认证请求，不进入业务处理器
+              evidence:
+                - chain
+                - loginChoice
+                - emUnauthorized
+          effectDisposition: []
+        evidence:
+          - chain
+          - loginChoice
+          - emUnauthorized
+  - kind: ACTION
+    id: find
+    action: READ
+    target: scheduler.getTrigger(new TriggerKey(name))
+    with:
+      name:
+        ref: $endpoint.inputs.name
+    result:
+      trigger: Trigger?
+    evidence:
+      - fetch
+      - getKey
+  - id: exists
+    kind: DECISION
+    condition:
+      predicate: nonNull
+      args:
+        - ref: $steps.find.result.trigger
+      evidence:
+        - getKey
+    then:
+      - kind: ACTION
+        id: project
+        action: COMPUTE
+        target: 先投影 TriggerKey、时间与调度字段，再由 JobKey 查 JobDetail，复制 class、重复计数、间隔和数据。可能在调度写入之后失败。
+        with: {}
+        result: {}
+        evidence:
+          - projection
+          - simpleFields
+          - jobLookup
+          - jobKey
+          - keyMap
+      - id: returned
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: SUCCESS
+            meaning: 返回存储中的简单触发器快照
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          effectDisposition: []
+        evidence:
+          - detail
+          - projection
+    else:
+      - id: absent
+        kind: END
+        result:
+          http:
+            status: 404
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            meaning: TriggerNotFoundException → ExceptionResponse
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: BUSINESS
+              step: absent
+              reason: TriggerNotFoundException → ExceptionResponse
+              evidence:
+                - notFound
+                - missingTest
+          effectDisposition: []
+        evidence:
+          - notFound
+          - missingTest
+exceptions:
+  - when: SchedulerException、并发删除导致 DTO 投影失败或转换异常
+    status: UNKNOWN
+    semantics: 未见统一 HTTP 映射；收到错误时保留响应，不能反推未写入。
+    evidence:
+      - conflict
+      - notFound
+      - emRunError
+effects: []
+continuations: []
+tests:
+  - detailTest
+  - serviceRead
+  - missingTest
+  - convertTest
+unresolved:
+  - CONVERSION
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null

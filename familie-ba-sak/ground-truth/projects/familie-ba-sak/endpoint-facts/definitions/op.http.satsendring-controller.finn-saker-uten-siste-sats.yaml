@@ -1,0 +1,2679 @@
+dslVersion: 0.2.3
+kind: Endpoint
+id: op.http.satsendring-controller.finn-saker-uten-siste-sats
+method: POST
+routes:
+- /api/satsendring/saker-uten-sats
+purpose: Start detached diagnostic scan for running cases missing latest configured rates; return correlation pair immediately.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+  handler: SatsendringController.finnSakerUtenSisteSats
+  lines: &id001
+    start: 99
+    end: 106
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - azuread + interceptor
+  unresolved:
+  - SATS_WIRE
+  - SATS_RUNTIME
+inputs:
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims + role interceptor
+    evidence: &id002
+    - &id016
+      path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+      handler: SatsendringController.finnSakerUtenSisteSats
+      lines: *id001
+  semantics: No request principal captured into coroutine
+  evidence: *id002
+outputs:
+- id: status
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal
+  semantics: '200'
+  evidence: *id002
+- id: body
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Pair<String,String>
+  nullable: false
+  availableWhen: Normal and serialization
+  semantics: First literal callId, second UUID; no worker result
+  evidence: *id002
+  binding:
+    ref: $steps.diagnosticResponse.result.body
+- id: callId
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: String UUID
+  nullable: false
+  availableWhen: Normal; wire pointer unresolved
+  semantics: Actual Pair second value
+  evidence: *id002
+  binding:
+    ref: $steps.callId.result.id
+flow:
+- id: stage2Request
+  kind: ACTION
+  action: SYNC_CALL
+  target: SatsendringController.finnSakerUtenSisteSats actual intercepted request execution; source global gate then synchronous
+    handler; collector adds no runtime call, catch, transaction or execution root
+  with:
+    authorization:
+      ref: $endpoint.inputs.authorization
+  flow:
+  - id: security
+    kind: ACTION
+    action: READ
+    target: ProtectedWithClaims/binding remain library-dependent; explicit source global role interceptor decision before
+      handler
+    with: &id012 {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+      handler: SatsendringController.finnSakerUtenSisteSats
+      lines:
+        start: 99
+        end: 106
+    sourceTraceRef: reviews/stage-1-shared-access.yaml
+    runtime: Authentication/binding/interceptor relative order UNKNOWN
+    flow:
+    - id: security_principal
+      kind: ACTION
+      action: COMPUTE
+      target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+      with: {}
+      result:
+        value:
+          type: String
+          bindings:
+          - when:
+              predicate: Acquisition failure branch completed
+              args: []
+            from:
+              ref: $steps.security_principalFallback.result.value
+          - when:
+              predicate: Acquisition success and projected null
+              args: []
+            from:
+              ref: $steps.security_principalNullValue.result.value
+          - when:
+              predicate: Acquisition success and projected non-null
+              args: []
+            from:
+              ref: $steps.security_principalValue.result.value
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentSaksbehandler
+        lines:
+          start: 25
+          end: 31
+      flow:
+      - id: security_principalAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching ONLY holder construction and tokenValidationContext access
+        with: {}
+        result:
+          succeeded:
+            type: Boolean
+            bindings:
+            - when:
+                predicate: Acquisition body completed normally
+                args: []
+              literal: true
+            - when:
+                predicate: Acquisition catch completed
+                args: []
+              from:
+                ref: $steps.security_principalCaught.result.succeeded
+          context:
+            type: TokenValidationContext
+            availableWhen: Acquisition succeeded only
+            from:
+              ref: $steps.security_principalRead.result.context
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentSaksbehandler
+          lines:
+            start: 25
+            end: 31
+        flow:
+        - id: security_principalRead
+          kind: ACTION
+          action: READ
+          target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+          with: {}
+          result:
+            context:
+              type: TokenValidationContext
+              from:
+                ref: $steps.security_principalReadContext.result.context
+          evidence: &id003
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler
+            lines:
+              start: 25
+              end: 31
+          onFailure:
+          - when:
+              predicate: Holder construction or tokenValidationContext access raises Throwable inside acquisition only
+              args: []
+              evidence: *id003
+            handling: PROPAGATE
+            handlerEvidence: *id003
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Acquisition Throwable caught only here; diagnostic retained, helper fallback continues
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+              failureCollections:
+              - &id004
+                ref: $steps.stage2Request.result.sourceFailures
+            control:
+              kind: PROPAGATE_FAILURE
+          flow:
+          - id: security_principalReadHolder
+            kind: ACTION
+            action: COMPUTE
+            target: SpringTokenValidationContextHolder actual constructor
+            with: {}
+            result:
+              holder:
+                type: SpringTokenValidationContextHolder
+            evidence: *id003
+            onFailure:
+            - when:
+                predicate: This actual source operation throws, not a propagated child error
+                args: []
+                evidence: *id003
+              handling: PROPAGATE
+              handlerEvidence: *id003
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+                    remain in force
+                background:
+                  status: UNKNOWN
+                  continuationRefs:
+                  - continuation.satsendring.find-missing-rates
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual holder constructor acquisition failure
+                  step: security_principalReadHolder
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id003
+                failureCollections:
+                - *id004
+                effectDisposition: []
+              control:
+                kind: PROPAGATE_FAILURE
+          - id: security_principalReadContext
+            kind: ACTION
+            action: READ
+            target: holder.tokenValidationContext actual property access
+            with:
+              holder:
+                ref: $steps.security_principalReadHolder.result.holder
+            result:
+              context:
+                type: TokenValidationContext
+            evidence: *id003
+            onFailure:
+            - when:
+                predicate: This actual source operation throws, not a propagated child error
+                args: []
+                evidence: *id003
+              handling: PROPAGATE
+              handlerEvidence: *id003
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+                    remain in force
+                background:
+                  status: UNKNOWN
+                  continuationRefs:
+                  - continuation.satsendring.find-missing-rates
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual tokenValidationContext access acquisition failure
+                  step: security_principalReadContext
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id003
+                failureCollections:
+                - *id004
+                effectDisposition: []
+              control:
+                kind: PROPAGATE_FAILURE
+        onFailure:
+        - when:
+            predicate: Throwable escapes acquisition block only
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+          handling: SOURCE_CATCH
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler
+            lines:
+              start: 25
+              end: 31
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Acquisition Throwable caught only here; diagnostic retained, helper fallback continues
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - *id004
+          flow:
+          - id: security_principalCaught
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onFailure fallback state; no claim projection
+            with: {}
+            result:
+              succeeded:
+                type: Boolean
+                literal: false
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+          control:
+            kind: NEXT
+      - id: security_principalProjected
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.security_principalAcquire.result.succeeded
+          - literal: true
+        then:
+        - id: security_principalProject
+          kind: ACTION
+          action: COMPUTE
+          target: fold.onSuccess getClaims azuread then get NAVident then nullable toString; preserve blank/non-null values
+          with:
+            context:
+              ref: $steps.security_principalAcquire.result.context
+          result:
+            nullable:
+              type: String?
+              bindings:
+              - when:
+                  predicate: Raw claim null branch completed
+                  args: []
+                from:
+                  ref: $steps.security_principalProjectNullClaim.result.nullable
+              - when:
+                  predicate: Raw claim nonnull and toString returned
+                  args: []
+                from:
+                  ref: $steps.security_principalProjectText.result.nullable
+          evidence: &id005
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler
+            lines:
+              start: 25
+              end: 31
+          onFailure:
+          - when:
+              predicate: Claim lookup/toString/cast throws outside runCatching
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler
+                lines:
+                  start: 25
+                  end: 31
+            handling: PROPAGATE
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Projection failure propagates; no acquisition fallback and no helper result
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+              failureCollections:
+              - *id004
+            control:
+              kind: PROPAGATE_FAILURE
+          flow:
+          - id: security_principalProjectClaims
+            kind: ACTION
+            action: READ
+            target: context.getClaims azuread outside acquisition runCatching
+            with:
+              context:
+                ref: $steps.security_principalAcquire.result.context
+            result:
+              claims:
+                type: Claims?
+                nullable: true
+            evidence: *id005
+            onFailure:
+            - when:
+                predicate: This actual source operation throws, not a propagated child error
+                args: []
+                evidence: *id005
+              handling: PROPAGATE
+              handlerEvidence: *id005
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+                    remain in force
+                background:
+                  status: UNKNOWN
+                  continuationRefs:
+                  - continuation.satsendring.find-missing-rates
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual getClaims failure outside acquisition capture
+                  step: security_principalProjectClaims
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id005
+                failureCollections:
+                - *id004
+                effectDisposition: []
+              control:
+                kind: PROPAGATE_FAILURE
+          - id: security_principalProjectRaw
+            kind: ACTION
+            action: COMPUTE
+            target: Source safe-navigation raw claim merge
+            with: {}
+            flow:
+            - id: security_principalProjectClaimsNull
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.security_principalProjectClaims.result.claims
+                - literal: null
+              then:
+              - id: security_principalProjectAbsentClaims
+                kind: ACTION
+                action: COMPUTE
+                target: Safe-navigation null claims yields nullable claim; no getter invoked
+                with: {}
+                result:
+                  raw:
+                    type: Any?
+                    literal: null
+                evidence: *id005
+              else:
+              - id: security_principalProjectClaim
+                kind: ACTION
+                action: READ
+                target: claims.get exact NAVident claim
+                with:
+                  claims:
+                    ref: $steps.security_principalProjectClaims.result.claims
+                  name:
+                    literal: NAVident
+                result:
+                  raw:
+                    type: Any?
+                    nullable: true
+                evidence: *id005
+                onFailure:
+                - when:
+                    predicate: This actual source operation throws, not a propagated child error
+                    args: []
+                    evidence: *id005
+                  handling: PROPAGATE
+                  handlerEvidence: *id005
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Actual operation failure propagates with all already-captured source failures; active source
+                        catch/transaction/advice remain in force
+                    background:
+                      status: UNKNOWN
+                      continuationRefs:
+                      - continuation.satsendring.find-missing-rates
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual NAVident claim lookup failure outside acquisition capture
+                      step: security_principalProjectClaim
+                      exception: Throwable; exact SDK/library type UNKNOWN
+                      propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                      evidence: *id005
+                    failureCollections:
+                    - *id004
+                    effectDisposition: []
+                  control:
+                    kind: PROPAGATE_FAILURE
+              evidence: *id005
+            result:
+              raw:
+                type: Any?
+                bindings:
+                - when:
+                    predicate: Claims absent branch completed
+                    args: []
+                  from:
+                    ref: $steps.security_principalProjectAbsentClaims.result.raw
+                - when:
+                    predicate: Claims present and get completed
+                    args: []
+                  from:
+                    ref: $steps.security_principalProjectClaim.result.raw
+            evidence: *id005
+          - id: security_principalProjectRawNull
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.security_principalProjectRaw.result.raw
+              - literal: null
+            then:
+            - id: security_principalProjectNullClaim
+              kind: ACTION
+              action: COMPUTE
+              target: Safe-navigation null raw claim, no toString call
+              with: {}
+              result:
+                nullable:
+                  type: String?
+                  literal: null
+              evidence: *id005
+            else:
+            - id: security_principalProjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Actual nonnull claim.toString; blank/false text preserved
+              with:
+                raw:
+                  ref: $steps.security_principalProjectRaw.result.raw
+              result:
+                nullable:
+                  type: String?
+                  nullable: true
+              evidence: *id005
+              onFailure:
+              - when:
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: []
+                  evidence: *id005
+                handling: PROPAGATE
+                handlerEvidence: *id005
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual operation failure propagates with all already-captured source failures; active source
+                      catch/transaction/advice remain in force
+                  background:
+                    status: UNKNOWN
+                    continuationRefs:
+                    - continuation.satsendring.find-missing-rates
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual claim.toString fails outside acquisition capture
+                    step: security_principalProjectText
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id005
+                  failureCollections:
+                  - *id004
+                  effectDisposition: []
+                control:
+                  kind: PROPAGATE_FAILURE
+            evidence: *id005
+        - id: security_principalNull
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.security_principalProject.result.nullable
+            - literal: null
+          then:
+          - id: security_principalNullValue
+            kind: ACTION
+            action: COMPUTE
+            target: Normal-null Elvis fallback
+            with: {}
+            result:
+              value:
+                type: String
+                literal: VL
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+          else:
+          - id: security_principalValue
+            kind: ACTION
+            action: COMPUTE
+            target: Non-null projected value
+            with: {}
+            result:
+              value:
+                type: String
+                from:
+                  ref: $steps.security_principalProject.result.nullable
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler
+            lines:
+              start: 25
+              end: 31
+        else:
+        - id: security_principalFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Acquisition failure fold.onFailure literal
+          with: {}
+          result:
+            value:
+              type: String
+              literal: VL
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler
+            lines:
+              start: 25
+              end: 31
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentSaksbehandler
+          lines:
+            start: 25
+            end: 31
+    - id: security_system
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.security_principal.result.value
+        - literal: VL
+      then:
+      - id: security_systemRole
+        kind: ACTION
+        action: COMPUTE
+        target: Bind source selected role
+        with: {}
+        result:
+          role:
+            type: BehandlerRolle
+            literal: SYSTEM
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentRolletilgangFraSikkerhetscontext
+          lines:
+            start: 49
+            end: 69
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle
+          lines:
+            start: 17
+            end: 25
+      else:
+      - id: security_groups
+        kind: ACTION
+        action: COMPUTE
+        target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+        with: {}
+        result:
+          groups:
+            type: List<String>
+            bindings:
+            - when:
+                predicate: Acquisition failure branch completed
+                args: []
+              from:
+                ref: $steps.security_groupsFallback.result.value
+            - when:
+                predicate: Acquisition success and projected null
+                args: []
+              from:
+                ref: $steps.security_groupsNullValue.result.value
+            - when:
+                predicate: Acquisition success and projected non-null
+                args: []
+              from:
+                ref: $steps.security_groupsValue.result.value
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentGrupper
+          lines:
+            start: 83
+            end: 92
+        flow:
+        - id: security_groupsAcquire
+          kind: ACTION
+          action: COMPUTE
+          target: Result.runCatching ONLY holder construction and tokenValidationContext access
+          with: {}
+          result:
+            succeeded:
+              type: Boolean
+              bindings:
+              - when:
+                  predicate: Acquisition body completed normally
+                  args: []
+                literal: true
+              - when:
+                  predicate: Acquisition catch completed
+                  args: []
+                from:
+                  ref: $steps.security_groupsCaught.result.succeeded
+            context:
+              type: TokenValidationContext
+              availableWhen: Acquisition succeeded only
+              from:
+                ref: $steps.security_groupsRead.result.context
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentGrupper
+            lines:
+              start: 83
+              end: 92
+          flow:
+          - id: security_groupsRead
+            kind: ACTION
+            action: READ
+            target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+            with: {}
+            result:
+              context:
+                type: TokenValidationContext
+                from:
+                  ref: $steps.security_groupsReadContext.result.context
+            evidence: &id006
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentGrupper
+              lines:
+                start: 83
+                end: 92
+            onFailure:
+            - when:
+                predicate: Holder construction or tokenValidationContext access raises Throwable inside acquisition only
+                args: []
+                evidence: *id006
+              handling: PROPAGATE
+              handlerEvidence: *id006
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Acquisition Throwable caught only here; diagnostic retained, helper fallback continues
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures: []
+                effectDisposition: []
+                failureCollections:
+                - *id004
+              control:
+                kind: PROPAGATE_FAILURE
+            flow:
+            - id: security_groupsReadHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder actual constructor
+              with: {}
+              result:
+                holder:
+                  type: SpringTokenValidationContextHolder
+              evidence: *id006
+              onFailure:
+              - when:
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: []
+                  evidence: *id006
+                handling: PROPAGATE
+                handlerEvidence: *id006
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual operation failure propagates with all already-captured source failures; active source
+                      catch/transaction/advice remain in force
+                  background:
+                    status: UNKNOWN
+                    continuationRefs:
+                    - continuation.satsendring.find-missing-rates
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual holder constructor acquisition failure
+                    step: security_groupsReadHolder
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id006
+                  failureCollections:
+                  - *id004
+                  effectDisposition: []
+                control:
+                  kind: PROPAGATE_FAILURE
+            - id: security_groupsReadContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext actual property access
+              with:
+                holder:
+                  ref: $steps.security_groupsReadHolder.result.holder
+              result:
+                context:
+                  type: TokenValidationContext
+              evidence: *id006
+              onFailure:
+              - when:
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: []
+                  evidence: *id006
+                handling: PROPAGATE
+                handlerEvidence: *id006
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual operation failure propagates with all already-captured source failures; active source
+                      catch/transaction/advice remain in force
+                  background:
+                    status: UNKNOWN
+                    continuationRefs:
+                    - continuation.satsendring.find-missing-rates
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual tokenValidationContext access acquisition failure
+                    step: security_groupsReadContext
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id006
+                  failureCollections:
+                  - *id004
+                  effectDisposition: []
+                control:
+                  kind: PROPAGATE_FAILURE
+          onFailure:
+          - when:
+              predicate: Throwable escapes acquisition block only
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentGrupper
+                lines:
+                  start: 83
+                  end: 92
+            handling: SOURCE_CATCH
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentGrupper
+              lines:
+                start: 83
+                end: 92
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Acquisition Throwable caught only here; diagnostic retained, helper fallback continues
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+              failureCollections:
+              - *id004
+            flow:
+            - id: security_groupsCaught
+              kind: ACTION
+              action: COMPUTE
+              target: fold.onFailure fallback state; no claim projection
+              with: {}
+              result:
+                succeeded:
+                  type: Boolean
+                  literal: false
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentGrupper
+                lines:
+                  start: 83
+                  end: 92
+            control:
+              kind: NEXT
+        - id: security_groupsProjected
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.security_groupsAcquire.result.succeeded
+            - literal: true
+          then:
+          - id: security_groupsProject
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onSuccess getClaims azuread then get groups; unsafe nullable List<String> cast
+            with:
+              context:
+                ref: $steps.security_groupsAcquire.result.context
+            result:
+              nullable:
+                type: List<String>?
+                from:
+                  ref: $steps.security_groupsProjectCast.result.nullable
+            evidence: &id007
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentGrupper
+              lines:
+                start: 83
+                end: 92
+            onFailure:
+            - when:
+                predicate: Claim lookup/toString/cast throws outside runCatching
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentGrupper
+                  lines:
+                    start: 83
+                    end: 92
+              handling: PROPAGATE
+              handlerEvidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentGrupper
+                lines:
+                  start: 83
+                  end: 92
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Projection failure propagates; no acquisition fallback and no helper result
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures: []
+                effectDisposition: []
+                failureCollections:
+                - *id004
+              control:
+                kind: PROPAGATE_FAILURE
+            flow:
+            - id: security_groupsProjectClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside acquisition runCatching
+              with:
+                context:
+                  ref: $steps.security_groupsAcquire.result.context
+              result:
+                claims:
+                  type: Claims?
+                  nullable: true
+              evidence: *id007
+              onFailure:
+              - when:
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: []
+                  evidence: *id007
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual operation failure propagates with all already-captured source failures; active source
+                      catch/transaction/advice remain in force
+                  background:
+                    status: UNKNOWN
+                    continuationRefs:
+                    - continuation.satsendring.find-missing-rates
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual getClaims failure outside acquisition capture
+                    step: security_groupsProjectClaims
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id007
+                  failureCollections:
+                  - *id004
+                  effectDisposition: []
+                control:
+                  kind: PROPAGATE_FAILURE
+            - id: security_groupsProjectRaw
+              kind: ACTION
+              action: COMPUTE
+              target: Source safe-navigation raw claim merge
+              with: {}
+              flow:
+              - id: security_groupsProjectClaimsNull
+                kind: DECISION
+                condition:
+                  eq:
+                  - ref: $steps.security_groupsProjectClaims.result.claims
+                  - literal: null
+                then:
+                - id: security_groupsProjectAbsentClaims
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Safe-navigation null claims yields nullable claim; no getter invoked
+                  with: {}
+                  result:
+                    raw:
+                      type: Any?
+                      literal: null
+                  evidence: *id007
+                else:
+                - id: security_groupsProjectClaim
+                  kind: ACTION
+                  action: READ
+                  target: claims.get exact groups claim
+                  with:
+                    claims:
+                      ref: $steps.security_groupsProjectClaims.result.claims
+                    name:
+                      literal: groups
+                  result:
+                    raw:
+                      type: Any?
+                      nullable: true
+                  evidence: *id007
+                  onFailure:
+                  - when:
+                      predicate: This actual source operation throws, not a propagated child error
+                      args: []
+                      evidence: *id007
+                    handling: PROPAGATE
+                    handlerEvidence: *id007
+                    result:
+                      http:
+                        status: UNKNOWN
+                        bodyPresent: UNKNOWN
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Actual operation failure propagates with all already-captured source failures; active source
+                          catch/transaction/advice remain in force
+                      background:
+                        status: UNKNOWN
+                        continuationRefs:
+                        - continuation.satsendring.find-missing-rates
+                      failures:
+                      - kind: TECHNICAL
+                        reason: Actual groups claim lookup failure outside acquisition capture
+                        step: security_groupsProjectClaim
+                        exception: Throwable; exact SDK/library type UNKNOWN
+                        propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                        evidence: *id007
+                      failureCollections:
+                      - *id004
+                      effectDisposition: []
+                    control:
+                      kind: PROPAGATE_FAILURE
+                evidence: *id007
+              result:
+                raw:
+                  type: Any?
+                  bindings:
+                  - when:
+                      predicate: Claims absent branch completed
+                      args: []
+                    from:
+                      ref: $steps.security_groupsProjectAbsentClaims.result.raw
+                  - when:
+                      predicate: Claims present and get completed
+                      args: []
+                    from:
+                      ref: $steps.security_groupsProjectClaim.result.raw
+              evidence: *id007
+            - id: security_groupsProjectCast
+              kind: ACTION
+              action: COMPUTE
+              target: Actual unchecked nullable List<String> cast, no element type validation
+              with:
+                raw:
+                  ref: $steps.security_groupsProjectRaw.result.raw
+              result:
+                nullable:
+                  type: List<String>?
+                  nullable: true
+              evidence: *id007
+              onFailure:
+              - when:
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: []
+                  evidence: *id007
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual operation failure propagates with all already-captured source failures; active source
+                      catch/transaction/advice remain in force
+                  background:
+                    status: UNKNOWN
+                    continuationRefs:
+                    - continuation.satsendring.find-missing-rates
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual unchecked groups cast fails outside acquisition capture
+                    step: security_groupsProjectCast
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id007
+                  failureCollections:
+                  - *id004
+                  effectDisposition: []
+                control:
+                  kind: PROPAGATE_FAILURE
+          - id: security_groupsNull
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.security_groupsProject.result.nullable
+              - literal: null
+            then:
+            - id: security_groupsNullValue
+              kind: ACTION
+              action: COMPUTE
+              target: Normal-null Elvis fallback
+              with: {}
+              result:
+                value:
+                  type: List<String>
+                  literal: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentGrupper
+                lines:
+                  start: 83
+                  end: 92
+            else:
+            - id: security_groupsValue
+              kind: ACTION
+              action: COMPUTE
+              target: Non-null projected value
+              with: {}
+              result:
+                value:
+                  type: List<String>
+                  from:
+                    ref: $steps.security_groupsProject.result.nullable
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentGrupper
+                lines:
+                  start: 83
+                  end: 92
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentGrupper
+              lines:
+                start: 83
+                end: 92
+          else:
+          - id: security_groupsFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Acquisition failure fold.onFailure literal
+            with: {}
+            result:
+              value:
+                type: List<String>
+                literal: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentGrupper
+              lines:
+                start: 83
+                end: 92
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentGrupper
+            lines:
+              start: 83
+              end: 92
+      - id: security_highest
+        kind: SWITCH
+        select:
+          ref: $steps.security_groups.result.groups
+        cases:
+        - when:
+            predicate: groups contains configured BESLUTTER_ROLLE
+            args:
+            - ref: $steps.security_groups.result.groups
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+              handler: preHandle
+              lines:
+                start: 17
+                end: 25
+          flow:
+          - id: security_BESLUTTER
+            kind: ACTION
+            action: COMPUTE
+            target: Bind source selected role
+            with: {}
+            result:
+              role:
+                type: BehandlerRolle
+                literal: BESLUTTER
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+              handler: preHandle
+              lines:
+                start: 17
+                end: 25
+        - when:
+            predicate: groups contains configured SAKSBEHANDLER_ROLLE
+            args:
+            - ref: $steps.security_groups.result.groups
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+              handler: preHandle
+              lines:
+                start: 17
+                end: 25
+          flow:
+          - id: security_SAKSBEHANDLER
+            kind: ACTION
+            action: COMPUTE
+            target: Bind source selected role
+            with: {}
+            result:
+              role:
+                type: BehandlerRolle
+                literal: SAKSBEHANDLER
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+              handler: preHandle
+              lines:
+                start: 17
+                end: 25
+        - when:
+            predicate: groups contains configured VEILEDER_ROLLE
+            args:
+            - ref: $steps.security_groups.result.groups
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+              handler: preHandle
+              lines:
+                start: 17
+                end: 25
+          flow:
+          - id: security_VEILEDER
+            kind: ACTION
+            action: COMPUTE
+            target: Bind source selected role
+            with: {}
+            result:
+              role:
+                type: BehandlerRolle
+                literal: VEILEDER
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+              handler: preHandle
+              lines:
+                start: 17
+                end: 25
+        default:
+          flow:
+          - id: security_unknownRole
+            kind: ACTION
+            action: COMPUTE
+            target: Bind source selected role
+            with: {}
+            result:
+              role:
+                type: BehandlerRolle
+                literal: UKJENT
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentRolletilgangFraSikkerhetscontext
+              lines:
+                start: 49
+                end: 69
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+              handler: preHandle
+              lines:
+                start: 17
+                end: 25
+          meaning: No configured role membership
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentRolletilgangFraSikkerhetscontext
+          lines:
+            start: 49
+            end: 69
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle
+          lines:
+            start: 17
+            end: 25
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentRolletilgangFraSikkerhetscontext
+        lines:
+          start: 49
+          end: 69
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: preHandle
+        lines:
+          start: 17
+          end: 25
+    - id: security_selected
+      kind: ACTION
+      action: COMPUTE
+      target: 'Minimum-role merge: SYSTEM on VL; sufficient non-system highest role returns requested VEILEDER; otherwise
+        UKJENT'
+      with: {}
+      result:
+        role:
+          type: BehandlerRolle
+          bindings:
+          - when:
+              predicate: security_system selected then
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+                handler: preHandle
+                lines:
+                  start: 17
+                  end: 25
+            from:
+              ref: $steps.security_systemRole.result.role
+          - when:
+              predicate: security_highest selected BESLUTTER
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+                handler: preHandle
+                lines:
+                  start: 17
+                  end: 25
+            literal: VEILEDER
+          - when:
+              predicate: security_highest selected SAKSBEHANDLER
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+                handler: preHandle
+                lines:
+                  start: 17
+                  end: 25
+            literal: VEILEDER
+          - when:
+              predicate: security_highest selected VEILEDER
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+                handler: preHandle
+                lines:
+                  start: 17
+                  end: 25
+            literal: VEILEDER
+          - when:
+              predicate: security_highest selected default
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentRolletilgangFraSikkerhetscontext
+                lines:
+                  start: 49
+                  end: 69
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+                handler: preHandle
+                lines:
+                  start: 17
+                  end: 25
+            from:
+              ref: $steps.security_unknownRole.result.role
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentRolletilgangFraSikkerhetscontext
+        lines:
+          start: 49
+          end: 69
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: preHandle
+        lines:
+          start: 17
+          end: 25
+    - id: security_denied
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.security_selected.result.role
+        - literal: UKJENT
+      then:
+      - id: security_denialPrincipal
+        kind: ACTION
+        action: COMPUTE
+        target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+        with: {}
+        result:
+          value:
+            type: String
+            bindings:
+            - when:
+                predicate: Acquisition failure branch completed
+                args: []
+              from:
+                ref: $steps.security_denialPrincipalFallback.result.value
+            - when:
+                predicate: Acquisition success and projected null
+                args: []
+              from:
+                ref: $steps.security_denialPrincipalNullValue.result.value
+            - when:
+                predicate: Acquisition success and projected non-null
+                args: []
+              from:
+                ref: $steps.security_denialPrincipalValue.result.value
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentSaksbehandler
+          lines:
+            start: 25
+            end: 31
+        flow:
+        - id: security_denialPrincipalAcquire
+          kind: ACTION
+          action: COMPUTE
+          target: Result.runCatching ONLY holder construction and tokenValidationContext access
+          with: {}
+          result:
+            succeeded:
+              type: Boolean
+              bindings:
+              - when:
+                  predicate: Acquisition body completed normally
+                  args: []
+                literal: true
+              - when:
+                  predicate: Acquisition catch completed
+                  args: []
+                from:
+                  ref: $steps.security_denialPrincipalCaught.result.succeeded
+            context:
+              type: TokenValidationContext
+              availableWhen: Acquisition succeeded only
+              from:
+                ref: $steps.security_denialPrincipalRead.result.context
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler
+            lines:
+              start: 25
+              end: 31
+          flow:
+          - id: security_denialPrincipalRead
+            kind: ACTION
+            action: READ
+            target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+            with: {}
+            result:
+              context:
+                type: TokenValidationContext
+                from:
+                  ref: $steps.security_denialPrincipalReadContext.result.context
+            evidence: &id008
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+            onFailure:
+            - when:
+                predicate: Holder construction or tokenValidationContext access raises Throwable inside acquisition only
+                args: []
+                evidence: *id008
+              handling: PROPAGATE
+              handlerEvidence: *id008
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Acquisition Throwable caught only here; diagnostic retained, helper fallback continues
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures: []
+                effectDisposition: []
+                failureCollections:
+                - *id004
+              control:
+                kind: PROPAGATE_FAILURE
+            flow:
+            - id: security_denialPrincipalReadHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder actual constructor
+              with: {}
+              result:
+                holder:
+                  type: SpringTokenValidationContextHolder
+              evidence: *id008
+              onFailure:
+              - when:
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: []
+                  evidence: *id008
+                handling: PROPAGATE
+                handlerEvidence: *id008
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual operation failure propagates with all already-captured source failures; active source
+                      catch/transaction/advice remain in force
+                  background:
+                    status: UNKNOWN
+                    continuationRefs:
+                    - continuation.satsendring.find-missing-rates
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual holder constructor acquisition failure
+                    step: security_denialPrincipalReadHolder
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id008
+                  failureCollections:
+                  - *id004
+                  effectDisposition: []
+                control:
+                  kind: PROPAGATE_FAILURE
+            - id: security_denialPrincipalReadContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext actual property access
+              with:
+                holder:
+                  ref: $steps.security_denialPrincipalReadHolder.result.holder
+              result:
+                context:
+                  type: TokenValidationContext
+              evidence: *id008
+              onFailure:
+              - when:
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: []
+                  evidence: *id008
+                handling: PROPAGATE
+                handlerEvidence: *id008
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual operation failure propagates with all already-captured source failures; active source
+                      catch/transaction/advice remain in force
+                  background:
+                    status: UNKNOWN
+                    continuationRefs:
+                    - continuation.satsendring.find-missing-rates
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual tokenValidationContext access acquisition failure
+                    step: security_denialPrincipalReadContext
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id008
+                  failureCollections:
+                  - *id004
+                  effectDisposition: []
+                control:
+                  kind: PROPAGATE_FAILURE
+          onFailure:
+          - when:
+              predicate: Throwable escapes acquisition block only
+              args: []
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler
+                lines:
+                  start: 25
+                  end: 31
+            handling: SOURCE_CATCH
+            handlerEvidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Acquisition Throwable caught only here; diagnostic retained, helper fallback continues
+              background:
+                status: NOT_APPLICABLE
+                continuationRefs: []
+              failures: []
+              effectDisposition: []
+              failureCollections:
+              - *id004
+            flow:
+            - id: security_denialPrincipalCaught
+              kind: ACTION
+              action: COMPUTE
+              target: fold.onFailure fallback state; no claim projection
+              with: {}
+              result:
+                succeeded:
+                  type: Boolean
+                  literal: false
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler
+                lines:
+                  start: 25
+                  end: 31
+            control:
+              kind: NEXT
+        - id: security_denialPrincipalProjected
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.security_denialPrincipalAcquire.result.succeeded
+            - literal: true
+          then:
+          - id: security_denialPrincipalProject
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onSuccess getClaims azuread then get NAVident then nullable toString; preserve blank/non-null values
+            with:
+              context:
+                ref: $steps.security_denialPrincipalAcquire.result.context
+            result:
+              nullable:
+                type: String?
+                bindings:
+                - when:
+                    predicate: Raw claim null branch completed
+                    args: []
+                  from:
+                    ref: $steps.security_denialPrincipalProjectNullClaim.result.nullable
+                - when:
+                    predicate: Raw claim nonnull and toString returned
+                    args: []
+                  from:
+                    ref: $steps.security_denialPrincipalProjectText.result.nullable
+            evidence: &id009
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+            onFailure:
+            - when:
+                predicate: Claim lookup/toString/cast throws outside runCatching
+                args: []
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                  handler: hentSaksbehandler
+                  lines:
+                    start: 25
+                    end: 31
+              handling: PROPAGATE
+              handlerEvidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler
+                lines:
+                  start: 25
+                  end: 31
+              result:
+                http:
+                  status: UNKNOWN
+                  bodyPresent: UNKNOWN
+                business:
+                  status: UNKNOWN
+                  code: null
+                  meaning: Projection failure propagates; no acquisition fallback and no helper result
+                background:
+                  status: NOT_APPLICABLE
+                  continuationRefs: []
+                failures: []
+                effectDisposition: []
+                failureCollections:
+                - *id004
+              control:
+                kind: PROPAGATE_FAILURE
+            flow:
+            - id: security_denialPrincipalProjectClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside acquisition runCatching
+              with:
+                context:
+                  ref: $steps.security_denialPrincipalAcquire.result.context
+              result:
+                claims:
+                  type: Claims?
+                  nullable: true
+              evidence: *id009
+              onFailure:
+              - when:
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: []
+                  evidence: *id009
+                handling: PROPAGATE
+                handlerEvidence: *id009
+                result:
+                  http:
+                    status: UNKNOWN
+                    bodyPresent: UNKNOWN
+                  business:
+                    status: UNKNOWN
+                    code: null
+                    meaning: Actual operation failure propagates with all already-captured source failures; active source
+                      catch/transaction/advice remain in force
+                  background:
+                    status: UNKNOWN
+                    continuationRefs:
+                    - continuation.satsendring.find-missing-rates
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual getClaims failure outside acquisition capture
+                    step: security_denialPrincipalProjectClaims
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id009
+                  failureCollections:
+                  - *id004
+                  effectDisposition: []
+                control:
+                  kind: PROPAGATE_FAILURE
+            - id: security_denialPrincipalProjectRaw
+              kind: ACTION
+              action: COMPUTE
+              target: Source safe-navigation raw claim merge
+              with: {}
+              flow:
+              - id: security_denialPrincipalProjectClaimsNull
+                kind: DECISION
+                condition:
+                  eq:
+                  - ref: $steps.security_denialPrincipalProjectClaims.result.claims
+                  - literal: null
+                then:
+                - id: security_denialPrincipalProjectAbsentClaims
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Safe-navigation null claims yields nullable claim; no getter invoked
+                  with: {}
+                  result:
+                    raw:
+                      type: Any?
+                      literal: null
+                  evidence: *id009
+                else:
+                - id: security_denialPrincipalProjectClaim
+                  kind: ACTION
+                  action: READ
+                  target: claims.get exact NAVident claim
+                  with:
+                    claims:
+                      ref: $steps.security_denialPrincipalProjectClaims.result.claims
+                    name:
+                      literal: NAVident
+                  result:
+                    raw:
+                      type: Any?
+                      nullable: true
+                  evidence: *id009
+                  onFailure:
+                  - when:
+                      predicate: This actual source operation throws, not a propagated child error
+                      args: []
+                      evidence: *id009
+                    handling: PROPAGATE
+                    handlerEvidence: *id009
+                    result:
+                      http:
+                        status: UNKNOWN
+                        bodyPresent: UNKNOWN
+                      business:
+                        status: UNKNOWN
+                        code: null
+                        meaning: Actual operation failure propagates with all already-captured source failures; active source
+                          catch/transaction/advice remain in force
+                      background:
+                        status: UNKNOWN
+                        continuationRefs:
+                        - continuation.satsendring.find-missing-rates
+                      failures:
+                      - kind: TECHNICAL
+                        reason: Actual NAVident claim lookup failure outside acquisition capture
+                        step: security_denialPrincipalProjectClaim
+                        exception: Throwable; exact SDK/library type UNKNOWN
+                        propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                        evidence: *id009
+                      failureCollections:
+                      - *id004
+                      effectDisposition: []
+                    control:
+                      kind: PROPAGATE_FAILURE
+                evidence: *id009
+              result:
+                raw:
+                  type: Any?
+                  bindings:
+                  - when:
+                      predicate: Claims absent branch completed
+                      args: []
+                    from:
+                      ref: $steps.security_denialPrincipalProjectAbsentClaims.result.raw
+                  - when:
+                      predicate: Claims present and get completed
+                      args: []
+                    from:
+                      ref: $steps.security_denialPrincipalProjectClaim.result.raw
+              evidence: *id009
+            - id: security_denialPrincipalProjectRawNull
+              kind: DECISION
+              condition:
+                eq:
+                - ref: $steps.security_denialPrincipalProjectRaw.result.raw
+                - literal: null
+              then:
+              - id: security_denialPrincipalProjectNullClaim
+                kind: ACTION
+                action: COMPUTE
+                target: Safe-navigation null raw claim, no toString call
+                with: {}
+                result:
+                  nullable:
+                    type: String?
+                    literal: null
+                evidence: *id009
+              else:
+              - id: security_denialPrincipalProjectText
+                kind: ACTION
+                action: COMPUTE
+                target: Actual nonnull claim.toString; blank/false text preserved
+                with:
+                  raw:
+                    ref: $steps.security_denialPrincipalProjectRaw.result.raw
+                result:
+                  nullable:
+                    type: String?
+                    nullable: true
+                evidence: *id009
+                onFailure:
+                - when:
+                    predicate: This actual source operation throws, not a propagated child error
+                    args: []
+                    evidence: *id009
+                  handling: PROPAGATE
+                  handlerEvidence: *id009
+                  result:
+                    http:
+                      status: UNKNOWN
+                      bodyPresent: UNKNOWN
+                    business:
+                      status: UNKNOWN
+                      code: null
+                      meaning: Actual operation failure propagates with all already-captured source failures; active source
+                        catch/transaction/advice remain in force
+                    background:
+                      status: UNKNOWN
+                      continuationRefs:
+                      - continuation.satsendring.find-missing-rates
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual claim.toString fails outside acquisition capture
+                      step: security_denialPrincipalProjectText
+                      exception: Throwable; exact SDK/library type UNKNOWN
+                      propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                      evidence: *id009
+                    failureCollections:
+                    - *id004
+                    effectDisposition: []
+                  control:
+                    kind: PROPAGATE_FAILURE
+              evidence: *id009
+          - id: security_denialPrincipalNull
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.security_denialPrincipalProject.result.nullable
+              - literal: null
+            then:
+            - id: security_denialPrincipalNullValue
+              kind: ACTION
+              action: COMPUTE
+              target: Normal-null Elvis fallback
+              with: {}
+              result:
+                value:
+                  type: String
+                  literal: VL
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler
+                lines:
+                  start: 25
+                  end: 31
+            else:
+            - id: security_denialPrincipalValue
+              kind: ACTION
+              action: COMPUTE
+              target: Non-null projected value
+              with: {}
+              result:
+                value:
+                  type: String
+                  from:
+                    ref: $steps.security_denialPrincipalProject.result.nullable
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+                handler: hentSaksbehandler
+                lines:
+                  start: 25
+                  end: 31
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+          else:
+          - id: security_denialPrincipalFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Acquisition failure fold.onFailure literal
+            with: {}
+            result:
+              value:
+                type: String
+                literal: VL
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+              handler: hentSaksbehandler
+              lines:
+                start: 25
+                end: 31
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+            handler: hentSaksbehandler
+            lines:
+              start: 25
+              end: 31
+      - id: security_denialLog
+        kind: ACTION
+        action: SYNC_CALL
+        target: Source denial logger then servlet sendError in strict order
+        with:
+          principal:
+            ref: $steps.security_denialPrincipal.result.value
+        result:
+          sent403:
+            type: Boolean
+            literal: true
+        evidence: &id010
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle denial
+          lines:
+            start: 21
+            end: 25
+        flow:
+        - id: security_denialLogInfo
+          kind: ACTION
+          action: SYNC_CALL
+          target: logger.info denial string with independently acquired principal before sendError
+          with:
+            principal:
+              ref: $steps.security_denialPrincipal.result.value
+          result:
+            logged:
+              type: Unit
+          evidence: *id010
+          onFailure:
+          - when:
+              predicate: This actual source operation throws, not a propagated child error
+              args: []
+              evidence: *id010
+            handling: PROPAGATE
+            handlerEvidence: *id010
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+                  remain in force
+              background:
+                status: UNKNOWN
+                continuationRefs:
+                - continuation.satsendring.find-missing-rates
+              failures:
+              - kind: TECHNICAL
+                reason: Actual denial logger call fails before sendError
+                step: security_denialLogInfo
+                exception: Throwable; exact SDK/library type UNKNOWN
+                propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                evidence: *id010
+              failureCollections:
+              - *id004
+              effectDisposition: []
+            control:
+              kind: PROPAGATE_FAILURE
+        - id: security_denialLogSendError
+          kind: ACTION
+          action: SYNC_CALL
+          target: response.sendError SC_FORBIDDEN and source Bruker har ikke tilgang text
+          with:
+            status:
+              literal: 403
+            message:
+              literal: Bruker har ikke tilgang
+          result:
+            sent:
+              type: Unit
+          evidence: *id010
+          onFailure:
+          - when:
+              predicate: This actual source operation throws, not a propagated child error
+              args: []
+              evidence: *id010
+            handling: PROPAGATE
+            handlerEvidence: *id010
+            result:
+              http:
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+                  remain in force
+              background:
+                status: UNKNOWN
+                continuationRefs:
+                - continuation.satsendring.find-missing-rates
+              failures:
+              - kind: TECHNICAL
+                reason: Actual sendError fails after denial logger returned; partial servlet response UNKNOWN
+                step: security_denialLogSendError
+                exception: Throwable; exact SDK/library type UNKNOWN
+                propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                evidence: *id010
+              failureCollections:
+              - *id004
+              effectDisposition: []
+            control:
+              kind: PROPAGATE_FAILURE
+        onFailure: []
+      - id: security_reject
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: UNKNOWN
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: preHandle sends 403 then returns false; handler and remote call do not run
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          effectDisposition: []
+          failureCollections:
+          - *id004
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentRolletilgangFraSikkerhetscontext
+          lines:
+            start: 49
+            end: 69
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle
+          lines:
+            start: 17
+            end: 25
+      else:
+      - id: security_superPreHandle
+        kind: ACTION
+        action: SYNC_CALL
+        target: HandlerInterceptor.super.preHandle actual source call; default implementation/SDK behavior UNKNOWN
+        with: {}
+        result:
+          allowed:
+            type: Boolean
+        evidence: &id011
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle super
+          lines:
+            start: 17
+            end: 20
+        onFailure:
+        - when:
+            predicate: This actual source operation throws, not a propagated child error
+            args: []
+            evidence: *id011
+          handling: PROPAGATE
+          handlerEvidence: *id011
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+                remain in force
+            background:
+              status: UNKNOWN
+              continuationRefs:
+              - continuation.satsendring.find-missing-rates
+            failures:
+            - kind: TECHNICAL
+              reason: Actual source SYNC_CALL operation failed at security_superPreHandle
+              step: security_superPreHandle
+              exception: Throwable; exact SDK/library type UNKNOWN
+              propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+              evidence: *id011
+            failureCollections:
+            - *id004
+            effectDisposition: []
+          control:
+            kind: PROPAGATE_FAILURE
+      - id: security_superGate
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.security_superPreHandle.result.allowed
+          - literal: false
+        then:
+        - id: security_superStopped
+          kind: END
+          result:
+            http:
+              status: UNKNOWN
+              bodyPresent: UNKNOWN
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Superclass returned false; source handler gate stops, no source-defined 403 sendError in this branch
+            background:
+              status: NOT_APPLICABLE
+              continuationRefs: []
+            failures: []
+            effectDisposition: []
+            failureCollections:
+            - *id004
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+            handler: preHandle super
+            lines:
+              start: 17
+              end: 20
+        else: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle super
+          lines:
+            start: 17
+            end: 20
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentRolletilgangFraSikkerhetscontext
+        lines:
+          start: 49
+          end: 69
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+        handler: preHandle
+        lines:
+          start: 17
+          end: 25
+    result:
+      allowed:
+        type: Boolean
+        literal: true
+        availableWhen: Source non-denied branch and superclass true completed; false branch ended root
+  - id: callId
+    kind: ACTION
+    action: COMPUTE
+    target: UUID.randomUUID().toString()
+    with: *id012
+    evidence: *id002
+    result:
+      id: String UUID
+    onFailure:
+    - when:
+        predicate: This actual source operation throws, not a propagated child error
+        args: []
+        evidence: *id002
+      handling: PROPAGATE
+      handlerEvidence: *id002
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+            remain in force
+        background:
+          status: UNKNOWN
+          continuationRefs:
+          - continuation.satsendring.find-missing-rates
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source COMPUTE operation failed at callId
+          step: callId
+          exception: Throwable; exact SDK/library type UNKNOWN
+          propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+          evidence: *id002
+        failureCollections:
+        - *id004
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: diagnosticScope
+    kind: ACTION
+    action: COMPUTE
+    target: Construct CoroutineScope(SupervisorJob()) before launch; no request principal/context or transaction capture
+    with: {}
+    result:
+      scope:
+        type: CoroutineScope
+    evidence: *id002
+    onFailure:
+    - when:
+        predicate: This actual source operation throws, not a propagated child error
+        args: []
+        evidence: *id002
+      handling: PROPAGATE
+      handlerEvidence: *id002
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+            remain in force
+        background:
+          status: UNKNOWN
+          continuationRefs:
+          - continuation.satsendring.find-missing-rates
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source COMPUTE operation failed at diagnosticScope
+          step: diagnosticScope
+          exception: Throwable; exact SDK/library type UNKNOWN
+          propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+          evidence: *id002
+        failureCollections:
+        - *id004
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: launch
+    kind: ASYNC_SCHEDULE
+    continuationRef: continuation.satsendring.find-missing-rates
+    with: &id015
+      callId:
+        ref: $steps.callId.result.id
+      scope:
+        ref: $steps.diagnosticScope.result.scope
+    mechanism: CoroutineScope(SupervisorJob()).launch
+    durability: IN_MEMORY
+    schedulePoint: Coroutine launch before response; no join
+    activation: Runtime dispatcher; may already start/finish/fail before response
+    asyncEffects:
+    - id: diagnosticCoroutine
+      target: continuation.satsendring.find-missing-rates
+      action: LAUNCH
+      when: Handler reaches launch
+      status: STARTED_OR_SCHEDULED_UNKNOWN
+      evidence: *id002
+    evidence: *id002
+    result:
+      job:
+        type: Job
+        availableWhen: launch returned normally; coroutine outcome is independent
+    onFailure:
+    - when:
+        predicate: This actual source operation throws, not a propagated child error
+        args: []
+        evidence: *id002
+      handling: PROPAGATE
+      handlerEvidence: *id002
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+            remain in force
+        background:
+          status: UNKNOWN
+          continuationRefs:
+          - continuation.satsendring.find-missing-rates
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source ASYNC_SCHEDULE operation failed at launch
+          step: launch
+          exception: Throwable; exact SDK/library type UNKNOWN
+          propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+          evidence: *id002
+        failureCollections:
+        - *id004
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: diagnosticResponse
+    kind: ACTION
+    action: COMPUTE
+    target: Construct Pair with literal callId first and generated UUID second, then ResponseEntity.ok; no await or worker
+      result read
+    with:
+      first:
+        literal: callId
+      second:
+        ref: $steps.callId.result.id
+    result:
+      body:
+        type: Pair<String,String>
+        first:
+          literal: callId
+        second:
+          ref: $steps.callId.result.id
+    evidence: *id002
+    onFailure:
+    - when:
+        predicate: This actual source operation throws, not a propagated child error
+        args: []
+        evidence: *id002
+      handling: PROPAGATE
+      handlerEvidence: *id002
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: UNKNOWN
+        business:
+          status: UNKNOWN
+          code: null
+          meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+            remain in force
+        background:
+          status: UNKNOWN
+          continuationRefs:
+          - continuation.satsendring.find-missing-rates
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source COMPUTE operation failed at diagnosticResponse
+          step: diagnosticResponse
+          exception: Throwable; exact SDK/library type UNKNOWN
+          propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+          evidence: *id002
+        failureCollections:
+        - *id004
+        effectDisposition: []
+      control:
+        kind: PROPAGATE_FAILURE
+  - id: response
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        code: null
+        meaning: Return Pair(callId,UUID), not scan output
+      background:
+        status: SCHEDULED
+        continuationRefs:
+        - continuation.satsendring.find-missing-rates
+      failures: []
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.satsendring-controller.finn-saker-uten-siste-sats
+          effectId: diagnosticCoroutine
+          iterations: []
+        sourceStep: launch
+        evidence: *id002
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+          boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        state: RETAINED
+        when:
+          predicate: Normal HTTP END after launch returned normally; actual execution may be scheduled/running/completed/failed
+            independently
+          args:
+          - ref: $steps.launch.result.job
+          evidence: *id002
+        reason: Issued in-memory launch is retained; no database durability, join, cancellation, or scan-success promise
+      failureCollections:
+      - *id004
+  collect:
+    sourceFailures:
+      type: FailureCollection
+      sources:
+      - security_principalReadHolder
+      - security_principalReadContext
+      - security_principalProjectClaims
+      - security_principalProjectClaim
+      - security_principalProjectText
+      - security_groupsReadHolder
+      - security_groupsReadContext
+      - security_groupsProjectClaims
+      - security_groupsProjectClaim
+      - security_groupsProjectCast
+      - security_denialPrincipalReadHolder
+      - security_denialPrincipalReadContext
+      - security_denialPrincipalProjectClaims
+      - security_denialPrincipalProjectClaim
+      - security_denialPrincipalProjectText
+      - security_denialLogInfo
+      - security_denialLogSendError
+      - security_superPreHandle
+      - callId
+      - diagnosticScope
+      - launch
+      - diagnosticResponse
+      availability: REACHED_PREFIX
+  result:
+    sourceFailures:
+      type: FailureCollection
+      nullable: false
+      availability: REACHED_PREFIX
+  evidence: &id013
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+    handler: SatsendringController.finnSakerUtenSisteSats
+    lines: *id001
+  onFailure:
+  - when:
+      predicate: Unmatched actual child failure escapes source handlers and transaction boundaries
+      args: []
+      evidence: *id013
+    handling: PROPAGATE
+    handlerEvidence: *id013
+    result:
+      http:
+        status: UNKNOWN
+        bodyPresent: UNKNOWN
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Unhandled actual source failure; prior caught acquisition diagnostics retained; exact framework/wire outcome
+          remains bounded
+      background:
+        status: UNKNOWN
+        continuationRefs:
+        - continuation.satsendring.find-missing-rates
+      failures: []
+      failureCollections:
+      - *id004
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.satsendring-controller.finn-saker-uten-siste-sats
+          effectId: diagnosticCoroutine
+          iterations: []
+        sourceStep: launch
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+          handler: SatsendringController.finnSakerUtenSisteSats
+          lines:
+            start: 99
+            end: 106
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+          boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        state: NOT_EXECUTED
+        when:
+          predicate: This selected actual effect producer was not entered on this path
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+            handler: SatsendringController.finnSakerUtenSisteSats
+            lines:
+              start: 99
+              end: 106
+        reason: Prior source failure/branch terminates before the effect producer; no unstarted effect instance invented
+      - effectRef:
+          definitionRef: op.http.satsendring-controller.finn-saker-uten-siste-sats
+          effectId: diagnosticCoroutine
+          iterations: []
+        sourceStep: launch
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+          handler: SatsendringController.finnSakerUtenSisteSats
+          lines:
+            start: 99
+            end: 106
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+          boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        state: UNKNOWN
+        when:
+          predicate: launch actual call entered but did not return normally; partially issued current operation unknown
+          args: []
+          evidence: &id014
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+            handler: SatsendringController.finnSakerUtenSisteSats
+            lines: *id001
+        reason: Current operation failure is distinct from prior reached effects; source transaction/engine rules retained,
+          no fabricated rollback
+      - effectRef:
+          definitionRef: op.http.satsendring-controller.finn-saker-uten-siste-sats
+          effectId: diagnosticCoroutine
+          iterations: []
+        sourceStep: launch
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+          handler: SatsendringController.finnSakerUtenSisteSats
+          lines:
+            start: 99
+            end: 106
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+          boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        state: RETAINED
+        when:
+          predicate: launch actual call returned normally before a later source response failure; original observation/launch
+            already issued
+          args: []
+          evidence: *id014
+        reason: Later local response failure cannot undo this already-issued external observation or in-memory launch
+    control:
+      kind: PROPAGATE_FAILURE
+continuations:
+- id: scan
+  definitionRef: endpoint-facts/continuations/continuation.satsendring.find-missing-rates.yaml
+  with: *id015
+transaction:
+  scope: Detached coroutine independent of HTTP; no cross-thread propagation
+  evidence:
+  - *id016
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+    lines:
+      start: 21
+      end: 24
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-1.yaml#/records/12
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-29'
+    evidence: reviews/stage-2-batch-1.yaml#/records/12
+    scope: 'Current controller and continuation source reconcile the interceptor gate, UUID/callId construction, detached coroutine launch, returned Pair binding and independent worker path across all nine Stage 2 scopes. Launch and later response failures preserve distinct effect prefixes. Shared captured-context failure retention is source-rechecked; unresolved Pair serialization, deployed proxy/coroutine activation, cancellation and worker outcome remain bounded use limits.'
+unresolved:
+- id: SATS_WIRE
+  question: External Ressurs or Kotlin Pair full wire representation unavailable
+  evidenceBoundary: Controller constructors/return type known, dependencies absent
+  blocking: true
+  scope: Downstream payload JSON binding
+  next: Pinned serializer or wire contract
+  status: OPEN
+- id: SATS_RUNTIME
+  question: Proxy/coroutine config and concurrent database observation unknown
+  evidenceBoundary: Source flow and rate constants traced
+  blocking: false
+  scope: No guarantee stable scan snapshot or HTTP-linked coroutine cancellation
+  next: Runtime evidence
+  status: OPEN

@@ -1,0 +1,94 @@
+evidenceId: SHARED_TREATMENT_THEME
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope: BehandlingstemaService entire source and utils; caller provides overrides/manual flag
+entry:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt
+  handler: oppdaterBehandlingstema
+  lines:
+    start: 31
+    end: 96
+transaction:
+  annotation: jakarta.transaction.Transactional
+  boundary: Injected public invocation; REQUIRED if standard proxy. Automatic early return still exits advice. Same-bean
+    calls not independently proxied.
+  rollback: Actual dependency runtime unknown; standard uncaught RuntimeException rollback, caught remote result
+    may differ; HTTP response construction later is outside successful service commit
+orderedFacts:
+- order: 1
+  condition: behandling.skalBehandlesAutomatisk
+  then: Return identical treatment before missing-manual-values guard and all read/write callbacks
+  else: Continue
+- order: 2
+  condition: manueltOppdatert && (overstyrtKategori==null ||overstyrtUnderkategori==null)
+  then: FunksjonellFeil; no later callbacks
+- order: 3
+  action: Evaluate running category, then current category, THEN bestemKategori; even nonnull override does not
+    short circuit those argument evaluations
+  rules: Override wins; else running EØS wins; else higher running/current or NASJONAL
+- order: 4
+  action: Running subcategory then current subcategory, THEN bestemUnderkategori
+  rules: Running UTVIDET wins even over ORDINÆR override; else override/current/ORDINÆR
+- order: 5
+  condition: Either new field differs
+  then: Mutate fields; lagreEllerOppdater (save THEN synchronous stats); patch tasks; if manual save changed-theme
+    log; return saved
+  else: Return unchanged; no save/event/task/log
+- order: 6
+  action: patchOppgaverForBehandling reads unfinished DbOppgave, sequential per-item gsakId.toLong -> remote GET;
+    status FERDIGSTILT -> local erFerdigstilt=true/saveAndFlush; otherwise invoke copy callback
+  callback: When remote theme or type differs return copied source task with new theme/type; equal ->null ->no PATCH.
+    FEILREGISTRERT is not treated as FERDIGSTILT here.
+  failure: GET/conversion/PATCH/flush error abort current and remaining items; previous remote changes retained
+    or unknown, local effects actual tx rules
+queries:
+  runningCategory: Latest closed non-dismissed max active timestamp else NASJONAL. Eligibility timelines wrapper
+    catches NPE only; child own timeline (before applicant combine) current month any EØS->EØS else NASJONAL.
+  currentCategory: Active open treatment absent ->NASJONAL; active assessment absent ->existing treatment category;
+    else rows lastChangedTreatment==current and any EØS =>EØS elseNASJONAL
+  runningSubcategory: Latest closed non-dismissed absent ->null; grant any typeUTVIDET && stønadTom>YearMonth.now
+    ->UTVIDET elseORDINÆR (does not test fom)
+  currentSubcategory: Active open absent->ORDINÆR; active assessment contains UTVIDET_BARNETRYGD row lastChangedTreatment==current
+    ->UTVIDET elseORDINÆR
+sourceEvidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt
+  handler: oppdaterBehandlingstema
+  lines:
+    start: 31
+    end: 96
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaUtils.kt
+  handler: BehandlingstemaUtils
+  lines:
+    start: 1
+    end: 96
+- path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+  handler: patchOppgaverForBehandling
+  lines:
+    start: 169
+    end: 181
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+  handler: lagreEllerOppdater
+  lines:
+    start: 15
+    end: 22
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+  handler: tilOppgaveBehandlingTema
+  lines:
+    start: 296
+    end: 356
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+  handler: tilOppgavebehandlingType
+  lines:
+    start: 426
+    end: 432
+evidenceRefs:
+- reviews/stage-1-shared-statistics.yaml
+- reviews/stage-1-shared-eligibility-timelines.yaml
+checks:
+- Automatic skips manual guard
+- Override does not skip eager arguments
+- Running UTVIDET beats override
+- Empty task loop/no patch on equal fields
+- GET/PATCH/flush mid-loop failure preserves prior remote uncertainty
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

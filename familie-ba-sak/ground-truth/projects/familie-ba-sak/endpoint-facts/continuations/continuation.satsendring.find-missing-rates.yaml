@@ -1,0 +1,1582 @@
+dslVersion: 0.2.0
+kind: Continuation
+id: continuation.satsendring.find-missing-rates
+purpose: Detached in-memory coroutine scans running cases by 10000-row slices, evaluates latest rates in parallel per slice,
+  logs missing case IDs; no API query/result storage.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+  handler: SatsendringService
+  lines:
+    start: 31
+    end: 59
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: CoroutineScope(SupervisorJob()).launch
+  durability: IN_MEMORY
+  executionId: callId UUID; coroutine/job ID not persisted
+  correlation:
+  - callId
+  activation: Launch occurs before HTTP response; may run/fail before/after response, no join
+inputs:
+- id: callId
+  type: String UUID
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Binds HTTP-generated correlation only; no request auth context binding
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringController.kt
+    handler: SatsendringController
+    lines:
+      start: 98
+      end: 106
+outputs:
+- id: missing
+  type: Log chunks of up to1000 IDs only
+  nullable: false
+  availableWhen: Entire scan completes
+  semantics: No persisted result or follow-up endpoint output established
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: SatsendringService
+    lines:
+      start: 55
+      end: 58
+  binding:
+    ref: $steps.logResult.result.missing
+flow:
+- id: setContext
+  kind: ACTION
+  action: COMPUTE
+  target: MDC.put(callId); initialize missing list
+  with:
+    callId:
+      ref: $continuation.inputs.callId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: SatsendringService
+    lines:
+      start: 31
+      end: 35
+  result:
+    initialMissing:
+      type: List<Long>
+      literal: []
+- id: firstPage
+  kind: ACTION
+  action: READ
+  target: 'finnLøpendeFagsaker(PageRequest.of(0,10000)): running nonarchived case IDs, no explicit order'
+  with:
+    page:
+      literal: 0
+    size:
+      literal: 10000
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakRepository.kt
+    handler: FagsakRepository
+    lines:
+      start: 48
+      end: 50
+  result:
+    slice: Slice<Long>
+- id: cases
+  kind: LOOP
+  over:
+    transform: FirstSliceContentSnapshot
+    args:
+    - ref: $steps.firstPage.result.slice
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+      handler: SatsendringService
+      lines:
+        start: 31
+        end: 54
+  item: fagsakId
+  index: index
+  mode: PARALLEL
+  body:
+  - id: scanLatest
+    kind: ACTION
+    action: READ
+    target: finnBehandlinger(nonarchived case) then filter four dismissed results and status AVSLUTTET; maxByOrNull activated
+      time; active flag not filtered
+    with:
+      fagsakId:
+        ref: $loop.cases.item
+    evidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+      handler: BehandlingHentOgPersisterService
+      lines:
+        start: 80
+        end: 95
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+      handler: Behandling
+      lines:
+        start: 172
+        end: 176
+    result:
+      latest: Nullable Behandling
+  - id: scanNoTreatment
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.scanLatest.result.latest
+      - literal: null
+    then:
+    - id: scanTrueWithoutTreatment
+      kind: ACTION
+      action: COMPUTE
+      target: updated=true; short-circuit || skips andeler and rate checks
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+        handler: SatsendringService
+        lines:
+          start: 25
+          end: 28
+      result:
+        updated:
+          type: Boolean
+          literal: true
+    else:
+    - id: scanReadTx
+      kind: TRANSACTION
+      manager: UNKNOWN default
+      propagation: REQUIRED declared default, cross-bean proxy activation UNKNOWN
+      scope: finnAndelerTilkjentYtelseMedEndreteUtbetalinger only
+      begin: Service proxy entry
+      commit: Normal read return; no source writes
+      rollback: Configured rules if database/getter computation fails
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+        handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+        lines:
+          start: 21
+          end: 24
+      body:
+      - id: scanReadAndeler
+        kind: ACTION
+        action: READ
+        target: AndelRepository.finnAndelerTilkjentYtelseForBehandling; EndretUtbetalingAndelRepository.findByBehandlingId,
+          in this order
+        with:
+          behandlingId:
+            transform: SelectedTreatmentId
+            args:
+            - ref: $steps.scanLatest.result.latest
+            evidence: *id001
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+          lines:
+            start: 47
+            end: 51
+        result:
+          andeler: List<AndelTilkjentYtelse>
+          changes: List<EndretUtbetalingAndel>
+      - id: scanDecorate
+        kind: LOOP
+        over:
+          ref: $steps.scanReadAndeler.result.andeler
+        item: andel
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: scanChanges
+          kind: LOOP
+          over:
+            ref: $steps.scanReadAndeler.result.changes
+          item: change
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: scanOverlap
+            kind: DECISION
+            condition:
+              predicate: andel.actor==change.person?.actor && change.fom!=null && change.tom!=null, short-circuit left-to-right
+              args:
+              - ref: $loop.scanDecorate.item
+              - ref: $loop.scanChanges.item
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                lines:
+                  start: 86
+                  end: 93
+            then:
+            - id: scanOverlapMissingFields
+              kind: DECISION
+              condition:
+                predicate: 'change.manglerObligatoriskFelt(): person==null OR prosent==null OR fom==null OR tom==null OR årsak==null
+                  OR søknadstidspunkt==null OR begrunnelse==null OR begrunnelse.isEmpty(); short-circuit in source order'
+                args:
+                - ref: $loop.scanChanges.item
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                  handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                  lines:
+                    start: 82
+                    end: 116
+              then:
+              - id: scanOverlapMissingFailure
+                kind: END
+                raise:
+                  exception: FunksjonellFeil
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                    handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                    lines:
+                      start: 82
+                      end: 116
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: BUSINESS_FAILURE
+                    code: null
+                    meaning: Incomplete change while constructing .periode
+                  background:
+                    status: FAILED
+                    continuationRefs: []
+                  failures:
+                  - kind: BUSINESS
+                    reason: Incomplete change while constructing .periode
+                    step: scanOverlapMissingFailure
+                    exception: FunksjonellFeil
+                    propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback rules
+                      then advice if HTTP
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                      handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                      lines:
+                        start: 82
+                        end: 116
+                  effectDisposition: []
+              else: []
+              merge: Next sibling on selected branch normal completion
+            - id: scanOverlapReversed
+              kind: DECISION
+              condition:
+                predicate: change.fom > change.tom
+                args:
+                - ref: $loop.scanChanges.item
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                  handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                  lines:
+                    start: 82
+                    end: 116
+              then:
+              - id: scanOverlapDateFailure
+                kind: END
+                raise:
+                  exception: FunksjonellFeil
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                    handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                    lines:
+                      start: 82
+                      end: 116
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: BUSINESS_FAILURE
+                    code: null
+                    meaning: Change from month later than to month
+                  background:
+                    status: FAILED
+                    continuationRefs: []
+                  failures:
+                  - kind: BUSINESS
+                    reason: Change from month later than to month
+                    step: scanOverlapDateFailure
+                    exception: FunksjonellFeil
+                    propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback rules
+                      then advice if HTTP
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                      handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                      lines:
+                        start: 82
+                        end: 116
+                  effectDisposition: []
+              else: []
+              merge: Next sibling on selected branch normal completion
+            - id: scanOverlapMissingAgreement
+              kind: DECISION
+              condition:
+                predicate: change.årsak==DELT_BOSTED && change.avtaletidspunktDeltBosted==null
+                args:
+                - ref: $loop.scanChanges.item
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                  handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                  lines:
+                    start: 82
+                    end: 116
+              then:
+              - id: scanOverlapAgreementFailure
+                kind: END
+                raise:
+                  exception: FunksjonellFeil
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                    handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                    lines:
+                      start: 82
+                      end: 116
+                result:
+                  http:
+                    status: NOT_APPLICABLE
+                    bodyPresent: NOT_APPLICABLE
+                  business:
+                    status: BUSINESS_FAILURE
+                    code: null
+                    meaning: Shared-residence change has no agreement date
+                  background:
+                    status: FAILED
+                    continuationRefs: []
+                  failures:
+                  - kind: BUSINESS
+                    reason: Shared-residence change has no agreement date
+                    step: scanOverlapAgreementFailure
+                    exception: FunksjonellFeil
+                    propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback rules
+                      then advice if HTTP
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                      handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                      lines:
+                        start: 82
+                        end: 116
+                  effectDisposition: []
+              else: []
+              merge: Next sibling on selected branch normal completion
+            - id: scanOverlapIntervals
+              kind: DECISION
+              condition:
+                predicate: 'MånedPeriode intervals overlap inclusive: change contains andel.fom OR change contains andel.tom
+                  OR andel contains change.fom OR andel contains change.tom; left-to-right'
+                args:
+                - ref: $loop.scanDecorate.item
+                - ref: $loop.scanChanges.item
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                  handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                  lines:
+                    start: 82
+                    end: 116
+              then:
+              - id: scanIncludeChange
+                kind: ACTION
+                action: COMPUTE
+                target: Include in andel's change collection
+                with:
+                  change:
+                    ref: $loop.scanChanges.item
+                evidence: &id003
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                  handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                  lines:
+                    start: 66
+                    end: 73
+                result:
+                  change:
+                    type: EndretUtbetalingAndel
+                    from:
+                      ref: $loop.scanChanges.item
+              else: []
+              merge: Next sibling on selected branch normal completion
+            else: []
+            merge: Next sibling on normal branch completion
+            validationEscape: .periode getter failures escape this method; no utenAndelerVedValideringsfeil wrapper exists
+              on finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+          onEmpty:
+            flow: []
+            meaning: Decorated andel with empty changes
+          exit:
+            normal: Exhaust collection then continue next sibling
+            early: None unless body explicitly terminates
+          onItemFailure:
+            handling: PROPAGATE
+            completed: In-memory partial values not returned; retain any already sent remote requests
+            remaining: Not executed
+            localPersistence: No writes in this loop
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+            lines:
+              start: 66
+              end: 93
+          collect:
+            included: &id002
+              value:
+                ref: $steps.scanIncludeChange.result.change
+              when:
+                predicate: Current pair selected overlap true and IncludeChange completed
+                args:
+                - ref: $loop.scanChanges.item
+              ordering: Stored change encounter order; duplicates retained
+              failure: No completed list on escaping getter failure
+          result:
+            included:
+              type: List<EndretUtbetalingAndel>
+              collectionBinding: *id002
+        - id: scanWrapper
+          kind: ACTION
+          action: COMPUTE
+          target: Construct wrapper with original share and completed filtered changes; delegates period/type/percent/sats
+            to original
+          with:
+            andel:
+              ref: $loop.scanDecorate.item
+            changes:
+              ref: $steps.scanChanges.result.included
+          result:
+            wrapper:
+              type: AndelTilkjentYtelseMedEndreteUtbetalinger
+              transform: ShareWrapper
+              args:
+              - ref: $loop.scanDecorate.item
+              - ref: $steps.scanChanges.result.included
+          evidence: *id003
+        onEmpty:
+          flow: []
+          meaning: Empty input -> empty output, no item effects
+        exit:
+          normal: Exhaust collection then continue next sibling
+          early: None unless body explicitly terminates
+        onItemFailure:
+          handling: PROPAGATE
+          completed: In-memory partial values not returned; retain any already sent remote requests
+          remaining: Not executed
+          localPersistence: No writes in this loop
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+          lines:
+            start: 58
+            end: 73
+        collect:
+          decorated: &id004
+            value:
+              ref: $steps.scanWrapper.result.wrapper
+            ordering: Original andeler query order
+            failure: No partial list returned
+        result:
+          decorated:
+            type: List<AndelTilkjentYtelseMedEndreteUtbetalinger>
+            nullable: false
+            collectionBinding: *id004
+      readOnly: false
+      runtime: Injected default REQUIRED proxy; no source outer transaction, actual thread/ambient/proxy/manager UNKNOWN.
+        Commit call precedes rate comparisons; no independent REQUIRES_NEW declaration.
+    - id: scanInitialTrue
+      kind: ACTION
+      action: COMPUTE
+      target: Initialize all-rate-types accumulator=true
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+        handler: SatsendringUtil
+        lines:
+          start: 10
+          end: 13
+      result:
+        updated:
+          type: Boolean
+          literal: true
+    - id: scanRateTypes
+      kind: LOOP
+      over:
+        literal:
+        - ORBA
+        - SMA
+        - TILLEGG_ORBA
+        - UTVIDET_BARNETRYGD
+      item: satsType
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: scanLatestRate
+        kind: ACTION
+        action: COMPUTE
+        target: SatsService.finnAlleSatserFor(type).maxBy(gyldigTom); fixed table filtered by SatsTidspunkt.senesteSatsTidspunkt
+          (LocalDate.MAX default), override later tom to MAX
+        with:
+          satsType:
+            ref: $loop.scanRateTypes.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/SatsService.kt
+          handler: SatsService
+          lines:
+            start: 26
+            end: 85
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/Sats.kt
+          handler: Sats
+          lines:
+            start: 13
+            end: 27
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+          handler: AndelTilkjentYtelse
+          lines:
+            start: 261
+            end: 265
+        rates: Default latest July2023 ORBA1310 SMA696 TILLEGG_ORBA1766 UTVIDET2516; no online latest-rate lookup
+        result:
+          rate:
+            type: Sats
+      - id: scanCandidates
+        kind: ACTION
+        action: COMPUTE
+        target: 'Eager filters in order: tom>=latest rate fom month; benefit type matches; prosent!=BigDecimal.ZERO. Empty
+          ->all true'
+        with:
+          andeler:
+            ref: $steps.scanDecorate.result.decorated
+          satsType:
+            ref: $loop.scanRateTypes.item
+          latestRate:
+            ref: $steps.scanLatestRate.result.rate
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+          handler: SatsendringUtil
+          lines:
+            start: 15
+            end: 29
+        result:
+          candidates:
+            type: List<AndelTilkjentYtelseMedEndreteUtbetalinger>
+            nullable: false
+      - id: scanRateAndeler
+        kind: LOOP
+        over:
+          ref: $steps.scanCandidates.result.candidates
+        item: andel
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: scanAnyLatest
+          kind: ACTION
+          action: COMPUTE
+          target: 'any matching benefit rate amount: ordinary ORBA or TILLEGG_ORBA; small SMA; extended UTVIDET; any short-circuits
+            on first match, empty=false'
+          with:
+            andel:
+              ref: $loop.scanRateAndeler.item
+            satsType:
+              ref: $loop.scanRateTypes.item
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+            handler: SatsendringUtil
+            lines:
+              start: 26
+              end: 29
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+            handler: AndelTilkjentYtelse
+            lines:
+              start: 261
+              end: 265
+          result:
+            matches: Boolean
+        - id: scanRateMatches
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.scanAnyLatest.result.matches
+            - literal: true
+          then: []
+          else:
+          - id: scanFalseAndBreak
+            kind: ACTION
+            action: COMPUTE
+            target: Set updated=false; short-circuit inner all and outer all, skip remaining andeler/rate types
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+              handler: SatsendringUtil
+              lines:
+                start: 10
+                end: 29
+            control:
+              kind: BREAK
+              target: scanRateTypes
+            result:
+              updated:
+                type: Boolean
+                literal: false
+          merge: Next sibling on normal branch completion
+        onEmpty:
+          flow: []
+          meaning: Empty input -> empty output, no item effects
+        exit:
+          normal: Exhaust collection then continue next sibling
+          early: None unless body explicitly terminates
+        onItemFailure:
+          handling: PROPAGATE
+          completed: In-memory partial values not returned; retain any already sent remote requests
+          remaining: Not executed
+          localPersistence: No writes in this loop
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+          handler: SatsendringUtil
+          lines:
+            start: 23
+            end: 29
+      onEmpty:
+        flow: []
+        meaning: No rate types after filter -> true (current enum has four)
+      exit:
+        normal: All candidates for all types matched ->true
+        early: First unmatched andel ->false, break outer rateTypes
+      onItemFailure:
+        handling: PROPAGATE
+        completed: In-memory partial values not returned; retain any already sent remote requests
+        remaining: Not executed
+        localPersistence: No writes in this loop
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+        handler: SatsendringUtil
+        lines:
+          start: 10
+          end: 29
+      collect:
+        failures: &id005
+          value:
+            literal: false
+          when:
+            predicate: FalseAndBreak executed in current rate-type iteration, before its explicit BREAK
+            args: []
+          onBreak: Include this emitted false before unwinding nested all and outer all
+          ordering: At most one source false; absent on normal exhaustion
+          failure: No success Boolean on uncaught exception
+      result:
+        failures:
+          type: List<Boolean>
+          collectionBinding: *id005
+    merge: Next sibling on normal branch completion
+  - id: scanResult
+    kind: ACTION
+    action: COMPUTE
+    target: Merge selected branch updated Boolean
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+      handler: SatsendringService
+      lines:
+        start: 21
+        end: 29
+    result:
+      updated:
+        type: Boolean
+        bindings:
+        - when:
+            predicate: NoTreatment selected then normally
+            args: []
+          from:
+            ref: $steps.scanTrueWithoutTreatment.result.updated
+        - when:
+            predicate: NoTreatment selected else and RateTypes exited normally or by source false BREAK
+            args: []
+          transform: NoFalseRateEmission
+          args:
+          - ref: $steps.scanRateTypes.result.failures
+  onEmpty:
+    flow: []
+    meaning: Empty input -> empty output, no item effects
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: None unless body explicitly terminates
+  onItemFailure:
+    handling: PROPAGATE; no source per-item catch
+    completed: Read-only source work; sibling reads may have occurred or still be running
+    remaining: Unstarted iterations may be skipped; do not assert all cancelled
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: SatsendringService
+    lines:
+      start: 31
+      end: 54
+  maxConcurrency: UNKNOWN common pool/runtime
+  await: parallelStream terminal collect waits for completion or failure; siblings may already be running on failure
+  ordering: collect toList preserves stream encounter ordering; SQL no ORDER BY; completion order not imposed
+  cancellation: No explicit cancellation/compensation
+  collect:
+    missing: &id006
+      value:
+        ref: $loop.cases.item
+      ordering: Stream encounter order
+      failure: No complete list logged on abort
+      when:
+        eq:
+        - ref: $steps.scanResult.result.updated
+        - literal: false
+  result:
+    missing:
+      type: List<Long>
+      nullable: false
+      collectionBinding: *id006
+- id: pages
+  kind: LOOP
+  over:
+    transform: AdvanceWhileCurrentSliceHasNext
+    args:
+    - ref: $steps.firstPage.result.slice
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+      handler: SatsendringService
+      lines:
+        start: 44
+        end: 54
+  item: slice
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: nextPage
+    kind: ACTION
+    action: READ
+    target: Read slice.nextPageable and replace current slice
+    with:
+      currentSlice:
+        ref: $loop.pages.item
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+      handler: SatsendringService
+      lines:
+        start: 44
+        end: 53
+    result:
+      slice:
+        type: Slice<Long>
+        nullable: false
+  - id: nextCases
+    kind: LOOP
+    over:
+      transform: NextSliceContentSnapshot
+      args:
+      - ref: $steps.nextPage.result.slice
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+        handler: SatsendringService
+        lines:
+          start: 31
+          end: 54
+    item: fagsakId
+    index: index
+    mode: PARALLEL
+    body:
+    - id: nextScanLatest
+      kind: ACTION
+      action: READ
+      target: finnBehandlinger(nonarchived case) then filter four dismissed results and status AVSLUTTET; maxByOrNull activated
+        time; active flag not filtered
+      with:
+        fagsakId:
+          ref: $loop.nextCases.item
+      evidence: &id007
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+        handler: BehandlingHentOgPersisterService
+        lines:
+          start: 80
+          end: 95
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt
+        handler: Behandling
+        lines:
+          start: 172
+          end: 176
+      result:
+        latest: Nullable Behandling
+    - id: nextScanNoTreatment
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.nextScanLatest.result.latest
+        - literal: null
+      then:
+      - id: nextScanTrueWithoutTreatment
+        kind: ACTION
+        action: COMPUTE
+        target: updated=true; short-circuit || skips andeler and rate checks
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+          handler: SatsendringService
+          lines:
+            start: 25
+            end: 28
+        result:
+          updated:
+            type: Boolean
+            literal: true
+      else:
+      - id: nextScanReadTx
+        kind: TRANSACTION
+        manager: UNKNOWN default
+        propagation: REQUIRED declared default, cross-bean proxy activation UNKNOWN
+        scope: finnAndelerTilkjentYtelseMedEndreteUtbetalinger only
+        begin: Service proxy entry
+        commit: Normal read return; no source writes
+        rollback: Configured rules if database/getter computation fails
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+          handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+          lines:
+            start: 21
+            end: 24
+        body:
+        - id: nextScanReadAndeler
+          kind: ACTION
+          action: READ
+          target: AndelRepository.finnAndelerTilkjentYtelseForBehandling; EndretUtbetalingAndelRepository.findByBehandlingId,
+            in this order
+          with:
+            behandlingId:
+              transform: SelectedTreatmentId
+              args:
+              - ref: $steps.nextScanLatest.result.latest
+              evidence: *id007
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+            lines:
+              start: 47
+              end: 51
+          result:
+            andeler: List<AndelTilkjentYtelse>
+            changes: List<EndretUtbetalingAndel>
+        - id: nextScanDecorate
+          kind: LOOP
+          over:
+            ref: $steps.nextScanReadAndeler.result.andeler
+          item: andel
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: nextScanChanges
+            kind: LOOP
+            over:
+              ref: $steps.nextScanReadAndeler.result.changes
+            item: change
+            index: index
+            mode: SEQUENTIAL
+            body:
+            - id: nextScanOverlap
+              kind: DECISION
+              condition:
+                predicate: andel.actor==change.person?.actor && change.fom!=null && change.tom!=null, short-circuit left-to-right
+                args:
+                - ref: $loop.nextScanDecorate.item
+                - ref: $loop.nextScanChanges.item
+                evidence:
+                - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                  handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                  lines:
+                    start: 86
+                    end: 93
+              then:
+              - id: nextScanOverlapMissingFields
+                kind: DECISION
+                condition:
+                  predicate: 'change.manglerObligatoriskFelt(): person==null OR prosent==null OR fom==null OR tom==null OR
+                    årsak==null OR søknadstidspunkt==null OR begrunnelse==null OR begrunnelse.isEmpty(); short-circuit in
+                    source order'
+                  args:
+                  - ref: $loop.nextScanChanges.item
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                    handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                    lines:
+                      start: 82
+                      end: 116
+                then:
+                - id: nextScanOverlapMissingFailure
+                  kind: END
+                  raise:
+                    exception: FunksjonellFeil
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                      handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                      lines:
+                        start: 82
+                        end: 116
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: BUSINESS_FAILURE
+                      code: null
+                      meaning: Incomplete change while constructing .periode
+                    background:
+                      status: FAILED
+                      continuationRefs: []
+                    failures:
+                    - kind: BUSINESS
+                      reason: Incomplete change while constructing .periode
+                      step: nextScanOverlapMissingFailure
+                      exception: FunksjonellFeil
+                      propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback
+                        rules then advice if HTTP
+                      evidence:
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                        handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                        lines:
+                          start: 82
+                          end: 116
+                    effectDisposition: []
+                else: []
+                merge: Next sibling on selected branch normal completion
+              - id: nextScanOverlapReversed
+                kind: DECISION
+                condition:
+                  predicate: change.fom > change.tom
+                  args:
+                  - ref: $loop.nextScanChanges.item
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                    handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                    lines:
+                      start: 82
+                      end: 116
+                then:
+                - id: nextScanOverlapDateFailure
+                  kind: END
+                  raise:
+                    exception: FunksjonellFeil
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                      handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                      lines:
+                        start: 82
+                        end: 116
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: BUSINESS_FAILURE
+                      code: null
+                      meaning: Change from month later than to month
+                    background:
+                      status: FAILED
+                      continuationRefs: []
+                    failures:
+                    - kind: BUSINESS
+                      reason: Change from month later than to month
+                      step: nextScanOverlapDateFailure
+                      exception: FunksjonellFeil
+                      propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback
+                        rules then advice if HTTP
+                      evidence:
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                        handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                        lines:
+                          start: 82
+                          end: 116
+                    effectDisposition: []
+                else: []
+                merge: Next sibling on selected branch normal completion
+              - id: nextScanOverlapMissingAgreement
+                kind: DECISION
+                condition:
+                  predicate: change.årsak==DELT_BOSTED && change.avtaletidspunktDeltBosted==null
+                  args:
+                  - ref: $loop.nextScanChanges.item
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                    handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                    lines:
+                      start: 82
+                      end: 116
+                then:
+                - id: nextScanOverlapAgreementFailure
+                  kind: END
+                  raise:
+                    exception: FunksjonellFeil
+                    evidence:
+                    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                      handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                      lines:
+                        start: 82
+                        end: 116
+                  result:
+                    http:
+                      status: NOT_APPLICABLE
+                      bodyPresent: NOT_APPLICABLE
+                    business:
+                      status: BUSINESS_FAILURE
+                      code: null
+                      meaning: Shared-residence change has no agreement date
+                    background:
+                      status: FAILED
+                      continuationRefs: []
+                    failures:
+                    - kind: BUSINESS
+                      reason: Shared-residence change has no agreement date
+                      step: nextScanOverlapAgreementFailure
+                      exception: FunksjonellFeil
+                      propagation: No catch on this read-wrapper method; leave service transaction under runtime rollback
+                        rules then advice if HTTP
+                      evidence:
+                      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                        handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                        lines:
+                          start: 82
+                          end: 116
+                    effectDisposition: []
+                else: []
+                merge: Next sibling on selected branch normal completion
+              - id: nextScanOverlapIntervals
+                kind: DECISION
+                condition:
+                  predicate: 'MånedPeriode intervals overlap inclusive: change contains andel.fom OR change contains andel.tom
+                    OR andel contains change.fom OR andel contains change.tom; left-to-right'
+                  args:
+                  - ref: $loop.nextScanDecorate.item
+                  - ref: $loop.nextScanChanges.item
+                  evidence:
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/domene/EndretUtbetalingAndel.kt
+                    handler: EndretUtbetalingAndel.periode/validerUtfyltEndring
+                    lines:
+                      start: 82
+                      end: 116
+                then:
+                - id: nextScanIncludeChange
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Include in andel's change collection
+                  with:
+                    change:
+                      ref: $loop.nextScanChanges.item
+                  evidence: &id009
+                  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+                    handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+                    lines:
+                      start: 66
+                      end: 73
+                  result:
+                    change:
+                      type: EndretUtbetalingAndel
+                      from:
+                        ref: $loop.nextScanChanges.item
+                else: []
+                merge: Next sibling on selected branch normal completion
+              else: []
+              merge: Next sibling on normal branch completion
+              validationEscape: .periode getter failures escape this method; no utenAndelerVedValideringsfeil wrapper exists
+                on finnAndelerTilkjentYtelseMedEndreteUtbetalinger
+            onEmpty:
+              flow: []
+              meaning: Decorated andel with empty changes
+            exit:
+              normal: Exhaust collection then continue next sibling
+              early: None unless body explicitly terminates
+            onItemFailure:
+              handling: PROPAGATE
+              completed: In-memory partial values not returned; retain any already sent remote requests
+              remaining: Not executed
+              localPersistence: No writes in this loop
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+              handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+              lines:
+                start: 66
+                end: 93
+            collect:
+              included: &id008
+                value:
+                  ref: $steps.nextScanIncludeChange.result.change
+                when:
+                  predicate: Current pair selected overlap true and IncludeChange completed
+                  args:
+                  - ref: $loop.nextScanChanges.item
+                ordering: Stored change encounter order; duplicates retained
+                failure: No completed list on escaping getter failure
+            result:
+              included:
+                type: List<EndretUtbetalingAndel>
+                collectionBinding: *id008
+          - id: nextScanWrapper
+            kind: ACTION
+            action: COMPUTE
+            target: Construct wrapper with original share and completed filtered changes; delegates period/type/percent/sats
+              to original
+            with:
+              andel:
+                ref: $loop.nextScanDecorate.item
+              changes:
+                ref: $steps.nextScanChanges.result.included
+            result:
+              wrapper:
+                type: AndelTilkjentYtelseMedEndreteUtbetalinger
+                transform: ShareWrapper
+                args:
+                - ref: $loop.nextScanDecorate.item
+                - ref: $steps.nextScanChanges.result.included
+            evidence: *id009
+          onEmpty:
+            flow: []
+            meaning: Empty input -> empty output, no item effects
+          exit:
+            normal: Exhaust collection then continue next sibling
+            early: None unless body explicitly terminates
+          onItemFailure:
+            handling: PROPAGATE
+            completed: In-memory partial values not returned; retain any already sent remote requests
+            remaining: Not executed
+            localPersistence: No writes in this loop
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+            handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+            lines:
+              start: 58
+              end: 73
+          collect:
+            decorated: &id010
+              value:
+                ref: $steps.nextScanWrapper.result.wrapper
+              ordering: Original andeler query order
+              failure: No partial list returned
+          result:
+            decorated:
+              type: List<AndelTilkjentYtelseMedEndreteUtbetalinger>
+              nullable: false
+              collectionBinding: *id010
+        readOnly: false
+        runtime: Injected default REQUIRED proxy; no source outer transaction, actual thread/ambient/proxy/manager UNKNOWN.
+          Commit call precedes rate comparisons; no independent REQUIRES_NEW declaration.
+      - id: nextScanInitialTrue
+        kind: ACTION
+        action: COMPUTE
+        target: Initialize all-rate-types accumulator=true
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+          handler: SatsendringUtil
+          lines:
+            start: 10
+            end: 13
+        result:
+          updated:
+            type: Boolean
+            literal: true
+      - id: nextScanRateTypes
+        kind: LOOP
+        over:
+          literal:
+          - ORBA
+          - SMA
+          - TILLEGG_ORBA
+          - UTVIDET_BARNETRYGD
+        item: satsType
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: nextScanLatestRate
+          kind: ACTION
+          action: COMPUTE
+          target: SatsService.finnAlleSatserFor(type).maxBy(gyldigTom); fixed table filtered by SatsTidspunkt.senesteSatsTidspunkt
+            (LocalDate.MAX default), override later tom to MAX
+          with:
+            satsType:
+              ref: $loop.nextScanRateTypes.item
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/SatsService.kt
+            handler: SatsService
+            lines:
+              start: 26
+              end: 85
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/Sats.kt
+            handler: Sats
+            lines:
+              start: 13
+              end: 27
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+            handler: AndelTilkjentYtelse
+            lines:
+              start: 261
+              end: 265
+          rates: Default latest July2023 ORBA1310 SMA696 TILLEGG_ORBA1766 UTVIDET2516; no online latest-rate lookup
+          result:
+            rate:
+              type: Sats
+        - id: nextScanCandidates
+          kind: ACTION
+          action: COMPUTE
+          target: 'Eager filters in order: tom>=latest rate fom month; benefit type matches; prosent!=BigDecimal.ZERO. Empty
+            ->all true'
+          with:
+            andeler:
+              ref: $steps.nextScanDecorate.result.decorated
+            satsType:
+              ref: $loop.nextScanRateTypes.item
+            latestRate:
+              ref: $steps.nextScanLatestRate.result.rate
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+            handler: SatsendringUtil
+            lines:
+              start: 15
+              end: 29
+          result:
+            candidates:
+              type: List<AndelTilkjentYtelseMedEndreteUtbetalinger>
+              nullable: false
+        - id: nextScanRateAndeler
+          kind: LOOP
+          over:
+            ref: $steps.nextScanCandidates.result.candidates
+          item: andel
+          index: index
+          mode: SEQUENTIAL
+          body:
+          - id: nextScanAnyLatest
+            kind: ACTION
+            action: COMPUTE
+            target: 'any matching benefit rate amount: ordinary ORBA or TILLEGG_ORBA; small SMA; extended UTVIDET; any short-circuits
+              on first match, empty=false'
+            with:
+              andel:
+                ref: $loop.nextScanRateAndeler.item
+              satsType:
+                ref: $loop.nextScanRateTypes.item
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+              handler: SatsendringUtil
+              lines:
+                start: 26
+                end: 29
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelTilkjentYtelse.kt
+              handler: AndelTilkjentYtelse
+              lines:
+                start: 261
+                end: 265
+            result:
+              matches: Boolean
+          - id: nextScanRateMatches
+            kind: DECISION
+            condition:
+              eq:
+              - ref: $steps.nextScanAnyLatest.result.matches
+              - literal: true
+            then: []
+            else:
+            - id: nextScanFalseAndBreak
+              kind: ACTION
+              action: COMPUTE
+              target: Set updated=false; short-circuit inner all and outer all, skip remaining andeler/rate types
+              with: {}
+              evidence:
+              - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+                handler: SatsendringUtil
+                lines:
+                  start: 10
+                  end: 29
+              control:
+                kind: BREAK
+                target: nextScanRateTypes
+              result:
+                updated:
+                  type: Boolean
+                  literal: false
+            merge: Next sibling on normal branch completion
+          onEmpty:
+            flow: []
+            meaning: Empty input -> empty output, no item effects
+          exit:
+            normal: Exhaust collection then continue next sibling
+            early: None unless body explicitly terminates
+          onItemFailure:
+            handling: PROPAGATE
+            completed: In-memory partial values not returned; retain any already sent remote requests
+            remaining: Not executed
+            localPersistence: No writes in this loop
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+            handler: SatsendringUtil
+            lines:
+              start: 23
+              end: 29
+        onEmpty:
+          flow: []
+          meaning: No rate types after filter -> true (current enum has four)
+        exit:
+          normal: All candidates for all types matched ->true
+          early: First unmatched andel ->false, break outer rateTypes
+        onItemFailure:
+          handling: PROPAGATE
+          completed: In-memory partial values not returned; retain any already sent remote requests
+          remaining: Not executed
+          localPersistence: No writes in this loop
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringUtil.kt
+          handler: SatsendringUtil
+          lines:
+            start: 10
+            end: 29
+        collect:
+          failures: &id011
+            value:
+              literal: false
+            when:
+              predicate: FalseAndBreak executed in current rate-type iteration, before its explicit BREAK
+              args: []
+            onBreak: Include this emitted false before unwinding nested all and outer all
+            ordering: At most one source false; absent on normal exhaustion
+            failure: No success Boolean on uncaught exception
+        result:
+          failures:
+            type: List<Boolean>
+            collectionBinding: *id011
+      merge: Next sibling on normal branch completion
+    - id: nextScanResult
+      kind: ACTION
+      action: COMPUTE
+      target: Merge selected branch updated Boolean
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+        handler: SatsendringService
+        lines:
+          start: 21
+          end: 29
+      result:
+        updated:
+          type: Boolean
+          bindings:
+          - when:
+              predicate: NoTreatment selected then normally
+              args: []
+            from:
+              ref: $steps.nextScanTrueWithoutTreatment.result.updated
+          - when:
+              predicate: NoTreatment selected else and RateTypes exited normally or by source false BREAK
+              args: []
+            transform: NoFalseRateEmission
+            args:
+            - ref: $steps.nextScanRateTypes.result.failures
+    onEmpty:
+      flow: []
+      meaning: Empty input -> empty output, no item effects
+    exit:
+      normal: Exhaust collection then continue next sibling
+      early: None unless body explicitly terminates
+    onItemFailure:
+      handling: PROPAGATE; no source per-item catch
+      completed: Read-only source work; sibling reads may have occurred or still be running
+      remaining: Unstarted iterations may be skipped; do not assert all cancelled
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+      handler: SatsendringService
+      lines:
+        start: 31
+        end: 54
+    maxConcurrency: UNKNOWN common pool/runtime
+    await: parallelStream terminal collect waits for completion or failure; siblings may already be running on failure
+    ordering: collect toList preserves stream encounter ordering; SQL no ORDER BY; completion order not imposed
+    cancellation: No explicit cancellation/compensation
+    collect:
+      missing: &id012
+        value:
+          ref: $loop.nextCases.item
+        ordering: Per-slice encounter order
+        failure: No complete result
+        when:
+          eq:
+          - ref: $steps.nextScanResult.result.updated
+          - literal: false
+    result:
+      missing:
+        type: List<Long>
+        nullable: false
+        collectionBinding: *id012
+  onEmpty:
+    flow: []
+    meaning: First slice last -> no further page reads
+  exit:
+    normal: hasNext false
+    early: No source early exit
+  onItemFailure:
+    handling: PROPAGATE coroutine failure
+    completed: Read-only calculations, no durable result
+    remaining: No further pages
+    remote: No remote request in rate comparison chain
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: SatsendringService
+    lines:
+      start: 44
+      end: 54
+  collect:
+    missingByPage: &id013
+      value:
+        ref: $steps.nextCases.result.missing
+      ordering: Completed page order, preserving each stream encounter order
+      failure: Prior completed page lists exist in memory; no full log output on later failure
+  result:
+    missingByPage:
+      type: List<List<Long>>
+      collectionBinding: *id013
+- id: logResult
+  kind: ACTION
+  action: COMPUTE
+  target: Log accumulated missing IDs in chunks1000 (no persistent business effect)
+  with:
+    missing:
+      transform: ConcatMissingPages
+      args:
+      - ref: $steps.cases.result.missing
+      - ref: $steps.pages.result.missingByPage
+      evidence: &id014
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+        handler: SatsendringService
+        lines:
+          start: 55
+          end: 58
+  evidence: *id014
+  result:
+    missing:
+      type: List<Long>
+      transform: ConcatMissingPages
+      args:
+      - ref: $steps.cases.result.missing
+      - ref: $steps.pages.result.missingByPage
+- id: done
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      meaning: Diagnostic scan completed
+    background:
+      status: COMPLETED
+      continuationRefs: []
+    failures: []
+    effectDisposition: []
+transaction:
+  scope: Each wrapper-list retrieval declares REQUIRED; detached coroutine scope does not carry HTTP transaction, parallel
+    threads do not inherit caller transaction
+  writes: No source writes in scan/rate chain
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: SatsendringService
+    lines:
+      start: 31
+      end: 59
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt
+    handler: AndelerTilkjentYtelseOgEndreteUtbetalingerService
+    lines:
+      start: 21
+      end: 24
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-1.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external clearance
+unresolved:
+- id: SATS_SCAN_RUNTIME
+  question: Coroutine/parallel stream execution pool, failure handler, proxy transactions and slice consistency version/config
+    dependent
+  evidenceBoundary: No request join, no explicit cancellation, no pagination ORDER BY/snapshot isolation visible
+  blocking: false
+  scope: Diagnostics may race database changes; no durable reliable complete snapshot asserted
+  next: Pinned runtime/config and actual execution evidence
+  status: OPEN
+transforms:
+- name: FirstSliceContentSnapshot
+  inputs:
+  - position: 0
+    value:
+      ref: $steps.firstPage.result.slice
+  outputType: List<Long>
+  semantics: Evaluate source collection expression at loop entry
+  failure: Actual source property/collection/date/type failure propagates to nearest modeled catch
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: SatsendringService
+    lines:
+      start: 31
+      end: 54
+- name: NextSliceContentSnapshot
+  inputs:
+  - position: 0
+    value:
+      ref: $steps.nextPage.result.slice
+  outputType: List<Long>
+  semantics: Evaluate source collection expression at loop entry
+  failure: Actual source property/collection/date/type failure propagates to nearest modeled catch
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: SatsendringService
+    lines:
+      start: 31
+      end: 54
+- name: AdvanceWhileCurrentSliceHasNext
+  inputs:
+  - position: 0
+    value:
+      ref: $steps.firstPage.result.slice
+  outputType: Source repeat cursor yielding page index
+  semantics: While cursor.hasNext; body updates cursor from nextPage read; not a fetched full list.
+  failure: Actual source property/collection/date/type failure propagates to nearest modeled catch
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/satsendring/SatsendringService.kt
+    handler: SatsendringService
+    lines:
+      start: 44
+      end: 54
+- name: SelectedTreatmentId
+  inputs:
+  - position: 0
+    type: Behandling nonnull under NoTreatment else
+  outputType: Long
+  semantics: Read selected latest treatment.id
+  failure: No artificial parse/default
+- name: ShareWrapper
+  inputs:
+  - position: 0
+    type: AndelTilkjentYtelse
+  - position: 1
+    type: List<EndretUtbetalingAndel>
+  outputType: AndelTilkjentYtelseMedEndreteUtbetalinger
+  semantics: Source constructor field references only
+  failure: No provider or source validation callback in constructor
+- name: NoFalseRateEmission
+  inputs:
+  - position: 0
+    type: List<Boolean>
+  outputType: Boolean
+  semantics: Empty on successful outer all exhaustion ->true; first false emitted before BREAK ->false; no normal result after
+    exception
+  failure: No fallback after failed rate read
+- name: ConcatMissingPages
+  inputs:
+  - position: 0
+    type: List<Long>
+  - position: 1
+    type: List<List<Long>>
+  outputType: List<Long>
+  semantics: First-page missing IDs then flattened completed page missing lists. [] when all loops empty. Duplicates preserved.
+  failure: Called only after complete scan; no partial diagnostic result
+executionBoundary:
+  root: One in-memory diagnostic coroutine execution
+  http: Independent from already returned scheduling HTTP
+  transaction: Only explicit source TRANSACTION nodes establish local boundaries; external processing framework outer context
+    UNKNOWN
+continuations: []

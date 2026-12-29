@@ -1,0 +1,748 @@
+{
+  "dslVersion": "0.2.2",
+  "kind": "Continuation",
+  "id": "task.send-start-behandling-infotrygd",
+  "purpose": "Decode start notification and POST Infotrygd feed; no business-status inspection or local compensation",
+  "source": {
+    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+    "handler": "doTask",
+    "lines": {
+      "start": 26,
+      "end": 34
+    },
+    "baselineRef": "source-manifest.yaml",
+    "treeSha256": "3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7"
+  },
+  "trigger": {
+    "mechanism": "Persisted Task -> AsyncTaskStep.doTask",
+    "activation": "Processing library dispatch and task commit/selection runtime UNKNOWN",
+    "correlation": "Task identity+execution attempt; payload fields as declared"
+  },
+  "executionBoundary": {
+    "root": "One worker doTask invocation",
+    "http": "Independent of scheduling HTTP",
+    "transaction": "No doTask annotation unless explicitly specified; engine outer transaction UNKNOWN"
+  },
+  "inputs": [
+    {
+      "id": "task",
+      "location": "BODY",
+      "name": "task",
+      "pointer": "",
+      "type": "External Task with StartBehandlingDto JSON",
+      "required": true,
+      "nullable": false,
+      "default": {
+        "kind": "NONE"
+      },
+      "validation": [],
+      "semantics": "task",
+      "evidence": [
+        {
+          "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+          "handler": "doTask",
+          "lines": {
+            "start": 26,
+            "end": 34
+          }
+        }
+      ]
+    }
+  ],
+  "outputs": [],
+  "flow": [
+    {
+      "id": "decodeStart",
+      "kind": "ACTION",
+      "action": "COMPUTE",
+      "target": "objectMapper.readValue(task.payload,StartBehandlingDto)",
+      "with": {
+        "payload": {
+          "transform": "Task_payload",
+          "args": [
+            {
+              "ref": "$continuation.inputs.task"
+            }
+          ],
+          "evidence": [
+            {
+              "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+              "handler": "doTask",
+              "lines": {
+                "start": 26,
+                "end": 34
+              }
+            }
+          ]
+        }
+      },
+      "evidence": [
+        {
+          "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+          "handler": "doTask",
+          "lines": {
+            "start": 26,
+            "end": 34
+          }
+        }
+      ],
+      "result": {
+        "dto": {
+          "type": "StartBehandlingDto(fnrStoenadsmottaker:String)"
+        }
+      },
+      "onFailure": [
+        {
+          "when": {
+            "predicate": "objectMapper.readValue payload decode fails",
+            "args": [],
+            "evidence": [
+              {
+                "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                "handler": "doTask",
+                "lines": {
+                  "start": 26,
+                  "end": 34
+                }
+              }
+            ]
+          },
+          "handling": "PROPAGATE",
+          "handlerEvidence": [],
+          "result": {
+            "http": {
+              "status": "NOT_APPLICABLE",
+              "bodyPresent": "NOT_APPLICABLE"
+            },
+            "business": {
+              "status": "NOT_EVALUATED",
+              "code": null,
+              "meaning": "No decoded DTO, no feed request"
+            },
+            "background": {
+              "status": "FAILED",
+              "continuationRefs": []
+            },
+            "failures": [
+              {
+                "kind": "TECHNICAL",
+                "reason": "Current decode error",
+                "step": "decodeStart",
+                "exception": "Actual decode exception; dependency subtype UNKNOWN",
+                "mapping": "No source catch in doTask",
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                    "handler": "doTask",
+                    "lines": {
+                      "start": 26,
+                      "end": 34
+                    }
+                  }
+                ]
+              }
+            ],
+            "effectDisposition": [
+              {
+                "effectRef": {
+                  "definitionRef": "task.send-start-behandling-infotrygd",
+                  "effectId": "postStartFeed_startFeedRequest",
+                  "iterations": [],
+                  "executionId": {
+                    "transform": "Current_task_identity_and_actual_engine_attempt_orUNKNOWN",
+                    "args": [
+                      {
+                        "ref": "$continuation.inputs.task"
+                      }
+                    ],
+                    "evidence": [
+                      {
+                        "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                        "handler": "doTask",
+                        "lines": {
+                          "start": 26,
+                          "end": 34
+                        }
+                      }
+                    ]
+                  }
+                },
+                "state": "NOT_EXECUTED",
+                "when": "decode failed before postStartFeed",
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                    "handler": "doTask",
+                    "lines": {
+                      "start": 26,
+                      "end": 34
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "control": {
+            "kind": "PROPAGATE_FAILURE"
+          }
+        }
+      ]
+    },
+    {
+      "id": "postStartFeed",
+      "kind": "ACTION",
+      "action": "SYNC_CALL",
+      "target": "InfotrygdFeedClient public sendStartBehandlingTilInfotrygd -> private self-invoked sendFeedTilInfotrygd POST Ressurs<String>; response discarded, businessstatus not inspected; catch Exception logs then rethrows",
+      "with": {
+        "body": {
+          "ref": "$steps.decodeStart.result.dto"
+        }
+      },
+      "evidence": [
+        {
+          "path": "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt",
+          "handler": "sendStartBehandlingTilInfotrygd",
+          "lines": {
+            "start": 46,
+            "end": 56
+          }
+        }
+      ],
+      "externalEffects": [
+        {
+          "id": "postStartFeed_startFeedRequest",
+          "target": "FAMILIE_BA_INFOTRYGD_FEED_API_URL/barnetrygd/v1/feed/startbehandlingsmelding",
+          "action": "POST start feed",
+          "when": "Decoded DTO",
+          "evidence": [
+            {
+              "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+              "handler": "doTask",
+              "lines": {
+                "start": 26,
+                "end": 34
+              }
+            }
+          ]
+        }
+      ],
+      "retry": "Private @Retryable IOException max3delay5000 method is same-bean private call; standard proxy does NOT establish retry advice. Actual bytecode/aspect dependency unavailable; do not claim three requests.",
+      "onFailure": [
+        {
+          "when": {
+            "predicate": "sendStartBehandlingTilInfotrygd catches Exception from URI creation/private sendFeedTilInfotrygd",
+            "args": [],
+            "evidence": [
+              {
+                "path": "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt",
+                "handler": "sendStartBehandlingTilInfotrygd",
+                "lines": {
+                  "start": 46,
+                  "end": 56
+                }
+              }
+            ]
+          },
+          "handling": "SOURCE_CATCH",
+          "handlerEvidence": [
+            {
+              "path": "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt",
+              "handler": "loggOgKastException",
+              "lines": {
+                "start": 46,
+                "end": 66
+              }
+            }
+          ],
+          "flow": [
+            {
+              "id": "caughtLogType",
+              "kind": "DECISION",
+              "condition": {
+                "predicate": "Current caught Exception is HttpClientErrorException",
+                "args": [],
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt",
+                    "handler": "sendStartBehandlingTilInfotrygd",
+                    "lines": {
+                      "start": 46,
+                      "end": 56
+                    }
+                  }
+                ]
+              },
+              "then": [
+                {
+                  "id": "httpFailureLog",
+                  "kind": "ACTION",
+                  "action": "COMPUTE",
+                  "target": "logger.warn HTTP status/message; throw same exception follows",
+                  "with": {},
+                  "evidence": [
+                    {
+                      "path": "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt",
+                      "handler": "sendStartBehandlingTilInfotrygd",
+                      "lines": {
+                        "start": 46,
+                        "end": 56
+                      }
+                    }
+                  ]
+                }
+              ],
+              "else": [
+                {
+                  "id": "otherFailureLog",
+                  "kind": "ACTION",
+                  "action": "COMPUTE",
+                  "target": "logger.warn generic message; throw same exception follows",
+                  "with": {},
+                  "evidence": [
+                    {
+                      "path": "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt",
+                      "handler": "sendStartBehandlingTilInfotrygd",
+                      "lines": {
+                        "start": 46,
+                        "end": 56
+                      }
+                    }
+                  ]
+                }
+              ],
+              "evidence": [
+                {
+                  "path": "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt",
+                  "handler": "sendStartBehandlingTilInfotrygd",
+                  "lines": {
+                    "start": 46,
+                    "end": 56
+                  }
+                }
+              ]
+            }
+          ],
+          "result": {
+            "http": {
+              "status": "NOT_APPLICABLE",
+              "bodyPresent": "NOT_APPLICABLE"
+            },
+            "business": {
+              "status": "NOT_EVALUATED",
+              "code": null,
+              "meaning": "Actual current exception propagated; returned Ressurs business status never inspected"
+            },
+            "background": {
+              "status": "FAILED",
+              "continuationRefs": [],
+              "meaning": "This doTask invocation throws; engine outcome/retry not established"
+            },
+            "failures": [
+              {
+                "kind": "TECHNICAL",
+                "reason": "Current source-caught Exception rethrown unchanged after type-specific logging",
+                "step": "postStartFeed",
+                "exception": "Actual caught Exception",
+                "mapping": "No HTTP mapping in worker; task engine unknown",
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedClient.kt",
+                    "handler": "sendStartBehandlingTilInfotrygd",
+                    "lines": {
+                      "start": 46,
+                      "end": 56
+                    }
+                  }
+                ]
+              }
+            ],
+            "effectDisposition": [
+              {
+                "effectRef": {
+                  "definitionRef": "task.send-start-behandling-infotrygd",
+                  "effectId": "postStartFeed_startFeedRequest",
+                  "iterations": [],
+                  "executionId": {
+                    "transform": "Current_task_identity_and_actual_engine_attempt_orUNKNOWN",
+                    "args": [
+                      {
+                        "ref": "$continuation.inputs.task"
+                      }
+                    ],
+                    "evidence": [
+                      {
+                        "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                        "handler": "doTask",
+                        "lines": {
+                          "start": 26,
+                          "end": 34
+                        }
+                      }
+                    ]
+                  }
+                },
+                "state": "UNKNOWN",
+                "when": {
+                  "predicate": "This actual effect occurrence was reached at postStartFeed and its source condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary",
+                  "args": [],
+                  "evidence": [
+                    {
+                      "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                      "handler": "doTask",
+                      "lines": {
+                        "start": 26,
+                        "end": 34
+                      }
+                    }
+                  ]
+                },
+                "reason": "Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request observations remain recorded; no local rollback of remote effects.",
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                    "handler": "doTask",
+                    "lines": {
+                      "start": 26,
+                      "end": 34
+                    }
+                  }
+                ]
+              },
+              {
+                "effectRef": {
+                  "definitionRef": "task.send-start-behandling-infotrygd",
+                  "effectId": "postStartFeed_startFeedRequest",
+                  "iterations": [],
+                  "executionId": {
+                    "transform": "Current_task_identity_and_actual_engine_attempt_orUNKNOWN",
+                    "args": [
+                      {
+                        "ref": "$continuation.inputs.task"
+                      }
+                    ],
+                    "evidence": [
+                      {
+                        "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                        "handler": "doTask",
+                        "lines": {
+                          "start": 26,
+                          "end": 34
+                        }
+                      }
+                    ]
+                  }
+                },
+                "state": "RETAINED",
+                "when": {
+                  "predicate": "This real effect request at postStartFeed was acknowledged successfully; no remote compensation exists on this path",
+                  "args": [],
+                  "evidence": [
+                    {
+                      "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                      "handler": "doTask",
+                      "lines": {
+                        "start": 26,
+                        "end": 34
+                      }
+                    }
+                  ]
+                },
+                "reason": "Confirmed remote effect/observation retained across later local failures; subsequent requests are independent",
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                    "handler": "doTask",
+                    "lines": {
+                      "start": 26,
+                      "end": 34
+                    }
+                  }
+                ]
+              },
+              {
+                "effectRef": {
+                  "definitionRef": "task.send-start-behandling-infotrygd",
+                  "effectId": "postStartFeed_startFeedRequest",
+                  "iterations": [],
+                  "executionId": {
+                    "transform": "Current_task_identity_and_actual_engine_attempt_orUNKNOWN",
+                    "args": [
+                      {
+                        "ref": "$continuation.inputs.task"
+                      }
+                    ],
+                    "evidence": [
+                      {
+                        "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                        "handler": "doTask",
+                        "lines": {
+                          "start": 26,
+                          "end": 34
+                        }
+                      }
+                    ]
+                  }
+                },
+                "state": "NOT_EXECUTED",
+                "when": {
+                  "predicate": "For this actual invocation and reached iteration domain, the producing step was not reached or its effect-producing source branch was not executed",
+                  "args": [],
+                  "evidence": [
+                    {
+                      "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                      "handler": "doTask",
+                      "lines": {
+                        "start": 26,
+                        "end": 34
+                      }
+                    }
+                  ]
+                },
+                "reason": "Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted loop iterations",
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                    "handler": "doTask",
+                    "lines": {
+                      "start": 26,
+                      "end": 34
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "control": {
+            "kind": "PROPAGATE_FAILURE"
+          }
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "kind": "END",
+      "result": {
+        "http": {
+          "status": "NOT_APPLICABLE",
+          "bodyPresent": "NOT_APPLICABLE"
+        },
+        "business": {
+          "status": "UNKNOWN",
+          "code": null,
+          "meaning": "Source client returned, but Ressurs<String> response is discarded; feed business acceptance is not inspected"
+        },
+        "background": {
+          "status": "COMPLETED",
+          "continuationRefs": [],
+          "meaning": "Source doTask body returned; engine state persistence remains UNKNOWN"
+        },
+        "failures": [],
+        "effectDisposition": [
+          {
+            "effectRef": {
+              "definitionRef": "task.send-start-behandling-infotrygd",
+              "effectId": "postStartFeed_startFeedRequest",
+              "iterations": [],
+              "executionId": {
+                "transform": "Current_task_identity_and_actual_engine_attempt_orUNKNOWN",
+                "args": [
+                  {
+                    "ref": "$continuation.inputs.task"
+                  }
+                ],
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                    "handler": "doTask",
+                    "lines": {
+                      "start": 26,
+                      "end": 34
+                    }
+                  }
+                ]
+              }
+            },
+            "state": "UNKNOWN",
+            "when": {
+              "predicate": "This actual effect occurrence was reached at postStartFeed and its source condition held; commit/rollback or remote acknowledgement not yet observed at this result boundary",
+              "args": [],
+              "evidence": [
+                {
+                  "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                  "handler": "doTask",
+                  "lines": {
+                    "start": 26,
+                    "end": 34
+                  }
+                }
+              ]
+            },
+            "reason": "Request was reached; timeout/error cannot establish whether remote write occurred. Successful read/request observations remain recorded; no local rollback of remote effects.",
+            "evidence": [
+              {
+                "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                "handler": "doTask",
+                "lines": {
+                  "start": 26,
+                  "end": 34
+                }
+              }
+            ]
+          },
+          {
+            "effectRef": {
+              "definitionRef": "task.send-start-behandling-infotrygd",
+              "effectId": "postStartFeed_startFeedRequest",
+              "iterations": [],
+              "executionId": {
+                "transform": "Current_task_identity_and_actual_engine_attempt_orUNKNOWN",
+                "args": [
+                  {
+                    "ref": "$continuation.inputs.task"
+                  }
+                ],
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                    "handler": "doTask",
+                    "lines": {
+                      "start": 26,
+                      "end": 34
+                    }
+                  }
+                ]
+              }
+            },
+            "state": "RETAINED",
+            "when": {
+              "predicate": "This real effect request at postStartFeed was acknowledged successfully; no remote compensation exists on this path",
+              "args": [],
+              "evidence": [
+                {
+                  "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                  "handler": "doTask",
+                  "lines": {
+                    "start": 26,
+                    "end": 34
+                  }
+                }
+              ]
+            },
+            "reason": "Confirmed remote effect/observation retained across later local failures; subsequent requests are independent",
+            "evidence": [
+              {
+                "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                "handler": "doTask",
+                "lines": {
+                  "start": 26,
+                  "end": 34
+                }
+              }
+            ]
+          },
+          {
+            "effectRef": {
+              "definitionRef": "task.send-start-behandling-infotrygd",
+              "effectId": "postStartFeed_startFeedRequest",
+              "iterations": [],
+              "executionId": {
+                "transform": "Current_task_identity_and_actual_engine_attempt_orUNKNOWN",
+                "args": [
+                  {
+                    "ref": "$continuation.inputs.task"
+                  }
+                ],
+                "evidence": [
+                  {
+                    "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                    "handler": "doTask",
+                    "lines": {
+                      "start": 26,
+                      "end": 34
+                    }
+                  }
+                ]
+              }
+            },
+            "state": "NOT_EXECUTED",
+            "when": {
+              "predicate": "For this actual invocation and reached iteration domain, the producing step was not reached or its effect-producing source branch was not executed",
+              "args": [],
+              "evidence": [
+                {
+                  "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                  "handler": "doTask",
+                  "lines": {
+                    "start": 26,
+                    "end": 34
+                  }
+                }
+              ]
+            },
+            "reason": "Later steps/items stopped by actual short circuit/return/uncaught failure; no effect assumed for unstarted loop iterations",
+            "evidence": [
+              {
+                "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+                "handler": "doTask",
+                "lines": {
+                  "start": 26,
+                  "end": 34
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "continuations": [],
+  "review": {
+    "extraction": "SOURCE_TRACED",
+    "structure": "PASS",
+    "semantics": "NEEDS_REVIEW",
+    "external": {
+      "status": "NOT_REQUESTED",
+      "evidence": null
+    },
+    "semanticEvidence": "reviews/stage-2-batch-1.yaml",
+    "sourceSemanticCheck": {
+      "status": "COMPLETED_WITH_BOUNDED_UNKNOWNS",
+      "date": "2026-10-23",
+      "evidence": "reviews/stage-1-A-final.yaml",
+      "scope": "Source batch extraction and root integration checked; runtime/wire limitations retained, no external clearance"
+    }
+  },
+  "unresolved": [
+    {
+      "id": "TASK_RUNTIME",
+      "question": "Pinned task processing dependency/advice unavailable: worker context, engine transaction/retry/completion persistence unknown",
+      "evidenceBoundary": "Source task declarations and reachable local implementation",
+      "blocking": false,
+      "scope": "Do not infer HTTP completion, remote deduplication or precise engine retry",
+      "next": "Provide pinned processing source/runtime configuration",
+      "status": "OPEN"
+    },
+    {
+      "id": "TASK_EXECUTION_ID",
+      "status": "OPEN",
+      "blocking": false,
+      "question": "Task runtime processing attempt execution ID not exposed by source declaration",
+      "scope": "Correlation for same-task retries; each invocation remains distinct",
+      "next": "Bind actual processing engine execution identifier",
+      "evidenceBoundary": "External Task processing implementation absent"
+    }
+  ],
+  "scheduleConstructor": {
+    "fields": "opprettTask calls actor.aktivFødselsnummer() three times in source order: logging, metadata.personIdenter, serialized payload.fnrStoenadsmottaker. Each single(active) may throw; MDC callId first presence check then second lookup with IdUtils fallback. No snapshot or task.save in factory.",
+    "evidence": [
+      {
+        "path": "src/main/kotlin/no/nav/familie/ba/sak/task/SendStartBehandlingTilInfotrygdTask.kt",
+        "handler": "opprettTask",
+        "lines": {
+          "start": 35,
+          "end": 56
+        }
+      }
+    ]
+  }
+}

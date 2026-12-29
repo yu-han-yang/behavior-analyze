@@ -1,0 +1,678 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-behandle-fodselshendelse",
+    "projectRef": "familie-ba-sak",
+    "name": "Behandle fødselshendelse",
+    "goal": "Route a birth event to Infotrygd or run automatic BA treatment with explicit no-change and manual-follow-up outcomes.",
+    "triggers": [
+      {
+        "operationRef": "op.task-handler.behandle-fodselshendelse-task.do-task",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-birth-infotrygd",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "select-infotrygd",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask"
+            ]
+          },
+          {
+            "id": "queue-infotrygd-feed",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-birth-create-infotrygd-feed-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/infotrygd/InfotrygdFeedService.kt#sendTilInfotrygdFeed"
+            ]
+          },
+          {
+            "id": "complete-handler",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "NON_EXISTENT"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "sc-birth-wait-for-satsendring",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "detect-created-rate-change",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask"
+            ]
+          },
+          {
+            "id": "request-retry-after-rate-change",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "NON_EXISTENT"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "sc-birth-already-covered",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "detect-open-treatment-covering-children",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "return-not-processed",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "NON_EXISTENT"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "sc-birth-no-new-children",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "detect-empty-new-child-set",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "return-not-processed",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "NON_EXISTENT"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "sc-birth-granted-existing-case",
+        "kind": "MAIN",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "select-ba",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask"
+            ]
+          },
+          {
+            "id": "create-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-birth-treatment-created",
+            "from": "NON_EXISTENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "run-filtering-and-conditions",
+            "kind": "ACTION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "queue-implementation",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-birth-create-implementation-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#opprettTask"
+            ]
+          },
+          {
+            "id": "complete-automatic-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "UTREDES"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "sc-birth-granted-new-case",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "caseStatus": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "motherCase",
+            "stateDimension": "status"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "caseStatus": "NON_EXISTENT",
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "create-case",
+            "kind": "TRANSITION",
+            "stateRef": "caseStatus",
+            "stateMutationRef": "sm-birth-case-created",
+            "from": "NON_EXISTENT",
+            "to": "OPPRETTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak"
+            ]
+          },
+          {
+            "id": "create-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-birth-treatment-created",
+            "from": "NON_EXISTENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "run-filtering-and-conditions",
+            "kind": "ACTION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "queue-implementation",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-birth-create-implementation-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#opprettTask"
+            ]
+          },
+          {
+            "id": "complete-automatic-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "caseStatus": "OPPRETTET",
+          "status": "UTREDES"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "sc-birth-shelved-existing-case",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "create-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-birth-treatment-created",
+            "from": "NON_EXISTENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "detect-invalid-filter-or-condition",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "shelve-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-birth-treatment-shelved",
+            "from": "UTREDES",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#henleggBehandlingOgOpprettManuellOppgave"
+            ]
+          },
+          {
+            "id": "create-manual-followup",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-birth-create-manual-followup",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#opprettOppgaveForManuellBehandling"
+            ]
+          },
+          {
+            "id": "return-shelved-result",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "AVSLUTTET"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "sc-birth-shelved-new-case",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "caseStatus": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "motherCase",
+            "stateDimension": "status"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "caseStatus": "NON_EXISTENT",
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "create-case",
+            "kind": "TRANSITION",
+            "stateRef": "caseStatus",
+            "stateMutationRef": "sm-birth-case-created",
+            "from": "NON_EXISTENT",
+            "to": "OPPRETTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#hentEllerOpprettFagsak"
+            ]
+          },
+          {
+            "id": "create-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-birth-treatment-created",
+            "from": "NON_EXISTENT",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "detect-invalid-filter-or-condition",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          },
+          {
+            "id": "shelve-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-birth-treatment-shelved",
+            "from": "UTREDES",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#henleggBehandlingOgOpprettManuellOppgave"
+            ]
+          },
+          {
+            "id": "create-manual-followup",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-birth-create-manual-followup",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#opprettOppgaveForManuellBehandling"
+            ]
+          },
+          {
+            "id": "return-shelved-result",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+            ]
+          }
+        ],
+        "finalState": {
+          "caseStatus": "OPPRETTET",
+          "status": "AVSLUTTET"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "sc-birth-functional-error",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "birthTreatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "status": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "catch-functional-error",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask"
+            ]
+          },
+          {
+            "id": "queue-manual-assessment",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-birth-create-functional-error-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettVurderFødselshendelseKonsekvensForYtelseOppgave.kt#opprettTask"
+            ]
+          },
+          {
+            "id": "complete-catch-path",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "status": "NON_EXISTENT"
+        },
+        "outcome": {
+          "kind": "ACCEPTED"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-infotrygd",
+        "condition": "VelgFagSystemService selects SEND_TIL_INFOTRYGD.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-infotrygd"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "br-rate-change",
+        "condition": "SEND_TIL_BA creates a prerequisite rate-change treatment and requests retry.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-wait-for-satsendring"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "br-open-covered",
+        "condition": "An open treatment already contains every child in the event.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-already-covered"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "br-no-new-children",
+        "condition": "The source-derived child set to process is empty.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-no-new-children"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "br-granted-existing-case",
+        "condition": "Automatic filtering/conditions grant benefit and the mother's case already exists.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-granted-existing-case"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "br-granted-new-case",
+        "condition": "Automatic filtering/conditions grant benefit and a case must first be created.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-granted-new-case"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "br-invalid-existing-case",
+        "condition": "Filtering stops or result is not INNVILGET on an existing case.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-shelved-existing-case"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "br-invalid-new-case",
+        "condition": "Filtering stops or result is not INNVILGET after creating a case.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-shelved-new-case"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      },
+      {
+        "id": "br-functional-error",
+        "condition": "The BA automatic path throws FunksjonellFeil; the REQUIRES_NEW transaction rolls back and the outer handler creates manual assessment.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-birth-functional-error"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#BehandleFødselshendelseTask.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/task/BehandleFødselshendelseTask.kt#doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/fødselshendelse/AutovedtakFødselshendelseService.kt#kjørBehandling"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

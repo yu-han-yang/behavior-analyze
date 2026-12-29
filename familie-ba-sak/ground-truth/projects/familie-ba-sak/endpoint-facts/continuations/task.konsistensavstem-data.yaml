@@ -1,0 +1,704 @@
+dslVersion: 0.2.3
+kind: Continuation
+id: task.konsistensavstem-data
+purpose: For one data chunk, skip already sent, conditionally POST finance data and mark local chunk sent. Dry-run also sets
+  sent marker.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragDataTask.kt
+  handler: KonsistensavstemMotOppdragDataTask
+  lines: &id001
+    start: 11
+    end: 38
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: External AsyncTaskStep dispatcher
+  durability: PERSISTED_TASK
+  executionId: Task.id; per-attempt ID unavailable
+  correlation:
+  - Task.id
+  - DTO transaksjonsId
+  - DTO batchId if present
+  - DTO chunkNr if present
+  activation: Independent processing engine, exact commit/start/retry rules UNKNOWN
+inputs:
+- id: task
+  type: Task(payload KonsistensavstemmingDataTaskDTO transaksjonsId/chunkNr/avstemmingdato/perioderForBehandling/sendTilØkonomi)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: objectMapper.readValue persisted payload
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragDataTask.kt
+      handler: KonsistensavstemMotOppdragDataTask
+      lines: *id001
+  semantics: Persisted DTO input; no request-local variables/transaction inherited
+  evidence: *id002
+outputs: &id004 []
+flow:
+- id: workerExecution
+  kind: ACTION
+  action: SYNC_CALL
+  target: Actual independent task doTask source invocation; explicit diagnostics prefix, no new Task scheduling/execution
+    root
+  with: &id003
+    task:
+      ref: $continuation.inputs.task
+  flow:
+  - id: taskPayload
+    kind: ACTION
+    action: READ
+    target: Actual task.payload read before source objectMapper.readValue
+    with: *id003
+    result:
+      payload:
+        type: String
+    evidence: &id005
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragDataTask.kt
+      handler: doTask payload access
+      lines:
+        start: 24
+        end: 24
+    onFailure:
+    - when:
+        predicate: Actual own operation failure, excluding descendant propagation
+        args: *id004
+        evidence: *id005
+      handling: PROPAGATE
+      handlerEvidence: *id005
+      result:
+        http: &id011
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business: &id012
+          status: UNKNOWN
+          code: null
+          meaning: Current source operation failed; original prefix and remote/local observations retained
+        background: &id013
+          status: FAILED
+          continuationRefs: *id004
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source taskPayload failure
+          step: taskPayload
+          exception: Throwable; exact provider type UNKNOWN
+          propagation: New occurrence at actual operation; no duplicate ancestor failure
+          evidence: *id005
+        effectDisposition: &id014
+        - effectRef: &id007
+            definitionRef: task.konsistensavstem-data
+            effectId: sendDataExternal
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: sendData
+          evidence: &id006
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+            handler: ØkonomiKlient
+            lines:
+              start: 99
+              end: 172
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+            handler: EksternTjenesteKaller
+            lines:
+              start: 33
+              end: 49
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+            boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: sendData actual boundary not entered
+            args: *id004
+            evidence: *id006
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id007
+          sourceStep: sendData
+          evidence: *id006
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+            boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: RETAINED
+          when:
+            predicate: sendData actual remote wire returned; source transport observation retained, not guaranteed finance
+              application
+            args: *id004
+            evidence: *id006
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id007
+          sourceStep: sendData
+          evidence: *id006
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+            boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: sendData actual provider/local-save entered with phase/commit unconfirmed
+            args: *id004
+            evidence: *id006
+          reason: Do not infer remote nonapplication or compensation
+        - effectRef: &id009
+            definitionRef: task.konsistensavstem-data
+            effectId: chunkSent
+            iterations: *id004
+            executionId: UNKNOWN
+          sourceStep: markSent
+          evidence: &id008
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+            handler: AvstemmingService
+            lines: &id029
+              start: 88
+              end: 88
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+            boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when:
+            predicate: markSent actual boundary not entered
+            args: *id004
+            evidence: *id008
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id009
+          sourceStep: markSent
+          evidence: *id008
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific service
+            boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: markSent actual provider/local-save entered with phase/commit unconfirmed
+            args: *id004
+            evidence: *id008
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry. UNKNOWN
+            is bounded to actual persistence context, not unread call chain.
+        failureCollections: &id015
+        - ref: $steps.workerExecution.result.sourceFailures
+      control: &id016
+        kind: PROPAGATE_FAILURE
+  - id: decode
+    kind: ACTION
+    action: COMPUTE
+    target: Actual objectMapper.readValue(payload,KonsistensavstemmingDataTaskDTO::class.java)
+    with:
+      payload:
+        ref: $steps.taskPayload.result.payload
+      class:
+        literal: KonsistensavstemmingDataTaskDTO
+    result:
+      dto:
+        type: KonsistensavstemmingDataTaskDTO
+    evidence: &id010
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragDataTask.kt
+      handler: doTask decode
+      lines:
+        start: 23
+        end: 24
+    onFailure:
+    - when:
+        predicate: Actual own operation failure, excluding descendant propagation
+        args: *id004
+        evidence: *id010
+      handling: PROPAGATE
+      handlerEvidence: *id010
+      result:
+        http: *id011
+        business: *id012
+        background: *id013
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source decode failure
+          step: decode
+          exception: Throwable; exact provider type UNKNOWN
+          propagation: New occurrence at actual operation; no duplicate ancestor failure
+          evidence: *id010
+        effectDisposition: *id014
+        failureCollections: *id015
+      control: *id016
+  - id: workerArguments
+    kind: ACTION
+    action: READ
+    target: Actual source named DTO property reads in avstemmingsdato/perioder/transaksjonsId/chunkNr/sendTilØkonomi call
+      argument order
+    with:
+      dto:
+        ref: $steps.decode.result.dto
+    result:
+      avstemmingdato:
+        type: LocalDateTime
+      perioderForBehandling:
+        type: List<PerioderForBehandling>
+      transaksjonsId:
+        type: UUID
+      chunkNr:
+        type: Int
+      sendToFinance:
+        type: Boolean
+        semantics: Actual DTO.sendTilØkonomi source property; defaulttrue, explicit false preserved; ASCII local binding alias
+          only.
+    evidence: &id017
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragDataTask.kt
+      handler: doTask named call arguments
+      lines:
+        start: 26
+        end: 32
+    onFailure:
+    - when:
+        predicate: Actual own operation failure, excluding descendant propagation
+        args: *id004
+        evidence: *id017
+      handling: PROPAGATE
+      handlerEvidence: *id017
+      result:
+        http: *id011
+        business: *id012
+        background: *id013
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source workerArguments failure
+          step: workerArguments
+          exception: Throwable; exact provider type UNKNOWN
+          propagation: New occurrence at actual operation; no duplicate ancestor failure
+          evidence: *id017
+        effectDisposition: *id014
+        failureCollections: *id015
+      control: *id016
+  - id: entryLog
+    kind: ACTION
+    action: SYNC_CALL
+    target: Actual logger.info before repository lookup with transaction UUID and chunk number
+    with: &id019
+      transaksjonsId: &id027
+        ref: $steps.workerArguments.result.transaksjonsId
+      chunkNr:
+        ref: $steps.workerArguments.result.chunkNr
+    result: &id021 {}
+    evidence: &id018
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+      handler: konsistensavstemOppdragData entry logger
+      lines:
+        start: 69
+        end: 69
+    onFailure:
+    - when:
+        predicate: Actual own operation failure, excluding descendant propagation
+        args: *id004
+        evidence: *id018
+      handling: PROPAGATE
+      handlerEvidence: *id018
+      result:
+        http: *id011
+        business: *id012
+        background: *id013
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source entryLog failure
+          step: entryLog
+          exception: Throwable; exact provider type UNKNOWN
+          propagation: New occurrence at actual operation; no duplicate ancestor failure
+          evidence: *id018
+        effectDisposition: *id014
+        failureCollections: *id015
+      control: *id016
+  - id: chunk
+    kind: ACTION
+    action: SYNC_CALL
+    target: DataChunkRepository.findByTransaksjonsIdAndChunkNr UUID/chunk exact nullable single query
+    with: *id019
+    result:
+      dataChunk:
+        type: DataChunk?
+        nullable: true
+    evidence: &id020
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/DataChunkRepository.kt
+      handler: single exact UUID/chunk JPQL
+      lines:
+        start: 11
+        end: 12
+    onFailure:
+    - when:
+        predicate: Actual own operation failure, excluding descendant propagation
+        args: *id004
+        evidence: *id020
+      handling: PROPAGATE
+      handlerEvidence: *id020
+      result:
+        http: *id011
+        business: *id012
+        background: *id013
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source chunk failure
+          step: chunk
+          exception: Throwable; exact provider type UNKNOWN
+          propagation: New occurrence at actual operation; no duplicate ancestor failure
+          evidence: *id020
+        effectDisposition: *id014
+        failureCollections: *id015
+      control: *id016
+  - id: chunkExists
+    kind: DECISION
+    condition:
+      ne:
+      - &id022
+        ref: $steps.chunk.result.dataChunk
+      - literal: null
+    then: *id004
+    else:
+    - id: missingChunk
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual Kotlin error(message) source invocation at missing-chunk Elvis; returns Nothing, raises IllegalStateException.
+        No normal fallback/DTO/output.
+      with: *id019
+      result: *id021
+      evidence: &id023
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+        handler: actual missing chunk error
+        lines:
+          start: 71
+          end: 71
+      onFailure:
+      - when:
+          predicate: Confirmed chunk resultnull selects actual error call; its IllegalStateException ends current source root,
+            no ancestor-generated event
+          args:
+          - *id022
+          evidence: *id023
+        handling: PROPAGATE
+        handlerEvidence: *id023
+        result:
+          http: *id011
+          business:
+            status: BUSINESS_FAILURE
+            meaning: No corresponding chunk record
+            code: null
+          background: *id013
+          failures:
+          - kind: TECHNICAL
+            step: missingChunk
+            reason: Actual Kotlin error(message) call raises IllegalStateException for null matching chunk
+            exception: IllegalStateException
+            propagation: Original occurrence from actual error API call; no separate failure event at branch/worker propagation.
+            evidence: *id023
+          effectDisposition: *id014
+          failureCollections: *id015
+        control: *id016
+    merge: Next sibling on normal branch completion
+  - id: sentFlag
+    kind: ACTION
+    action: READ
+    target: Actual dataChunk.erSendt Boolean getter after nonnull guard
+    with:
+      dataChunk: *id022
+    result:
+      sent:
+        type: Boolean
+    evidence: &id024
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+      handler: already sent flag
+      lines:
+        start: 73
+        end: 73
+    onFailure:
+    - when:
+        predicate: Actual own operation failure, excluding descendant propagation
+        args: *id004
+        evidence: *id024
+      handling: PROPAGATE
+      handlerEvidence: *id024
+      result:
+        http: *id011
+        business: *id012
+        background: *id013
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source sentFlag failure
+          step: sentFlag
+          exception: Throwable; exact provider type UNKNOWN
+          propagation: New occurrence at actual operation; no duplicate ancestor failure
+          evidence: *id024
+        effectDisposition: *id014
+        failureCollections: *id015
+      control: *id016
+  - id: alreadySent
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.sentFlag.result.sent
+      - &id026
+        literal: true
+    then:
+    - id: alreadySentLog
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual already-sent logger before source return
+      with: *id019
+      result: *id021
+      evidence: &id025
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+        handler: already sent logging
+        lines:
+          start: 74
+          end: 74
+      onFailure:
+      - when:
+          predicate: Actual own operation failure, excluding descendant propagation
+          args: *id004
+          evidence: *id025
+        handling: PROPAGATE
+        handlerEvidence: *id025
+        result:
+          http: *id011
+          business: *id012
+          background: *id013
+          failures:
+          - kind: TECHNICAL
+            reason: Actual source alreadySentLog failure
+            step: alreadySentLog
+            exception: Throwable; exact provider type UNKNOWN
+            propagation: New occurrence at actual operation; no duplicate ancestor failure
+            evidence: *id025
+          effectDisposition: *id014
+          failureCollections: *id015
+        control: *id016
+    - id: skip
+      kind: END
+      result:
+        http: *id011
+        business:
+          status: NO_OP
+          meaning: Already marked sent
+          code: null
+        background: &id031
+          status: COMPLETED
+          continuationRefs: *id004
+        failures: *id004
+        effectDisposition: *id014
+        failureCollections: *id015
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+        handler: already sent source return
+        lines:
+          start: 75
+          end: 75
+    else: *id004
+    merge: Next sibling on normal branch completion
+  - id: sendEnabled
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.workerArguments.result.sendToFinance
+      - *id026
+    then:
+    - id: sendData
+      kind: ACTION
+      action: SYNC_CALL
+      target: ØkonomiKlient POST /v2/konsistensavstemming?sendStartmelding=false&sendAvsluttmelding=false&transaksjonsId=<UUID>
+      with:
+        avstemmingsdato:
+          ref: $steps.workerArguments.result.avstemmingdato
+        perioderTilAvstemming:
+          ref: $steps.workerArguments.result.perioderForBehandling
+        transaksjonsId: *id027
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt
+        handler: ØkonomiKlient
+        lines:
+          start: 124
+          end: 148
+      externalEffects:
+      - id: sendDataExternal
+        target: Familie-oppdrag/Økonomi reconciliation session DATA
+        action: POST
+        when: sendTilØkonomi=true and source stage guard passed
+        confirmation: kallEksternTjenesteRessurs checks getDataOrThrow; remote application semantics unknown. Timeout may
+          leave applied stage.
+        evidence: *id006
+      retry: No @Retryable on these methods; simulation method retry annotation does not apply
+      failure: Source wrapper preserves RessursException/HttpClientErrorException; otherwise IntegrasjonException; no local
+        compensation
+      result:
+        response:
+          type: String
+          semantics: Declared ØkonomiKlient return, ignored by service before marker
+    else:
+    - id: dryRunLog
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual dry-run logger with UUID/chunk; marker still written after normal log
+      with: *id019
+      result: *id021
+      evidence: &id028
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+        handler: dry-run log
+        lines:
+          start: 85
+          end: 85
+      onFailure:
+      - when:
+          predicate: Actual own operation failure, excluding descendant propagation
+          args: *id004
+          evidence: *id028
+        handling: PROPAGATE
+        handlerEvidence: *id028
+        result:
+          http: *id011
+          business: *id012
+          background: *id013
+          failures:
+          - kind: TECHNICAL
+            reason: Actual source dryRunLog failure
+            step: dryRunLog
+            exception: Throwable; exact provider type UNKNOWN
+            propagation: New occurrence at actual operation; no duplicate ancestor failure
+            evidence: *id028
+          effectDisposition: *id014
+          failureCollections: *id015
+        control: *id016
+    merge: Next sibling on normal branch completion
+  - id: setSentFlag
+    kind: ACTION
+    action: WRITE
+    target: Actual dataChunk.also callback erSendt=true before repository.save invocation
+    with:
+      dataChunk: *id022
+      erSendt: *id026
+    result:
+      dataChunk:
+        type: DataChunk
+        from: *id022
+    evidence: &id030
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+      handler: also state mutation before save
+      lines: *id029
+    onFailure:
+    - when:
+        predicate: Actual own operation failure, excluding descendant propagation
+        args: *id004
+        evidence: *id030
+      handling: PROPAGATE
+      handlerEvidence: *id030
+      result:
+        http: *id011
+        business: *id012
+        background: *id013
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source setSentFlag failure
+          step: setSentFlag
+          exception: Throwable; exact provider type UNKNOWN
+          propagation: New occurrence at actual operation; no duplicate ancestor failure
+          evidence: *id030
+        effectDisposition: *id014
+        failureCollections: *id015
+      control: *id016
+  - id: markSent
+    kind: ACTION
+    action: WRITE
+    target: Actual DataChunkRepository.save of already-mutated dataChunk; provider/ORM listener/flush/commit context still
+      pending review
+    with:
+      dataChunk:
+        ref: $steps.setSentFlag.result.dataChunk
+    evidence: *id008
+    localEffects:
+    - id: chunkSent
+      target: DataChunk(transaksjonsId,chunkNr)
+      action: UPDATE erSendt=true
+      when: Remote helper returned OR dry-run branch skipped remote
+      phase: PENDING_COMMIT
+      evidence: *id008
+    writeGuard: DataChunk entity @PreUpdate role callback can fail after remote send; exact repo transaction rules unknown
+    result:
+      saved:
+        type: DataChunk
+        semantics: Returned save value ignored by service; no commit confirmation
+  - id: done
+    kind: END
+    result:
+      http: *id011
+      business:
+        status: SUCCESS
+        meaning: Source doTask/service body returned; dry-run marks locally processed but is not finance delivery; engine
+          completion/commit not inferred.
+        code: null
+      background: *id031
+      failures: *id004
+      effectDisposition: *id014
+      failureCollections: *id015
+  collect:
+    sourceFailures:
+      type: FailureCollection
+      sources:
+      - taskPayload
+      - decode
+      - workerArguments
+      - entryLog
+      - chunk
+      - missingChunk
+      - sentFlag
+      - alreadySentLog
+      - dryRunLog
+      - setSentFlag
+      availability: REACHED_PREFIX
+  result:
+    sourceFailures:
+      type: FailureCollection
+      nullable: false
+      availability: REACHED_PREFIX
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragDataTask.kt
+    handler: doTask
+    lines: &id032
+      start: 22
+      end: 33
+continuations: *id004
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-1.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external clearance
+unresolved:
+- id: KONS_RUNTIME
+  question: Processing engine execution/retry/transaction proxies and external response serialization not pinned
+  evidenceBoundary: All repository-visible task bodies, services, queries and remote adapters traced
+  blocking: false
+  scope: No exactly-once delivery or runtime commit assertions; task description max-errors not a fully traced retry algorithm
+  next: Pinned processing/runtime/remote contract evidence
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker attempts.
+    UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+transaction:
+  scope: No @Transactional on data task or konsistensavstemOppdragData; repository save separate boundary under actual engine
+    context
+  failure: POST may apply before local marker fails; later attempt can resend; no source compensation
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt
+    handler: AvstemmingService
+    lines:
+      start: 62
+      end: 89
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragDataTask.kt
+    handler: KonsistensavstemMotOppdragDataTask
+    lines: *id032
+executionBoundary:
+  root: One task doTask execution
+  http: Independent from already returned scheduling HTTP
+  transaction: Only explicit source TRANSACTION nodes establish local boundaries; external processing framework outer context
+    UNKNOWN

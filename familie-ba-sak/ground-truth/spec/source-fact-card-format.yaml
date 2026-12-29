@@ -1,0 +1,115 @@
+sourceFactCardFormat:
+  version: "1.0"
+  purpose: >-
+    Source Fact Cards are a calibration layer between syntax census output and Ground Truth 2.4.
+    They record source-verifiable control flow, mutations, interactions, ordering, and scenario
+    partitions without claiming that a complete Ground Truth batch exists.
+
+  document:
+    requiredFields: [schemaVersion, artifactKind, projectRef, sourceRevision, releaseGate, aggregateCalibrations, cards]
+    artifactKind: SOURCE_FACT_CARD_CALIBRATION_SET
+    releaseGate: NOT_GROUND_TRUTH
+
+  aggregateCalibration:
+    requiredFields: [aggregateRef, identity, identityEvidence, stateDimensions]
+    stateDimensionRequiredFields: [name, domainValues, domainEvidence]
+    rules:
+      - Aggregate type and instance role remain separate; identity is a real persisted source field.
+      - Every finite domain value must occur in the referenced source declaration.
+      - Boolean dimensions use the complete true/false domain.
+      - A singleton enum remains a singleton domain; structurally written comparisons do not make impossible alternatives reachable.
+
+  card:
+    requiredFields:
+      - id
+      - behaviorCandidateRef
+      - status
+      - scope
+      - operationRoots
+      - callPaths
+      - branches
+      - effects
+      - sequence
+      - assembly
+      - unresolved
+    statusEnum: [SOURCE_VERIFIED, PARTIALLY_VERIFIED]
+    rules:
+      - SOURCE_VERIFIED means every fact in the bounded card is source-backed; it does not mean the candidate Behavior is complete.
+      - PARTIALLY_VERIFIED requires explicit unresolved items and cannot be promoted directly into Ground Truth.
+      - Review findings are regression hints only; a card may confirm, refine, or reject each hint.
+      - Every evidence item uses src/relative/path.ext#symbol and every sourceAssertion expression occurs at its exact sourceLocation.
+
+  operationRoot:
+    requiredFields: [kind, role, evidence]
+    kindEnum: [HTTP, TASK_DO, TASK_COMPLETION, SCHEDULER, EVENT, SERVICE]
+    roleEnum: [PRIMARY, ALTERNATIVE_ENTRYPOINT, LIFECYCLE_CONTINUATION, SUPPORTING]
+    lifecycleRule: >-
+      doTask and onCompletion may be separate framework callbacks but must be linked as a lifecycle
+      continuation when onCompletion only becomes reachable after successful doTask completion.
+
+  callPath:
+    requiredFields: [id, kind, nodes]
+    kindEnum: [ENTRYPOINT, LIFECYCLE, SUPPORTING]
+    rules:
+      - ENTRYPOINT paths begin at an operation root.
+      - Every adjacent pair is a source-resolvable call edge.
+      - Paths continue to the mutation, transport, event publisher, task persistence, or terminal return being claimed.
+
+  branch:
+    requiredFields: [id, sourceCondition, outcome]
+    outcomeEnum: [SUCCESS, BUSINESS_FAILURE, TECHNICAL_FAILURE, RECOVERED, PARTIAL_FAILURE, NO_OP]
+    sourceCondition:
+      requiredFields: [kind, expression, sourceLocation]
+      kindEnum: [PREDICATE, ELSE, EARLY_RETURN, THROW, CATCH, LOOP, UNCONDITIONAL]
+    rules:
+      - Loop cardinality and per-item alternatives are recorded explicitly.
+      - A failure after a remote side effect is PARTIAL_FAILURE when the remote effect is not rolled back.
+      - A caught exception returning a business response is RECOVERED, not silent success.
+
+  effect:
+    requiredFields: [id, kind, evidence]
+    kindEnum: [MUTATION, INTERACTION, TASK, EVENT, LOG, RETURN, VALIDATION]
+    mutationMechanismEnum:
+      - CONSTRUCTOR_AND_SAVE
+      - FIELD_ASSIGNMENT_AND_SAVE
+      - JPA_DIRTY_CHECKING
+      - PERSISTENT_COLLECTION_CHANGE
+      - REPOSITORY_SAVE
+      - REPOSITORY_DELETE
+    mutationRules:
+      - apply, also, let, and run receiver assignments are first-class candidates.
+      - Managed-entity dirty checking and persistent collection clear/add/addAll/remove are first-class candidates.
+      - Exception fields, HTTP headers, configuration, DTOs, metrics, and logging-only objects are not business mutations.
+      - Use one transition shape only: concrete stateBefore/stateAfter, concrete stateBeforeValues/stateAfter, or source-backed valueFlow expressions.
+      - Dynamic dates, derived values, and unconstrained prior states use valueFlow; labels such as CURRENT, REQUESTED, SOURCE, CONCRETE, DERIVED, and X_OR_Y are forbidden as state endpoints.
+      - Every valueFlow expression must occur in one of the mutation's cited source symbols.
+    interactionRules:
+      - target service identity comes from client configuration, request URI, topic constant, or exact persistent task type.
+      - wrapper and transport evidence are retained on one semantic effect.
+      - locallyObservableResult describes a concrete response, returned identifier, persisted task, caught status, or propagated exception.
+      - correlation bindings follow actual value flow into request, key, payload, metadata, or persisted relation.
+    taskRule: taskType must be the exact source literal referenced by TaskStepBeskrivelse/TASK_STEP_TYPE.
+
+  sequence:
+    requiredFields: [order, effectRef]
+    rules:
+      - Items are listed in source execution order.
+      - Loop phases are not interleaved unless the source interleaves them.
+      - Remote effects and later local persistence remain distinct to expose partial-success boundaries.
+
+  assembly:
+    requiredFields: [behaviorTargets, requiredScenarioPartitions]
+    scenarioPartitionRequiredFields: [id, outcome, branchRefs, effectRefs]
+    rules:
+      - A card may investigate several related operations, but behaviorTargets must assign every Scenario partition to exactly one independent Behavior.
+      - Behavior boundaries follow independently invokable source operations; sharing an Aggregate or service does not merge them.
+      - Every branch belongs to at least one required scenario partition.
+      - Success, refusal, technical failure, recovery, partial failure, no-op, and per-item variants stay separate when source control flow differs.
+      - Optional old instances produce separate present/absent partitions.
+      - Different concrete state values or effect sets cannot be collapsed into a relational placeholder scenario.
+
+  promotionGate:
+    rules:
+      - This format never satisfies Ground Truth census closure by itself.
+      - Promotion requires mapping card facts to Operation, Mutation, Interaction, Aggregate, and Behavior 2.4 records.
+      - Strict Ground Truth validation must pass without --allow-unresolved before human Review Queue adjudication.

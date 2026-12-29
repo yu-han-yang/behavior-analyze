@@ -1,0 +1,235 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-iverksett-mot-familie-tilbake",
+    "projectRef": "familie-ba-sak",
+    "name": "Iverksett mot Familie Tilbake",
+    "goal": "Create a recovery case when eligible, then advance to decision-letter journaling.",
+    "triggers": [
+      {
+        "operationRef": "op.task-handler.iverksett-mot-familie-tilbake-task.do-task",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-iverksett-tilbake-success",
+        "kind": "MAIN",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "IVERKSETT_MOT_FAMILIE_TILBAKE"
+        },
+        "steps": [
+          {
+            "id": "validate-task-and-step",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "call-oi-create-tilbakekreving",
+            "kind": "INTERACTION",
+            "interactionRef": "oi-create-tilbakekreving",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt#opprettTilbakekreving"
+            ]
+          },
+          {
+            "id": "call-oi-recovery-create-journal-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-recovery-create-journal-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#opprettTaskJournalførVedtaksbrev"
+            ]
+          },
+          {
+            "id": "advance-treatment-step",
+            "kind": "TRANSITION",
+            "stateRef": "step",
+            "stateMutationRef": "sm-step-tilbake-to-journal",
+            "from": "IVERKSETT_MOT_FAMILIE_TILBAKE",
+            "to": "JOURNALFØR_VEDTAKSBREV",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "complete-task",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "JOURNALFØR_VEDTAKSBREV"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "sc-iverksett-tilbake-failure",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "IVERKSETT_MOT_FAMILIE_TILBAKE"
+        },
+        "steps": [
+          {
+            "id": "validate-or-call-dependency",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "propagate-task-failure",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "IVERKSETT_MOT_FAMILIE_TILBAKE"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "sc-iverksett-tilbake-skip-remote",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "step": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "currentStep"
+          }
+        },
+        "initialState": {
+          "step": "IVERKSETT_MOT_FAMILIE_TILBAKE"
+        },
+        "steps": [
+          {
+            "id": "decide-no-remote-call",
+            "kind": "DECISION",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "call-oi-recovery-create-journal-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-recovery-create-journal-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#opprettTaskJournalførVedtaksbrev"
+            ]
+          },
+          {
+            "id": "advance-treatment-step",
+            "kind": "TRANSITION",
+            "stateRef": "step",
+            "stateMutationRef": "sm-step-tilbake-to-journal",
+            "from": "IVERKSETT_MOT_FAMILIE_TILBAKE",
+            "to": "JOURNALFØR_VEDTAKSBREV",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "complete-task",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask"
+            ]
+          }
+        ],
+        "finalState": {
+          "step": "JOURNALFØR_VEDTAKSBREV"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-success",
+        "condition": "A local non-ignored recovery exists, no open remote recovery exists, remote creation succeeds, and journaling task persists.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-iverksett-tilbake-success"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-failure",
+        "condition": "Active decision is missing, decision-letter sending is unsupported, or recovery/task persistence fails.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-iverksett-tilbake-failure"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-skip-remote",
+        "condition": "No recovery row exists, its choice is IGNORER_TILBAKEKREVING, or a remote recovery is already open.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-iverksett-tilbake-skip-remote"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotFamilieTilbakeTask.kt#IverksettMotFamilieTilbakeTask.doTask",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotFamilieTilbake.kt#utførStegOgAngiNeste"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+id: fire
+kind: Continuation
+treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+trigger: 由 Quartz 激活并进入 AbstractQuartzManagerJob.execute。仅适用其子类。
+inputs:
+  - id: context
+    type: JobExecutionContext
+correlation: 运行时 context 的 trigger.key 和 jobDetail.key；通知中的 jobKey 只有名称。
+flow:
+  - kind: ACTION
+    id: work
+    action: SYNC_CALL
+    target: doIt(context) 生成日志并加入线程名
+    with: {}
+    result: {}
+    evidence:
+      - fire
+      - sample
+  - kind: ACTION
+    id: logs
+    action: SYNC_CALL
+    target: 先向 /topic/logs 发送日志
+    with: {}
+    result: {}
+    evidence:
+      - fire
+      - topic
+  - kind: ACTION
+    id: progress
+    action: SYNC_CALL
+    target: 再向 /topic/progress 发送进度。简单触发器的消息次数为 repeatCount + 1。
+    with: {}
+    result: {}
+    evidence:
+      - fire
+      - notify
+  - id: emitted
+    kind: END
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: UNKNOWN
+        meaning: 返回不证明客户端已收到通知。
+    evidence:
+      - fire
+      - notify
+exceptions:
+  - when: doIt 或发送步骤抛错
+    result: 中断后续步骤，已发送消息不撤销；作业后续状态未知。
+    evidence:
+      - fire
+unresolved:
+  - WORKER

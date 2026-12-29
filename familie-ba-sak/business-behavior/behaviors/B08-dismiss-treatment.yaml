@@ -1,0 +1,85 @@
+behavior:
+  id: B08
+  name: 终止并关闭处理
+  goal: 在尚未产生不可逆外部效果时记录终止结果，结束相关任务并关闭处理。
+  trigger: op.behandling.dismiss
+  services: [svc.familie-ba-sak, svc.oppgave]
+  aggregates: [agg.behandling, agg.fagsak]
+  initialState: {}
+
+  chain:
+    - id: validate-dismissal
+      require:
+        condition: 处理尚未发送经济系统、决定信尚未归档或分发，且调用者允许使用指定终止原因。
+        aggregate: agg.behandling
+      evidence: [ev.dismiss.service, ev.behandling.step-controller]
+    - action:
+        description: 保存对应 HENLAGT_* 处理结果、终止步骤与原因，并完成开放工作任务。
+      evidence: [ev.dismiss.service, ev.work-item.service]
+    - createTask:
+        operation: op.task.journal-decision-letter
+        interaction: ix.ba-task-letter-journal
+        purpose: 撤回申请且需要通知时生成并排队终止信函。
+      evidence: [ev.dismiss.service]
+    - id: close-dismissed-treatment
+      transition:
+        ref: tr.behandling.dismiss
+        aggregate: agg.behandling
+        from: ANY
+        to: AVSLUTTET
+        operation: op.behandling.dismiss
+        effect: 经完成步骤关闭已终止处理。
+      evidence: [ev.dismiss.service, ev.finish.step]
+    - transition:
+        ref: tr.fagsak.close-after-treatment
+        aggregate: agg.fagsak
+        from: ANY
+        to: AVSLUTTET
+        operation: op.task.finish-treatment
+        effect: 唯一处理被终止且无持续支付时关闭案件。
+      evidence: [ev.finish.step]
+    - return: outcome.dismissal.closed
+      evidence: [ev.dismiss.service]
+
+  alternatives:
+    - id: external-effect-already-started
+      name: 外部执行已开始
+      when: 支付已发送、决定信已归档或已经分发。
+      chain:
+        - id: validate-dismissal-failure
+          require:
+            condition: 终止只允许发生在外部执行和信函不可逆效果之前。
+            aggregate: agg.behandling
+          evidence: [ev.dismiss.service, ev.behandling.step-controller]
+        - return: outcome.dismissal.rejected
+          evidence: [ev.error.mapping]
+
+  outcomes:
+    - id: outcome.dismissal.closed
+      kind: SUCCESS
+      paths: [main]
+      result: 终止原因已保存，处理及必要时案件已关闭。
+      observable: 处理结果为 HENLAGT_*，处理状态 AVSLUTTET。
+      finalState: {agg.behandling: AVSLUTTET, agg.fagsak: AVSLUTTET}
+      evidence: [ev.dismiss.service, ev.finish.step]
+    - id: outcome.dismissal.rejected
+      kind: BUSINESS_FAILURE
+      paths: [external-effect-already-started]
+      result: 终止被拒绝，已开始的执行链保持不变。
+      observable: API 返回不能终止已发送外部系统处理的 FunksjonellFeil。
+      finalState: {}
+      failure:
+        failingStep: validate-dismissal-failure
+        discriminator: Behandlingutils external payment journal or distribution guard
+        condition: 已存在不可安全撤销的外部效果。
+        violatedRule: 终止不得覆盖已启动的外部决定执行。
+      evidence: [ev.dismiss.service, ev.error.mapping]
+
+  bindings:
+    - id: binding.dismissal-treatment
+      from: trigger.path.behandlingId
+      to: close-dismissed-treatment.aggregate.behandlingId
+      meaning: 终止原因、任务结束和状态关闭作用于同一处理。
+      evidence: [ev.behandling.step-controller, ev.dismiss.service]
+  evidence: [ev.dismiss.service, ev.finish.step, ev.behandling.step-controller]
+  confidence: HIGH

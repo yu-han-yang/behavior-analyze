@@ -1,0 +1,736 @@
+dslVersion: 0.2.2
+kind: Endpoint
+id: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse
+method: POST
+routes:
+- /api/fagsaker/sok/fagsaker-hvor-person-mottar-lopende-ytelse
+purpose: Find cases whose latest decided treatment carries search actor ordinary/extended grants ending strictly
+  after current month.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+  handler: FagsakController.søkFagsakerHvorPersonMottarLøpendeYtelse
+  lines:
+    start: 143
+    end: 170
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: request
+  location: BODY
+  name: request
+  pointer: ''
+  type:
+    kotlin: RestSøkFagsakRequest
+    fields:
+    - name: personIdent
+      type: String
+      required: true
+      nullable: false
+      default: NONE
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: request
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+    lines:
+      start: 143
+      end: 170
+- id: personIdent
+  location: BODY
+  name: personIdent
+  pointer: /personIdent
+  type: String
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Input national/actor identifier resolution; not assumed canonical active FNR
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+    lines:
+      start: 143
+      end: 170
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+      handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+      lines:
+        start: 143
+        end: 170
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+    lines:
+      start: 143
+      end: 170
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+    lines:
+      start: 143
+      end: 170
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: ResponseEntity<Ressurs<List<RestFagsakIdOgTilknyttetAktørId>>>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Find cases whose latest decided treatment carries search actor ordinary/extended grants ending strictly
+    after current month.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+    lines:
+      start: 143
+      end: 170
+- id: cases
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type:
+    kotlin: List<RestFagsakIdOgTilknyttetAktørId>
+    fields:
+    - name: aktørId
+      type: String
+      nullable: false
+      source: case.aktør.aktørId (may differ from search actor)
+    - name: fagsakId
+      type: Long
+      nullable: false
+      source: case.id
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Identity pairs from actual returned cases; no treatment ID/version produced.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+    lines:
+      start: 143
+      end: 170
+flow:
+- id: entry
+  kind: ACTION
+  action: READ
+  target: azuread validation and body/path binding; role interceptor accepts SYSTEM or >=VEILEDER, rejects UKJENT
+    with sendError403 before handler
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+    lines:
+      start: 143
+      end: 170
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: preHandle
+    lines:
+      start: 17
+      end: 31
+  details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+    UNKNOWN
+- id: personAudit
+  kind: ACTION
+  action: READ
+  target: 'TilgangService.validerTilgangTilPersoner: audit each identifier before access cache/client. AuditLogger
+    requires an HTTP request (else IllegalArgumentException); ordinary-token CEF construction requires callId
+    (else IllegalStateException). Any audit failure stops before the permission query.'
+  with:
+    identifiers:
+      transform: singleton
+      args:
+      - ref: $endpoint.inputs.personIdent
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+        handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+        lines:
+          start: 143
+          end: 170
+    event:
+      literal: ACCESS
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+    handler: validerTilgangTilPersoner
+    lines:
+      start: 44
+      end: 58
+  result:
+    identifiers:
+      type: List<String>
+- id: personAccess
+  kind: ACTION
+  action: SYNC_CALL
+  target: FamilieIntegrasjonerTilgangskontrollService -> CacheConfig distinct/principal cached+missing ids; missing
+    loader POST tilgang/v2/personer Nav-Tema BAR; SYSTEM client maps true; .all returned values.harTilgang (empty
+    true, no cardinality check)
+  with:
+    identifiers:
+      transform: singleton
+      args:
+      - ref: $endpoint.inputs.personIdent
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+        handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+        lines:
+          start: 143
+          end: 170
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+    handler: harTilgangTilPersoner
+    lines:
+      start: 59
+      end: 63
+  result:
+    allowed:
+      type: Boolean
+  externalEffects:
+  - id: personAccess_personPermissionLookup
+    target: FAMILIE_INTEGRASJONER_API_URL/tilgang/v2/personer
+    action: Permission query
+    when: Uncached input IDs and non-system client context
+    evidence: &id001
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: harTilgangTilPersoner
+      lines:
+        start: 59
+        end: 63
+  evidenceRef: reviews/stage-1-shared-access.yaml
+- id: personDenied
+  kind: DECISION
+  condition:
+    predicate: '!personAccess.allowed'
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: validerTilgangTilPersoner
+      lines:
+        start: 44
+        end: 58
+  then:
+  - id: personDeniedFailure
+    kind: END
+    result:
+      http:
+        status: 403
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Person access denied
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Person access denied
+        step: personDeniedFailure
+        exception: RolleTilgangskontrollFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilPersoner
+          lines:
+            start: 44
+            end: 58
+      effectDisposition:
+      - effectRef: {definitionRef: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse, effectId: personAccess_personPermissionLookup, iterations: []}
+        state: NOT_EXECUTED
+        when:
+          predicate: The false permission result came from the per-principal cache; no permission POST ran
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+            handler: sjekkTilgangTilPersoner cache lookup
+            lines: {start: 38, end: 41}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+            handler: hentCacheForSaksbehandler
+            lines: {start: 77, end: 96}
+        reason: A cached denial reaches this business failure without a remote lookup.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+          handler: sjekkTilgangTilPersoner
+          lines: {start: 38, end: 41}
+      - effectRef: {definitionRef: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse, effectId: personAccess_personPermissionLookup, iterations: []}
+        state: RETAINED
+        when:
+          predicate: A non-system cache miss issued the permission POST and returned a denied result
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollClient.kt
+            handler: sjekkTilgangTilPersoner
+            lines: {start: 25, end: 45}
+        reason: The returned access observation remains; the denial has no compensation.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollClient.kt
+          handler: sjekkTilgangTilPersoner
+          lines: {start: 25, end: 45}
+    raise:
+      type: RolleTilgangskontrollFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: validerTilgangTilPersoner
+        lines:
+          start: 44
+          end: 58
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: resolveActor
+  kind: ACTION
+  action: READ
+  target: PersonidentService.hentAktør(request.personIdent)
+  with:
+    ident:
+      ref: $endpoint.inputs.personIdent
+    lagre:
+      literal: false
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+    handler: PersonidentService
+    lines:
+      start: 76
+      end: 127
+  result:
+    actor:
+      type: Aktør
+      availableWhen: Resolution completes; hentAktør requires at least one active ident
+  branches:
+  - when: personidentRepository.findByFødselsnummerOrNull(input) != null
+    then: Return its actor even if historical/inactive identifier
+    else: Lookup actor ID by input
+  - when: actorIdRepository.findByAktørIdOrNull(input) != null
+    then: Return actor
+    else: PDL public hentIdenter(input,false) through identer shortCache; GraphQL query historikk:true then filter
+      !historisk
+  - when: PDL path
+    then: Require single FOLKEREGISTERIDENT and single nonhistorical AKTORID; violation throws Error (outside generic
+      Exception advice); local active-FNR lookup first, then active actor lookup, then new graph
+    else: No PDL request on local hit
+  - when: Existing actor lacks same fnr&&active
+    then: Deactivate ALL old active identifiers/set gjelderTil; when lagre flush; construct 11-digit new Personident
+      and add; when lagre flush
+    else: Return without mutation
+  - when: New actor
+    then: Construct 13-digit Aktør and 11-digit Personident; the current caller's lagre=false returns the graph
+      without saveAndFlush
+  localEffects:
+  - id: resolveActor_resolveActorManagedIdentityChange
+    target: AKTOER/PERSONIDENT graph
+    action: If PDL resolution reaches an existing actor without the same active FNR, deactivate its active IDs and
+      add the new Personident; this caller passes lagre=false, so it does not explicitly save/flush. A new graph is
+      constructed in memory and is not explicitly saved.
+    when: PDL resolution finds an existing persisted actor without the same active FNR; a new actor graph is not a
+      persisted local effect in this call
+    phase: UNKNOWN
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+      handler: hentAktør / hentOgLagreAktør / opprettPersonIdent
+      lines:
+        start: 76
+        end: 193
+    transaction: hentAktør is not @Transactional and passes lagre=false; the source mutates the returned graph but does not explicitly save or flush it. Session durability is outside this call’s proven boundary.
+  externalEffects:
+  - id: resolveActor_resolveActorPdlRead
+    target: PDL_URL/graphql
+    action: Identifier query; JSON Tema BAR/behandlingsnummer, nonhistorical result filtering
+    when: Both initial local lookups miss and identer cache miss
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+      handler: PdlIdentRestClient
+      lines:
+        start: 31
+        end: 73
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+      handler: PdlUtil
+      lines:
+        start: 12
+        end: 40
+  failure: This handler has no local catch. PersonidentService singleOrNull selectors use an explicit Elvis Error when
+    the expected active identifier is absent or non-unique; Error is not covered by the repository Exception advice.
+    Ordinary Exceptions propagate to framework advice. Later construction failure can follow in-memory identity
+    mutation; this lagre=false call performs no explicit save or flush.
+  evidenceRef: reviews/stage-1-shared-personident.yaml
+- id: actorGrants
+  kind: ACTION
+  action: READ
+  target: >-
+    andelTilkjentYtelseRepository.finnAndelerTilkjentYtelseForAktør -> filter type in requested set, then
+    evaluate erLøpende() for each row; YearMonth.now() is inside that row predicate, not captured once; strict
+    stønadTom > current month (equal month excluded)
+  with:
+    types:
+      literal:
+      - ORDINÆR_BARNETRYGD
+      - UTVIDET_BARNETRYGD
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: finnAlleFagsakerHvorAktørHarLøpendeYtelseAvType
+    lines:
+      start: 468
+      end: 482
+  result:
+    ongoing:
+      type: List<AndelTilkjentYtelse>
+- id: treatmentIds
+  kind: ACTION
+  action: COMPUTE
+  target: Map ongoing grants.behandlingId -> toSet distinct in encounter order
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: finnAlleFagsakerHvorAktørHarLøpendeYtelseAvType
+    lines:
+      start: 468
+      end: 482
+  result:
+    ids:
+      type: Set<Long>
+- id: grantTreatments
+  kind: LOOP
+  over:
+    ref: $steps.treatmentIds.result.ids
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: loadGrantTreatment
+    kind: ACTION
+    action: READ
+    target: Required treatment by current ID; source missing -> Feil
+    with:
+      id:
+        ref: $loop.grantTreatments.item
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+      handler: hent
+      lines:
+        start: 39
+        end: 43
+    result:
+      treatment:
+        type: Behandling
+  - id: latestDecided
+    kind: ACTION
+    action: READ
+    target: Query same-case non-archived treatments, filter AVSLUTTET&&!erHenlagt then maxByOrNull(aktivertTidspunkt)
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+      handler: hentSisteBehandlingSomErVedtatt
+      lines:
+        start: 80
+        end: 84
+    result:
+      treatment:
+        type: Behandling?
+  - id: isLatest
+    kind: DECISION
+    condition:
+      predicate: latest decided treatment == loaded grant treatment (source entity equality)
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: finnAlleFagsakerHvorAktørHarLøpendeYtelseAvType
+        lines:
+          start: 468
+          end: 482
+    then:
+    - id: collectCase
+      kind: ACTION
+      action: COMPUTE
+      target: Use loaded grant treatment.fagsak
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+        handler: finnAlleFagsakerHvorAktørHarLøpendeYtelseAvType
+        lines:
+          start: 468
+          end: 482
+      result:
+        case:
+          type: Fagsak
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: finnAlleFagsakerHvorAktørHarLøpendeYtelseAvType
+    lines:
+      start: 468
+      end: 482
+  collect:
+    cases:
+      value:
+        ref: $steps.collectCase.result.case
+      when:
+        predicate: isLatest condition true in this iteration
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+          handler: finnAlleFagsakerHvorAktørHarLøpendeYtelseAvType
+          lines:
+            start: 468
+            end: 482
+      ordering: Source ID encounter order
+      failure: No partial HTTP response; earlier identifier graph mutations/remote reads may remain
+- id: caseList
+  kind: ACTION
+  action: COMPUTE
+  target: Use grantTreatments.cases; no further deduplication
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: finnAlleFagsakerHvorAktørHarLøpendeYtelseAvType
+    lines:
+      start: 468
+      end: 482
+  result:
+    cases:
+      type: List<Fagsak>
+- id: mapCaseIds
+  kind: LOOP
+  over:
+    ref: $steps.caseList.result.cases
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: mapCaseId
+    kind: ACTION
+    action: COMPUTE
+    target: RestFagsakIdOgTilknyttetAktørId(aktørId=case.aktør.aktørId,fagsakId=case.id)
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+      handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+      lines:
+        start: 143
+        end: 170
+    result:
+      fields:
+      - name: aktørId
+        type: String
+        nullable: false
+        source: case.aktør.aktørId (may differ from search actor)
+      - name: fagsakId
+        type: Long
+        nullable: false
+        source: case.id
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: søkFagsakerHvorPersonMottarLøpendeYtelse
+    lines:
+      start: 143
+      end: 170
+- id: success
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return case identity pairs; empty list permitted
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition:
+    - effectRef: {definitionRef: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse, effectId: personAccess_personPermissionLookup, iterations: []}
+      state: NOT_EXECUTED
+      when:
+        predicate: Permission came from cache or the system client bypassed the remote request
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+          handler: sjekkTilgangTilPersoner
+          lines: {start: 38, end: 41}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollClient.kt
+          handler: system bypass or remote permission query
+          lines: {start: 25, end: 45}
+      reason: A normal endpoint response does not require an HTTP permission request.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+        handler: hentCacheForSaksbehandler
+        lines: {start: 77, end: 96}
+    - effectRef: {definitionRef: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse, effectId: personAccess_personPermissionLookup, iterations: []}
+      state: RETAINED
+      when:
+        predicate: A non-system cache miss issued the permission POST and returned an allowed result
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollClient.kt
+          handler: sjekkTilgangTilPersoner
+          lines: {start: 25, end: 45}
+      reason: The successful access observation remains through later local reads.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/FamilieIntegrasjonerTilgangskontrollService.kt
+        handler: sjekkTilgangTilPersoner
+        lines: {start: 38, end: 41}
+    - effectRef: {definitionRef: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse, effectId: resolveActor_resolveActorManagedIdentityChange, iterations: []}
+      state: NOT_EXECUTED
+      when:
+        predicate: Local lookup succeeds, no existing actor identity changes, or only a new transient graph is constructed
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: hentAktør / hentOgLagreAktør / opprettPersonIdent
+          lines: {start: 76, end: 193}
+      reason: No changed existing actor graph is produced on this path.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: hentAktør / hentOgLagreAktør
+        lines: {start: 76, end: 127}
+    - effectRef: {definitionRef: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse, effectId: resolveActor_resolveActorManagedIdentityChange, iterations: []}
+      state: UNKNOWN
+      when:
+        predicate: PDL resolution finds an existing actor without the same active FNR; lagre=false mutates the in-memory graph without explicit save/flush, so durable persistence is unproved
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: opprettPersonIdent
+          lines: {start: 175, end: 193}
+      reason: Source confirms the in-memory mutation and its later use; only durable repository persistence remains unknown at this boundary.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: opprettPersonIdent
+        lines: {start: 175, end: 193}
+    - effectRef: {definitionRef: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse, effectId: resolveActor_resolveActorPdlRead, iterations: []}
+      state: NOT_EXECUTED
+      when:
+        predicate: A local person-ident or actor-id lookup returned, or the identifier cache supplied the value
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+          handler: hentOgLagreAktør
+          lines: {start: 82, end: 101}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+          handler: cacheable identifier query
+          lines: {start: 31, end: 73}
+      reason: The handler can finish without issuing a PDL request.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+        handler: PdlIdentRestClient
+        lines: {start: 31, end: 73}
+    - effectRef: {definitionRef: op.http.fagsak-controller.sok-fagsaker-hvor-person-mottar-lopende-ytelse, effectId: resolveActor_resolveActorPdlRead, iterations: []}
+      state: RETAINED
+      when:
+        predicate: The identifier cache missed, PDL returned, and the handler completed normally
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+          handler: PdlIdentRestClient
+          lines: {start: 31, end: 73}
+      reason: The successful identifier observation remains; later local reads do not compensate it.
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+        handler: hentOgLagreAktør
+        lines: {start: 101, end: 127}
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-A-fagsak-search.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-A-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: External Ressurs/DTO declaration, JSON wrapper fields and exact wire serialization, framework binding/proxy/cache
+    ordering depend on missing pinned dependencies.
+  evidenceBoundary: Repository sources and call sites traced; build metadata/dependency sources unavailable
+  blocking: true
+  scope: Downstream JSON field binding and runtime library guarantees
+  allowed: Source-declared request/response types and explicit repository control flow
+  forbidden: Assume /data or dependency fields; infer transaction activation from annotation alone
+  next: Supply pinned dependencies or actual wire/proxy configuration evidence
+  status: OPEN
+failureBoundary:
+  mapping: JwtTokenUnauthorizedException401; RolleTilgangskontrollFeil403; Feil/FunksjonellFeil use their httpStatus
+    (default200); RessursException passes remote status/body; Forbidden403; uncaught generic Exception500. AuditLogger's
+    missing-request IllegalArgumentException and missing-callId IllegalStateException reach generic Exception advice.
+    PDL selector Error is not handled by Exception advice; its HTTP result is UNKNOWN.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 1
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 1
+      end: 99
+objectIdentity:
+  target: Search actor may be recipient in another actor's case; output aktørId is actual case owner
+  ownership: Search person's permission checked, then source grant and latest-treatment relation; no separate case
+    permission for each returned case
+transaction:
+  scope: No controller/service transaction on search method
+  localWrites: Possible managed identity graph mutation in resolution even lagre=false; grant/case queries pure
+    reads
+  remote: Permission+PDL reads not rolled back
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt
+    handler: finnAlleFagsakerHvorAktørHarLøpendeYtelseAvType
+    lines:
+      start: 468
+      end: 482

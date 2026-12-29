@@ -1,0 +1,95 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-set-wait
+  projectRef: familie-ba-sak
+  name: Set Behandling on wait
+  goal: Persist an active wait record and move the treatment from UTREDES to SATT_PÅ_VENT.
+  triggers:
+  - operationRef: op.http.sett-pa-vent-controller.sett-behandling-pa-vent
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+  scenarios:
+  - id: set-future-wait
+    kind: MAIN
+    stateBindings:
+      wait:
+        aggregateRef: SettPåVent
+        instanceRef: activeWaitForBehandling
+        stateDimension: lifecycle
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id002
+      wait: NON_EXISTENT
+      behandling: UTREDES
+    steps:
+    - id: transition-1-wait
+      kind: TRANSITION
+      stateRef: wait
+      stateMutationRef: sm.wait.create-active
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#lagreEllerOppdater
+    - id: transition-2-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.set-on-wait
+      from: UTREDES
+      to: SATT_PÅ_VENT
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+    finalState:
+      wait: ACTIVE
+      behandling: SATT_PÅ_VENT
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+  - id: reject-nonfuture-wait-deadline
+    kind: FAILURE
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id004
+      behandling: UTREDES
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: validerFrist rejects a deadline that is not in the future.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+    finalState:
+      behandling: UTREDES
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-set-future-wait
+    condition: Source path for set-future-wait
+    sourceCondition: scenario arm set-future-wait
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - set-future-wait
+    evidence: *id003
+  - id: branch-2-reject-nonfuture-wait-deadline
+    condition: Source path for reject-nonfuture-wait-deadline
+    sourceCondition: scenario arm reject-nonfuture-wait-deadline
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-nonfuture-wait-deadline
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

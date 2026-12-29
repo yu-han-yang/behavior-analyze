@@ -1,0 +1,84 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.fagsak-status-update
+  projectRef: familie-ba-sak
+  name: Close expired running Fagsak
+  goal: Move every selected LØPENDE Fagsak to AVSLUTTET.
+  triggers:
+  - operationRef: op.task-handler.oppdater-lopende-flagg.do-task
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#doTask
+  scenarios:
+  - id: close-selected-running-fagsak
+    kind: MAIN
+    stateBindings:
+      fagsak:
+        aggregateRef: Fagsak
+        instanceRef: runningFagsakSelectedForClosure
+        stateDimension: status
+    initialState: &id002
+      fagsak: LØPENDE
+    steps:
+    - id: transition-1-fagsak
+      kind: TRANSITION
+      stateRef: fagsak
+      stateMutationRef: sm.fagsak.close-expired-running
+      from: LØPENDE
+      to: AVSLUTTET
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+    finalState:
+      fagsak: AVSLUTTET
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#doTask
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+  - id: no-fagsak-selected-for-closure
+    kind: ALTERNATIVE
+    stateBindings:
+      fagsak:
+        aggregateRef: Fagsak
+        instanceRef: runningFagsakSelectedForClosure
+        stateDimension: status
+    initialState: &id004
+      fagsak: LØPENDE_NOT_EXPIRED
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: finnFagsakerSomSkalAvsluttes returns no identifiers and the loop performs no update.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#doTask
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+    finalState:
+      fagsak: LØPENDE_NOT_EXPIRED
+    outcome:
+      kind: SUCCESS
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-close-selected-running-fagsak
+    condition: Source path for close-selected-running-fagsak
+    sourceCondition: scenario arm close-selected-running-fagsak
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - close-selected-running-fagsak
+    evidence: *id003
+  - id: branch-2-no-fagsak-selected-for-closure
+    condition: Source path for no-fagsak-selected-for-closure
+    sourceCondition: scenario arm no-fagsak-selected-for-closure
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - no-fagsak-selected-for-closure
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#doTask
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

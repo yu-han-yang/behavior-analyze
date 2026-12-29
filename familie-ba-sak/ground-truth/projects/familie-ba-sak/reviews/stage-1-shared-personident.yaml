@@ -1,0 +1,81 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_WITH_RUNTIME_BOUNDARIES
+scope: PersonidentService actor/ident resolution and PDL identifier adapter; endpoint flow remains authority
+order:
+- personidentRepository.findByFødselsnummerOrNull(input), catch Exception log/rethrow; nonnull returns its actor
+  regardless of ident.active
+- Else actorIdRepository.findByAktørIdOrNull(input); found returns
+- Else PDL hentIdenter(input,false); require single FOLKEREGISTERIDENT then single AKTORID&&!historisk; no/multiple
+  throws Error, not Exception
+- Lookup active FNR locally -> return actor if exists
+- Else active actor lookup -> opprettPersonIdent(existing,fnr,lagre)
+- Else construct new actor and new active personident; saveAndFlush only whenlagre
+pdl:
+  cache: '@Cacheable identer shortCache on public two-argument method; actual cache/proxy key semantics depend runtime'
+  query: hentIdenter.graphql always historikk:true; public historikk=true returns all, false filters !historisk
+    preserving order
+  call: POST PDL_URL/graphql JSON headers Accept/ContentType, Tema BAR, behandlingsnummer Tema.BAR; kallEksternTjeneste
+    wraps normal Exception; source has no retry
+  validation: 'PdlUtil errors nonempty: any not_found->PdlNotFoundException else PdlRequestException; warnings onlylog;
+    mapped null->PdlRequestException; no cardinality correction'
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlIdentRestClient.kt
+    handler: PdlIdentRestClient
+    lines:
+      start: 31
+      end: 73
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/pdl/PdlUtil.kt
+    handler: PdlUtil
+    lines:
+      start: 12
+      end: 40
+mutation:
+  existing: 'If no ident matching samefnr&&active: mutate all current active IDs to false/gjelderTil now, optional
+    flush(lagre), construct+add new Personident (11digit require), optional flush(lagre). Constructor failure can
+    occur after old-ID mutations.'
+  lagreFalse: Skips explicit save only; existing actor may be managed. Dirty persistence/flush/rollback depends
+    actual caller/session; not asserted no local write.
+  new: Aktør constructor requires13digits; Personident11digits; new transient graph withactiveID; save only whenlagre.
+    No implicit guarantee new transient graph persisted.
+  hentAktorGuard: hentAktør(lagre=false) requires at least1 active ident; later aktivFødselsnummer uses single exactly1.
+  mergeGuard: validerOmAktørIdErMerget only håndterNyIdent path, not called by hentAktør/hentOgLagreAktør
+effects: Possible managed-state mutation vs explicitflush paths distinguished; source callbacks for ORM write role
+  and version/audit apply on actual writes; PDL sent reads not rolled back.
+evidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+  handler: PersonidentService
+  lines:
+    start: 76
+    end: 127
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt
+  handler: PersonidentService
+  lines:
+    start: 135
+    end: 193
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+  handler: Aktør
+  lines:
+    start: 41
+    end: 64
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Personident.kt
+  handler: Personident
+  lines:
+    start: 40
+    end: 45
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentRepository.kt
+  handler: PersonidentRepository
+  lines:
+    start: 6
+    end: 9
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/AktørIdRepository.kt
+  handler: AktørIdRepository
+  lines:
+    start: 6
+    end: 9
+runtimeUnknowns:
+- External PDL/security/cache versions/configuration
+- Managed entity/session/proxy transaction participation; Error mapping outside source Exception advice
+next: Use source branches per caller; do not infer no persistence from lagre=false
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

@@ -1,0 +1,111 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.test-start-intern-konsistensavstemming
+  projectRef: familie-ba-sak
+  name: Teststart intern konsistensavstemming
+  goal: Opprette intern konsistensavstemmingsoppgave utenfor produksjon.
+  triggers:
+  - operationRef: op.http.test-verktoy-controller.kjor-intern-konsistensavstemming
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+  scenarios:
+  - id: task-created
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: testInternalConsistencyTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-131
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-test-intern-konsistens
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#kjørInternKonsistensavstemming
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+  - id: production-return
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: testInternalConsistencyTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: return-without-task
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+  branchCoverage:
+  - id: non-prod
+    condition: Guard returnerer ikke; oppgaven persisteres.
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: taskService.save(OpprettInternKonsistensavstemmingTaskerTask.opprettTask(maksAntallTasker))
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt:109
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-test-intern-konsistens
+      interactionRefs:
+      - oi-131
+    disposition: SCENARIO
+    scenarioRefs:
+    - task-created
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+  - id: prod
+    condition: Produksjonsmiljø gir tidlig retur.
+    sourceCondition:
+      kind: EARLY_RETURN
+      expression: '!envService.erPreprod() && !envService.erDev()'
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt:105
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - production-return
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/internal/TestVerktøyController.kt#TestVerktøyController.kjørInternKonsistensavstemming
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

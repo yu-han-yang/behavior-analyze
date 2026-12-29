@@ -1,0 +1,790 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope: StegService.håndterStatusFraØkonomi, StatusFraOppdrag and source triggerdate+status client
+sourceEvidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+  handler: utførStegOgAngiNeste
+  lines:
+    start: 31
+    end: 73
+- path: src/main/kotlin/no/nav/familie/ba/sak/task/TaskUtils.kt
+  handler: TaskUtils
+  lines:
+    start: 1
+    end: 71
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+  handler: håndterSteg
+  lines:
+    start: 436
+    end: 535
+orderedSteps:
+- id: statusrunnerAccess
+  kind: ACTION
+  action: READ
+  target: 'TilgangService.validerTilgangTilBehandling(actual treatment.id,UPDATE): systemVL true skips callbacks;
+    else Pair(id,NAVident) cache, miss active applicant/childactors thenfallbackrequiredcaseactor, peridentaudit
+    then principalpersoncache+POST, all returnedaccess values true(empty maptrue), denied403'
+  with:
+    treatment:
+      ref: $steps.treatmentCreated.result.treatment
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  evidenceRef: reviews/stage-1-shared-access.yaml
+  externalEffects:
+  - id: statusrunnerAccess_runnerAccessRequest
+    target: familie-integrasjoner tilgang/v2/personer
+    action: Permission query
+    when: Non-system cache misses
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+- id: statusrunnerRole
+  kind: ACTION
+  action: READ
+  target: If manualmigration &&targetBESLUTTE minimumSAKSBEHANDLER else target.tillattFor.minBy(rolelevel) orFeil;
+    source rolefallbackSYSTEM; enforce >=minimum
+  with:
+    target:
+      literal: VENTE_PÅ_STATUS_FRA_ØKONOMI
+    minimum:
+      literal: SYSTEM
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+- id: statusrunnerWaiting
+  kind: DECISION
+  condition:
+    predicate: status==SATT_PÅ_VENT
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: statusrunnerWaitFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Cannot execute treatment step while waiting
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Cannot execute treatment step while waiting
+        step: runnerWaitFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: statusrunnerMachineWaiting
+  kind: DECISION
+  condition:
+    predicate: status==SATT_PÅ_MASKINELL_VENT
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: statusrunnerMachineWaitFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Cannot execute machine waiting treatment
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Cannot execute machine waiting treatment
+        step: runnerMachineWaitFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: statusrunnerClosed
+  kind: DECISION
+  condition:
+    predicate: currentstep==BEHANDLING_AVSLUTTET
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: statusrunnerClosedFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Step process cannot reopen closed treatment
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Step process cannot reopen closed treatment
+        step: runnerClosedFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: statusrunnerTooFar
+  kind: DECISION
+  condition:
+    predicate: target is handler/beslutter step &&target.order>currentstep.order
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: statusrunnerTooFarFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Requested step comes after current source step
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Requested step comes after current source step
+        step: runnerTooFarFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: statusrunnerDecisionLocked
+  kind: DECISION
+  condition:
+    predicate: currentstep==BESLUTTE_VEDTAK &&target!=BESLUTTE_VEDTAK &&!(target==HENLEGG &&reasonTECHNICAL_MAINTENANCE)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+  then:
+  - id: statusrunnerLockedFailure
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Decision step locked for other changes
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Decision step locked for other changes
+        step: runnerLockedFailure
+        exception: FunksjonellFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+          handler: håndterSteg
+          lines:
+            start: 436
+            end: 535
+      effectDisposition: []
+    raise:
+      type: FunksjonellFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+        handler: håndterSteg
+        lines:
+          start: 436
+          end: 535
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: statusstatusAward
+  kind: ACTION
+  action: SYNC_CALL
+  target: 'ØkonomiService.hentStatus(DTO.oppdragId,DTO.behandlingsId): required award byDTOid, deserialize nullableutbetalingsoppdrag;
+    ifnull/emptyperiods returnKVITTERT_OK withoutremote elsePOST /status OppdragId(fagsystem,personIdent,behandlingsId.toString)'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+    handler: utførStegOgAngiNeste
+    lines:
+      start: 31
+      end: 73
+  result:
+    status:
+      type: OppdragStatus
+  externalEffects:
+  - id: statusstatusAward_statusReadRequest
+    target: FAMILIE_OPPDRAG_API_URL/status
+    action: POST oppdragstatus
+    when: Storedawardassignment has nonemptyperiods
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 31
+        end: 73
+- id: statusstatusNotOk
+  kind: DECISION
+  condition:
+    predicate: status!=KVITTERT_OK
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 31
+        end: 73
+  then:
+  - id: statusstatusQueued
+    kind: DECISION
+    condition:
+      predicate: status==LAGT_PÅ_KØ
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 31
+          end: 73
+    then:
+    - id: statusstatusRetryDate
+      kind: ACTION
+      action: COMPUTE
+      target: nesteGyldigeTriggertidForBehandlingIHverdager minutes=1 migration else15. Addminutes first; time strictly>21
+        or<06; ifnextdayweekday normalize06today/nextday; elseoutsidehours orweekend→nextMonday06; fixedholiday
+        adjustments1Jan/1May/17May+1day,25Dec+2,26Dec+1; finalweekendadvance. Source.withHour preservesminutes/seconds/nanos;06and21
+        exactallowed; movableholidays absent.
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/TaskUtils.kt
+        handler: TaskUtils
+        lines:
+          start: 1
+          end: 71
+      result:
+        time:
+          type: LocalDateTime
+    - id: statusstatusQueuedRetry
+      kind: END
+      result:
+        http:
+          status: UNKNOWN
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Source requeue requested with computed triggertime; no nextstep schedules/progression
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Source requeue requested with computed triggertime; no nextstep schedules/progression
+          step: statusQueuedRetry
+          exception: RekjørSenereException
+          propagation: No local catch; matching ApiExceptionHandler advice
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 31
+              end: 73
+        effectDisposition: []
+      raise:
+        type: RekjørSenereException
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 31
+            end: 73
+    else:
+    - id: statusstatusManualTask
+      kind: ACTION
+      action: WRITE
+      target: taskRepository.save(task.copy(status=MANUELL_OPPFØLGING)) BEFORE error; if participating same transactionalservice
+        and uncaughtRuntimeException, save can rollback; no guaranteedmanualstatuscommit.
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 31
+          end: 73
+      localEffects:
+      - id: statusstatusManualTask_statusManualFlag
+        target: TASK
+        action: save copied task manualfollowup
+        when: StatusnotOKandnotqueued
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 31
+            end: 73
+        phase: UNKNOWN
+        transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+    - id: statusstatusInvalidFailure
+      kind: END
+      result:
+        http:
+          status: 500
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Mottok unsupportednonOKstatus; stop before source normalnext
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Mottok unsupportednonOKstatus; stop before source normalnext
+          step: statusInvalidFailure
+          exception: IllegalStateException
+          propagation: No local catch; matching ApiExceptionHandler advice
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 31
+              end: 73
+        effectDisposition: []
+      raise:
+        type: IllegalStateException
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 31
+            end: 73
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  else:
+  - id: statusstatusNext
+    kind: ACTION
+    action: COMPUTE
+    target: 'hentNesteStegForNormalFlyt currenttreatment: SØKNAD/SMÅBARN/other→IVERKSETT_MOT_FAMILIE_TILBAKE, BIRTH→JOURNALFØR,
+      omregning invalidstep cause mappingrejects, HELMANUELL/TECH/SATS→FERDIGSTILLE; normalmap exactconditionssource.'
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BehandlingSteg.kt
+      handler: hentNesteSteg
+      lines:
+        start: 188
+        end: 377
+    result:
+      next:
+        type: StegType
+  - id: statusstatusLetterForbidden
+    kind: DECISION
+    condition:
+      predicate: next==JOURNALFØR_VEDTAKSBREV &&!treatment.erBehandlingMedVedtaksbrevutsending()
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+        handler: utførStegOgAngiNeste
+        lines:
+          start: 31
+          end: 73
+    then:
+    - id: statusstatusLetterForbiddenFailure
+      kind: END
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Nextstepjournal but treatmentmustnot send decisionletter
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures:
+        - kind: BUSINESS
+          reason: Nextstepjournal but treatmentmustnot send decisionletter
+          step: statusLetterForbiddenFailure
+          exception: Feil
+          propagation: No local catch; matching ApiExceptionHandler advice
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 31
+              end: 73
+        effectDisposition: []
+      raise:
+        type: Feil
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 31
+            end: 73
+    else: []
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  - id: statusstatusScheduleNext
+    kind: SWITCH
+    select:
+      ref: $steps.statusstatusNext.result.next
+    cases:
+    - when:
+        literal: JOURNALFØR_VEDTAKSBREV
+      flow:
+      - id: statusstatusJournal
+        kind: ASYNC_SCHEDULE
+        continuationRef: task.journalfor-vedtaksbrev
+        with:
+          task:
+            transform: TaskJournalfor
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+              handler: utførStegOgAngiNeste
+              lines:
+                start: 31
+                end: 73
+        mechanism: Task(type=JournalførVedtaksbrev,payload=DTO.vedtaksId.toString,properties=oldtask.metadata) ->save
+        durability: PERSISTED_TASK
+        schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+          pending transaction commit
+        activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+        result:
+          task:
+            type: Task
+            identity: Dependency-generated persisted task identity; not HTTP output
+        asyncEffects:
+        - id: statusstatusJournal_statusJournalSchedule
+          target: TASK
+          action: Persist task pending transaction commit
+          when: Constructor and save succeed
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 31
+              end: 73
+          phase: UNKNOWN
+          transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 31
+            end: 73
+    - when:
+        literal: IVERKSETT_MOT_FAMILIE_TILBAKE
+      flow:
+      - id: statusstatusRecovery
+        kind: ASYNC_SCHEDULE
+        continuationRef: task.iverksett-mot-familie-tilbake
+        with:
+          task:
+            transform: IverksettMotFamilieTilbakeTask.opprettTask
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+              handler: utførStegOgAngiNeste
+              lines:
+                start: 31
+                end: 73
+        mechanism: DTO.behandlingsId andsame metadata ->constructor/save
+        durability: PERSISTED_TASK
+        schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+          pending transaction commit
+        activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+        result:
+          task:
+            type: Task
+            identity: Dependency-generated persisted task identity; not HTTP output
+        asyncEffects:
+        - id: statusstatusRecovery_statusRecoverySchedule
+          target: TASK
+          action: Persist task pending transaction commit
+          when: Constructor and save succeed
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 31
+              end: 73
+          phase: UNKNOWN
+          transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 31
+            end: 73
+    - when:
+        literal: FERDIGSTILLE_BEHANDLING
+      flow:
+      - id: statusstatusFinish
+        kind: ASYNC_SCHEDULE
+        continuationRef: task.ferdigstill-behandling
+        with:
+          task:
+            transform: FerdigstillBehandlingTask.opprettTask
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+              handler: utførStegOgAngiNeste
+              lines:
+                start: 31
+                end: 73
+        mechanism: søkerIdent=DTO.aktørId (actual sourcepassesactorID),behandlingsId=DTOid ->constructor/save
+        durability: PERSISTED_TASK
+        schedulePoint: Task constructed/serialized then TaskRepositoryWrapper.save delegates external TaskService.save;
+          pending transaction commit
+        activation: Task engine selection after committed record; actual dispatch/context UNKNOWN
+        result:
+          task:
+            type: Task
+            identity: Dependency-generated persisted task identity; not HTTP output
+        asyncEffects:
+        - id: statusstatusFinish_statusFinishSchedule
+          target: TASK
+          action: Persist task pending transaction commit
+          when: Constructor and save succeed
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 31
+              end: 73
+          phase: UNKNOWN
+          transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+          handler: utførStegOgAngiNeste
+          lines:
+            start: 31
+            end: 73
+    default:
+      flow:
+      - id: statusstatusNextUnsupported
+        kind: END
+        result:
+          http:
+            status: 500
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Neste task er ikke implementert
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Neste task er ikke implementert
+            step: statusNextUnsupported
+            exception: IllegalStateException
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+              handler: utførStegOgAngiNeste
+              lines:
+                start: 31
+                end: 73
+          effectDisposition: []
+        raise:
+          type: IllegalStateException
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+            handler: utførStegOgAngiNeste
+            lines:
+              start: 31
+              end: 73
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+      handler: utførStegOgAngiNeste
+      lines:
+        start: 31
+        end: 73
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: statusstatusNormalReturn
+  kind: ACTION
+  action: COMPUTE
+  target: Evaluate hentNesteStegForNormalFlyt AGAIN after successfulschedule; defaultpre/post no-op; genericrunner
+    reload/statuscompat/progress thenevent
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StatusFraOppdrag.kt
+    handler: utførStegOgAngiNeste
+    lines:
+      start: 31
+      end: 73
+  result:
+    next:
+      type: StegType
+- id: statusrunnerReload
+  kind: ACTION
+  action: READ
+  target: Reload required treatment after target pre/execute/post; validate returned nextstep valid for reloadedstatus
+    elseFeil
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  result:
+    treatment:
+      type: Behandling
+- id: statusrunnerProgress
+  kind: ACTION
+  action: WRITE
+  target: 'BehandlingService.leggTilStegPåBehandlingOgSettTidligereStegSomUtført: requiredreload, entity removes
+    laterstates exceptHENLEGG, previous laststate performed unlesssamestep thennotperformed, addtargetifabsent,
+    laststate required; repository.save THENsyncstats; no generic undo of remote'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+    handler: håndterSteg
+    lines:
+      start: 436
+      end: 535
+  localEffects:
+  - id: statusrunnerProgress_progressState
+    target: BEHANDLING/BEHANDLING_STEG_TILSTAND
+    action: save step states
+    when: Nextstep valid
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    phase: UNKNOWN
+    transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+  - id: statusrunnerProgress_progressStats
+    target: SAKSSTATISTIKK_MELLOMLAGRING
+    action: save event
+    when: Progress save completed and mapper succeeds
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt
+      handler: håndterSteg
+      lines:
+        start: 436
+        end: 535
+    phase: UNKNOWN
+    transaction: No explicit local transaction; repository/engine runtime UNKNOWN
+  evidenceRef: reviews/stage-1-shared-reset-progression.yaml
+  result:
+    treatment:
+      type: Behandling
+ownership: Worker genericguards actualtreatment argument; award/status+nexttaskfields usesStatusDTO.behandlingsId/vedtaksId.
+  Source noexplicit equalitycheck; payload actorIdpassed asFerdigstill søkersIdent despite semanticname. Preserve
+  actualbindings.
+transaction: Injected StegService public@Transactional defaultREQUIRED. Manualfollowup save followed uncaught error
+  mayrollback ifparticipating; processingengine ownhandling unknown. No statusretry loop atsource; RekjørSenereException
+  asksengine.
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null

@@ -1,0 +1,134 @@
+behavior:
+  id: B53
+  name: 归档文档并完成关联任务
+  goal: 将来文关联到案件，并完成对应的外部任务。
+
+  trigger: op.ba.journal-incoming
+  services: [svc.ba-sak, svc.journalpost, svc.task]
+  aggregates: [agg.case, agg.journal-post, agg.task]
+
+  initialState:
+    agg.case: OPEN
+    agg.journal-post: RECEIVED
+    agg.task: OPEN
+
+  chain:
+    - observe:
+        operation: op.journalpost.get
+        interaction: ix.ba-to-journalpost.get
+        purpose: 获取来文及其当前关联信息。
+      evidence: [ev.ba.service, ev.ba.journal-client]
+
+    - require:
+        condition: 目标案件存在，并且允许关联当前来文。
+        aggregate: agg.case
+        invariant: inv.case.exists
+      evidence: [ev.ba.service]
+
+    - id: update-journal
+      transition:
+        ref: tr.journal-post.update
+        aggregate: agg.journal-post
+        from: RECEIVED
+        to: UPDATED
+        interaction: ix.ba-to-journalpost.update
+        effect: 保存来文与案件的关联关系。
+      evidence: [ev.ba.service, ev.ba.journal-client]
+
+    - id: complete-task
+      transition:
+        ref: tr.task.complete
+        aggregate: agg.task
+        from: OPEN
+        to: COMPLETED
+        interaction: ix.ba-to-task.complete
+        effect: 完成与来文对应的工作任务。
+      evidence: [ev.ba.service, ev.ba.task-client]
+
+    - return: outcome.journal-incoming.success
+      evidence: [ev.ba.controller]
+
+  alternatives:
+    - id: task-completion-fails
+      name: 来文已更新，但任务完成失败
+      when: 来文更新已经提交，随后任务服务返回失败。
+      chain:
+        - observe:
+            operation: op.journalpost.get
+            interaction: ix.ba-to-journalpost.get
+            purpose: 获取来文及其当前关联信息。
+          evidence: [ev.ba.service, ev.ba.journal-client]
+
+        - require:
+            condition: 目标案件存在，并且允许关联当前来文。
+            aggregate: agg.case
+            invariant: inv.case.exists
+          evidence: [ev.ba.service]
+
+        - id: update-journal
+          transition:
+            ref: tr.journal-post.update
+            aggregate: agg.journal-post
+            from: RECEIVED
+            to: UPDATED
+            interaction: ix.ba-to-journalpost.update
+            effect: 保存来文与案件的关联关系。
+          evidence: [ev.ba.service, ev.ba.journal-client]
+
+        - id: complete-task-attempt
+          invoke:
+            operation: op.task.complete
+            interaction: ix.ba-to-task.complete
+            purpose: 尝试完成关联任务。
+          evidence: [ev.ba.service, ev.ba.task-client]
+
+        - return: outcome.journal-incoming.partial
+          evidence: [ev.ba.service]
+
+  outcomes:
+    - id: outcome.journal-incoming.success
+      kind: SUCCESS
+      paths: [main]
+      result: 来文已关联到案件，并且任务已经完成。
+      observable: 返回成功，后续查询可观察到两个聚合的终态。
+      finalState:
+        agg.journal-post: UPDATED
+        agg.task: COMPLETED
+      evidence: [ev.ba.controller, ev.ba.service]
+
+    - id: outcome.journal-incoming.partial
+      kind: PARTIAL_FAILURE
+      paths: [task-completion-fails]
+      result: 来文已经关联到案件，但对应任务仍保持打开状态。
+      observable: 调用方收到任务完成失败，同时来文关联不会回滚。
+      finalState:
+        agg.journal-post: UPDATED
+        agg.task: OPEN
+      failure:
+        failingStep: complete-task-attempt
+        discriminator: JournalService task-client failure after journal update
+        condition: 任务服务在来文更新提交后返回失败。
+        violatedRule: 完整成功要求来文更新和任务完成两个状态迁移均成功。
+      evidence: [ev.ba.service, ev.ba.task-client]
+
+  preconditions:
+    - id: pre.case-and-document-exist
+      statement: 案件、来文和对应任务均已存在，且标识关系一致。
+      directFixtureAllowed: true
+      evidence: [ev.ba.service]
+
+  bindings:
+    - id: binding.journalpost-id
+      from: trigger.request.journalpostId
+      to: update-journal.request.journalpostId
+      meaning: 查询和更新使用相同的来文标识。
+      evidence: [ev.ba.controller, ev.ba.service]
+    - id: binding.task-id
+      from: trigger.request.taskId
+      to: complete-task.request.taskId
+      meaning: 完成触发请求指定的关联任务。
+      evidence: [ev.ba.controller, ev.ba.service]
+
+  invariants: [inv.case.exists]
+  evidence: [ev.ba.controller, ev.ba.service, ev.ba.journal-client, ev.ba.task-client]
+  confidence: HIGH

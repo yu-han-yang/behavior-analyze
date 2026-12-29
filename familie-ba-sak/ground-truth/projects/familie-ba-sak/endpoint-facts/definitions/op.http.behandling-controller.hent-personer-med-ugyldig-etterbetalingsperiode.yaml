@@ -1,0 +1,887 @@
+dslVersion: 0.2.2
+kind: Endpoint
+id: op.http.behandling-controller.hent-personer-med-ugyldig-etterbetalingsperiode
+method: GET
+routes:
+- /api/behandlinger/{behandlingId}/personer-med-ugyldig-etterbetalingsperiode
+purpose: List active identifiers of grant actors whose first increased benefit month is before treatment-created-date
+  minus three years
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+  handler: BehandlingController.hentPersonerMedUgyldigEtterbetalingsperiode
+  lines:
+    start: 120
+    end: 195
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: behandlingId
+  location: PATH
+  name: behandlingId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: behandlingId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    handler: hentPersonerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 120
+      end: 195
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+      handler: hentPersonerMedUgyldigEtterbetalingsperiode
+      lines:
+        start: 120
+        end: 195
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    handler: hentPersonerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 120
+      end: 195
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    handler: hentPersonerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 120
+      end: 195
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Ressurs<List<String>>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: List active identifiers of grant actors whose first increased benefit month is before treatment-created-date
+    minus three years
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    handler: hentPersonerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 120
+      end: 195
+- id: personIdentifiers
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: List<String>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Actual response payload array; no treatment ID returned
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    handler: hentPersonerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 120
+      end: 195
+  relativePointer: ''
+flow:
+- id: entry
+  kind: ACTION
+  action: READ
+  target: azuread validation and body/path binding; role interceptor accepts SYSTEM or >=VEILEDER, rejects UKJENT
+    with sendError403 before handler
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    handler: hentPersonerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 120
+      end: 195
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: preHandle
+    lines:
+      start: 17
+      end: 31
+  details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+    UNKNOWN
+- id: systemAccess
+  kind: DECISION
+  condition:
+    predicate: SikkerhetContext.erSystemKontekst (NAVident=VL)
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: harSaksbehandlerTilgang
+      lines:
+        start: 141
+        end: 149
+  then:
+  - id: systemGranted
+    kind: ACTION
+    action: READ
+    target: Return access=true; skip cache/callback/audit
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: validerTilgangTilBehandling
+      lines:
+        start: 64
+        end: 87
+  else:
+  - id: accessCache
+    kind: ACTION
+    action: READ
+    target: Lookup cache validerTilgangTilBehandling by Pair(behandlingId,NAVident); missing cache/null loader result
+      throws
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: harSaksbehandlerTilgang
+      lines:
+        start: 141
+        end: 149
+  - id: accessCacheMiss
+    kind: DECISION
+    condition:
+      predicate: No cached Boolean for treatment/principal
+      args: []
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: harSaksbehandlerTilgang
+        lines:
+          start: 141
+          end: 149
+    then:
+    - id: accessPeople
+      kind: ACTION
+      action: READ
+      target: Load behandling applicant/children; map actor.aktivFødselsnummer (single active ID, fails if zero/multiple)
+      with:
+        id:
+          ref: $endpoint.inputs.behandlingId
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: validerTilgangTilBehandling
+        lines:
+          start: 64
+          end: 87
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt
+        handler: hentSøkerOgBarnPåBehandling
+        lines:
+          start: 73
+          end: 79
+      result:
+        people:
+          type: List<String>
+          semantics: Map each active-basis applicant/child actor to its single active FNR in source list order; use
+            a singleton fallback with the required treatment case actor only when the basis query returns null.
+            Preserve duplicates for the source audit loop.
+      details: PersongrunnlagService returns List<PersonEnkel>? and converts an empty list to null; the caller maps
+        each row to an active FNR, otherwise a singleton treatment.fagsak actor fallback. Audit iterates this list
+        before CacheConfig deduplicates identifiers for its per-person cache and remote miss request.
+    - id: treatmentNoPeople
+      kind: DECISION
+      condition:
+        predicate: Applicant/children query empty -> null
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: treatmentFallback
+        kind: ACTION
+        action: READ
+        target: Required treatment -> fagsak actor single active FNR
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      else:
+      - id: treatmentPeople
+        kind: ACTION
+        action: READ
+        target: Use actors from active person basis
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: auditPeople
+      kind: LOOP
+      over:
+        ref: $steps.accessPeople.result.people
+      item: item
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: audit
+        kind: ACTION
+        action: READ
+        target: 'AuditLogger.log: require HTTP request; if machine token skip CEF, else CEF requires callId (missing
+          -> exception)'
+        with:
+          event:
+            literal: ACCESS
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/AuditLogger.kt
+          handler: fun log
+          lines:
+            start: 34
+            end: 43
+      onEmpty:
+        flow: []
+        meaning: No items evaluated; continue to next sibling
+      exit:
+        normal: After last item, continue
+        early: No source break unless explicit body control
+      onItemFailure:
+        handling: PROPAGATE
+        remaining: Not evaluated
+        completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: validerTilgangTilBehandling
+        lines:
+          start: 64
+          end: 87
+    - id: distinctPeople
+      kind: ACTION
+      action: READ
+      target: 'CacheConfig.hentCacheForSaksbehandler: distinct person IDs, cache per (NAVident,id), collect missing
+        entries'
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+        handler: hentCacheForSaksbehandler
+        lines:
+          start: 77
+          end: 96
+    - id: missingPeople
+      kind: DECISION
+      condition:
+        predicate: Uncached person IDs not empty
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/CacheConfig.kt
+          handler: hentCacheForSaksbehandler
+          lines:
+            start: 77
+            end: 96
+      then:
+      - id: accessRemote
+        kind: ACTION
+        action: SYNC_CALL
+        target: FamilieIntegrasjonerTilgangskontrollClient POST tilgang/v2/personer Nav-Tema BAR; client SYSTEM
+          skips remote and maps all true
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+        externalEffects:
+        - id: accessRemote_accessRequest
+          target: familie-integrasjoner tilgang/v2/personer
+          action: Access query
+          when: Uncached IDs and non-system context
+          evidence: &id001
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: allAccess
+      kind: ACTION
+      action: READ
+      target: Cached+loaded result values .all(harTilgang); empty response map is true; source has no cardinality
+        comparison
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: harTilgangTilPersoner
+        lines:
+          start: 59
+          end: 63
+    - id: accessDenied
+      kind: DECISION
+      condition:
+        predicate: '!harTilgang'
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: accessFailure
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Access to requested behandling denied
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Access to requested behandling denied
+            step: accessFailure
+            exception: RolleTilgangskontrollFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.behandling-controller.hent-personer-med-ugyldig-etterbetalingsperiode
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: 'NOT_EXECUTED'
+            when:
+              predicate: 'Treatment cache miss reaches per-person access; the denial may come from cached false values without a POST.'
+              args: []
+              evidence: *id001
+            reason: 'A cache-sourced denial does not establish a permission POST.'
+            evidence: *id001
+          - effectRef:
+              definitionRef: op.http.behandling-controller.hent-personer-med-ugyldig-etterbetalingsperiode
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: RETAINED
+            when:
+              predicate: 'A non-system per-person cache miss issued the permission POST and the client returned normally before this result.'
+              args: []
+              evidence: &id002
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: 'The returned permission observation remains through the later denial, role rejection, or read-only computation.'
+            evidence: *id002
+        raise:
+          type: RolleTilgangskontrollFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    else:
+    - id: cachedDenied
+      kind: DECISION
+      condition:
+        predicate: cached access=false
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      then:
+      - id: cachedAccessFailure
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: Cached treatment access denied
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+          - kind: BUSINESS
+            reason: Cached treatment access denied
+            step: cachedAccessFailure
+            exception: RolleTilgangskontrollFeil
+            propagation: No local catch; matching ApiExceptionHandler advice
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+              handler: validerTilgangTilBehandling
+              lines:
+                start: 64
+                end: 87
+          effectDisposition:
+          - effectRef:
+              definitionRef: op.http.behandling-controller.hent-personer-med-ugyldig-etterbetalingsperiode
+              effectId: accessRemote_accessRequest
+              iterations: []
+            state: 'NOT_EXECUTED'
+            when:
+              predicate: 'A cached treatment-level Boolean is false, so the loader callback and per-person access flow are skipped.'
+              args: []
+              evidence: &id003
+              - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+                handler: validerTilgangTilBehandling
+                lines:
+                  start: 64
+                  end: 87
+            reason: 'The treatment-cache denial occurs before any person permission request.'
+            evidence: *id003
+        raise:
+          type: RolleTilgangskontrollFeil
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: roleContext
+  kind: ACTION
+  action: READ
+  target: 'SikkerhetContext.hentHøyesteRolletilgangForInnloggetBruker: NAVident missing/context failure -> VL; VL
+    -> SYSTEM; else groups BESLUTTER, SAKSBEHANDLER, VEILEDER, UKJENT in order'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: hentHøyesteRolletilgangForInnloggetBruker
+    lines:
+      start: 71
+      end: 82
+- id: roleDenied
+  kind: DECISION
+  condition:
+    predicate: highestRole.nivå < VEILEDER.nivå
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: verifiserHarTilgangTilHandling
+      lines:
+        start: 33
+        end: 43
+  then:
+  - id: roleFailure
+    kind: END
+    result:
+      http:
+        status: 403
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Minimum VEILEDER not met
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Minimum VEILEDER not met
+        step: roleFailure
+        exception: RolleTilgangskontrollFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: verifiserHarTilgangTilHandling
+          lines:
+            start: 33
+            end: 43
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.behandling-controller.hent-personer-med-ugyldig-etterbetalingsperiode
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: 'NOT_EXECUTED'
+        when:
+          predicate: 'System context, treatment-level cache hit, or per-person cache hits supplied the successful access result; no POST was required.'
+          args: []
+          evidence: *id001
+        reason: 'Role rejection can follow a successful cache/system access result with no remote request.'
+        evidence: *id001
+      - effectRef:
+          definitionRef: op.http.behandling-controller.hent-personer-med-ugyldig-etterbetalingsperiode
+          effectId: accessRemote_accessRequest
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: 'A non-system per-person cache miss issued the permission POST and the client returned normally before this result.'
+          args: []
+          evidence: &id004
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+            handler: validerTilgangTilBehandling
+            lines:
+              start: 64
+              end: 87
+        reason: 'The returned permission observation remains through the later denial, role rejection, or read-only computation.'
+        evidence: *id004
+    raise:
+      type: RolleTilgangskontrollFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: verifiserHarTilgangTilHandling
+        lines:
+          start: 33
+          end: 43
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: currentAward
+  kind: ACTION
+  action: READ
+  target: 'BeregningService.hentTilkjentYtelseForBehandling required repository record ?: Feil'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+    handler: finnAktørerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 81
+      end: 104
+  result:
+    award:
+      type: TilkjentYtelse
+- id: priorImplemented
+  kind: ACTION
+  action: READ
+  target: Required treatment -> hentForrigeBehandlingSomErIverksatt; optional prior grant, absent->[]
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValideringService.kt
+    handler: finnAktørerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 81
+      end: 104
+  result:
+    grants:
+      type: List<AndelTilkjentYtelse>
+- id: actorSet
+  kind: ACTION
+  action: COMPUTE
+  target: Union current then previous grant actors toSet preserving first encounter; cutoff = current award.treatment.opprettetTidspunkt.toLocalDate().minusYears(3).YearMonth
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+    handler: finnAktørIderMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 86
+      end: 111
+  result:
+    actors:
+      type: Set<Aktør>
+    cutoff:
+      type: YearMonth
+- id: invalidActors
+  kind: LOOP
+  over:
+    ref: $steps.actorSet.result.actors
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: actorGrantFilter
+    kind: ACTION
+    action: COMPUTE
+    target: Filter both collections to current actor
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+      handler: finnAktørIderMedUgyldigEtterbetalingsperiode
+      lines:
+        start: 86
+        end: 111
+  - id: benefitTypes
+    kind: ACTION
+    action: COMPUTE
+    target: YtelseType.values()
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+      handler: erUgyldigEtterbetalingPåPerson
+      lines:
+        start: 121
+        end: 140
+    result:
+      types:
+        type: Array<YtelseType>
+  - id: invalidTypes
+    kind: LOOP
+    over:
+      ref: $steps.benefitTypes.result.types
+    item: item
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: increasedTimeline
+      kind: ACTION
+      action: COMPUTE
+      target: Filter both actor grant lists by current benefit type -> AndelTilkjentYtelseTidslinje(each grantFOM..TOM),
+        combine month amount(current?:0)>amount(prior?:0)
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/forrigebehandling/EndringIUtbetalingUtil.kt
+        handler: lagEtterbetalingstidslinjeForPersonOgType
+        lines:
+          start: 70
+          end: 86
+      result:
+        timeline:
+          type: Tidslinje<Boolean,Måned>
+    - id: firstIncrease
+      kind: ACTION
+      action: COMPUTE
+      target: perioder() validates lazytimeline sorted intervals, overlap/inverted guards; filter true ->minFOM
+        nullable; first increase !=null && first <cutoff
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/forrigebehandling/EndringUtil.kt
+        handler: tilFørsteEndringstidspunkt
+        lines:
+          start: 8
+          end: 9
+      result:
+        invalid:
+          type: Boolean
+    - id: invalidType
+      kind: DECISION
+      condition:
+        predicate: firstIncrease.invalid
+        args: []
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+          handler: erUgyldigEtterbetalingPåPerson
+          lines:
+            start: 121
+            end: 140
+      then:
+      - id: retainActor
+        kind: ACTION
+        action: COMPUTE
+        target: YtelseType.any returns true and stops remaining benefit types; retain this actor in mapNotNull
+        with: {}
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+          handler: erUgyldigEtterbetalingPåPerson
+          lines:
+            start: 121
+            end: 140
+        control:
+          kind: BREAK
+          target: invalidTypes
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    onEmpty:
+      flow: []
+      meaning: No items evaluated; continue to next sibling
+    exit:
+      normal: After last item, continue
+      early: No source break unless explicit body control
+    onItemFailure:
+      handling: PROPAGATE
+      remaining: Not evaluated
+      completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+      handler: erUgyldigEtterbetalingPåPerson
+      lines:
+        start: 121
+        end: 140
+  - id: retainIfAny
+    kind: ACTION
+    action: COMPUTE
+    target: If no type returnedtrue, exclude actor; collect retained actors in source union order
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+      handler: finnAktørIderMedUgyldigEtterbetalingsperiode
+      lines:
+        start: 86
+        end: 111
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+    handler: finnAktørIderMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 86
+      end: 111
+- id: selectedActors
+  kind: ACTION
+  action: COMPUTE
+  target: Merge loop mapNotNull result; no grants bothsides ->[]
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/TilkjentYtelseValidering.kt
+    handler: finnAktørIderMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 86
+      end: 111
+  result:
+    actors:
+      type: List<Aktør>
+- id: actorIdentifiers
+  kind: LOOP
+  over:
+    ref: $steps.selectedActors.result.actors
+  item: item
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: singleActiveIdent
+    kind: ACTION
+    action: COMPUTE
+    target: Aktør.aktivFødselsnummer requires exactlyone active personident; missing/multiple abort whole HTTP response
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/Aktør.kt
+      handler: aktivFødselsnummer
+      lines:
+        start: 62
+        end: 63
+  onEmpty:
+    flow: []
+    meaning: No items evaluated; continue to next sibling
+  exit:
+    normal: After last item, continue
+    early: No source break unless explicit body control
+  onItemFailure:
+    handling: PROPAGATE
+    remaining: Not evaluated
+    completed: Preserve prior local/external effects under actual transaction rules; never assume remote rollback
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt
+    handler: hentPersonerMedUgyldigEtterbetalingsperiode
+    lines:
+      start: 120
+      end: 195
+- id: ok
+  kind: END
+  result:
+    http:
+      status: 200
+      bodyPresent: true
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Return List<String>, empty valid; no writes in inspected computation
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: []
+    failures: []
+    effectDisposition:
+    - effectRef:
+        definitionRef: op.http.behandling-controller.hent-personer-med-ugyldig-etterbetalingsperiode
+        effectId: accessRemote_accessRequest
+        iterations: []
+      state: 'NOT_EXECUTED'
+      when:
+        predicate: 'System context, treatment-level cache hit, or per-person cache hits supplied the successful access result; no POST was required.'
+        args: []
+        evidence: *id001
+      reason: 'The successful endpoint result can follow cached/system access without a remote request.'
+      evidence: *id001
+    - effectRef:
+        definitionRef: op.http.behandling-controller.hent-personer-med-ugyldig-etterbetalingsperiode
+        effectId: accessRemote_accessRequest
+        iterations: []
+      state: RETAINED
+      when:
+        predicate: 'A non-system per-person cache miss issued the permission POST and the client returned normally before this result.'
+        args: []
+        evidence: &id005
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: validerTilgangTilBehandling
+          lines:
+            start: 64
+            end: 87
+      reason: 'The returned permission observation remains through the later denial, role rejection, or read-only computation.'
+      evidence: *id005
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-A-final.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-A-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: External Ressurs/DTO declaration, JSON wrapper fields and exact wire serialization, framework binding/proxy/cache
+    ordering depend on missing pinned dependencies.
+  evidenceBoundary: Repository sources and call sites traced; build metadata/dependency sources unavailable
+  blocking: true
+  scope: Downstream JSON field binding and runtime library guarantees
+  allowed: Source-declared request/response types and explicit repository control flow
+  forbidden: Assume /data or dependency fields; infer transaction activation from annotation alone
+  next: Supply pinned dependencies or actual wire/proxy configuration evidence
+  status: OPEN
+failureBoundary:
+  mapping: JwtTokenUnauthorizedException401; RolleTilgangskontrollFeil403; Feil/FunksjonellFeil use their httpStatus
+    (default200); RessursException passes remote status/body; Forbidden403; uncaught generic Exception500
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 1
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 1
+      end: 99
+evidenceRefs:
+- reviews/stage-1-shared-payment-response.yaml

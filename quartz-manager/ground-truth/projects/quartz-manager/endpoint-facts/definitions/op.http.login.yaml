@@ -1,0 +1,192 @@
+dslVersion: 0.2.8
+profile: qm-source-v1
+kind: Endpoint
+id: op.http.login
+method: POST
+routes:
+  - /quartz-manager/auth/login
+scope: CORE
+entry: FILTER_CONFIG
+purpose: 默认表单登录，取得受保护请求可用的凭据。
+source:
+  path: src/quartz-manager-starter-security/src/main/java/it/fabioformosa/quartzmanager/api/security/helpers/impl/FormLoginConfig.java
+  handler: it.fabioformosa.quartzmanager.api.security.helpers.impl.FormLoginConfig#login
+  lines:
+    start: 53
+    end: 71
+  baselineRef: source-manifest.yaml
+  treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+availability:
+  sourceSet: MAIN
+  conditions:
+    - Web Showcase 默认装配，管理 API 和安全模块生效
+  evidence:
+    - boot
+    - modules
+    - paths
+    - login
+inputs:
+  - id: username
+    type: SecretRef
+    location: FORM
+    name: username
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 由受信任测试夹具提供，不持久化真实值
+    validation: []
+    evidence:
+      - formRoute
+      - formTest
+  - id: password
+    type: SecretRef
+    location: FORM
+    name: password
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 由受信任测试夹具提供，不持久化真实值
+    validation: []
+    evidence:
+      - formRoute
+      - formTest
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    nullable: false
+    evidence:
+      - login
+  - id: accessToken
+    location: RESPONSE_BODY
+    pointer: /accessToken
+    type: Secret
+    semantics: 仅在运行内存中使用
+    evidence:
+      - token
+      - wire
+      - loginTest
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+  - id: expiresInSec
+    location: RESPONSE_BODY
+    pointer: /expiresInSec
+    type: long
+    semantics: 有效期秒数
+    evidence:
+      - wire
+      - loginTest
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+  - id: authorization
+    name: Authorization
+    location: RESPONSE_HEADER
+    type: BearerHeader
+    semantics: 默认启用 Header 策略
+    nullable: false
+    availableWhen: 登录成功且头策略开启
+    evidence:
+      - headerDefault
+      - bearer
+      - token
+flow:
+  - kind: ACTION
+    id: form
+    action: SYNC_CALL
+    target: 按默认表单配置交给 AuthenticationManager 和内存用户服务
+    with:
+      username:
+        ref: $endpoint.inputs.username
+      password:
+        ref: $endpoint.inputs.password
+    result:
+      authenticated: boolean
+    evidence:
+      - chain
+      - login
+      - strategy
+      - accountBean
+      - loginChoice
+  - id: ok
+    kind: DECISION
+    condition:
+      predicate: isTrue
+      args:
+        - ref: $steps.form.result.authenticated
+      evidence:
+        - login
+        - success
+    then:
+      - kind: ACTION
+        id: issue
+        action: COMPUTE
+        target: 写入 UserTokenState 和授权头。默认不写 Cookie。
+        with: {}
+        result: {}
+        evidence:
+          - token
+          - success
+          - wire
+          - headerDefault
+      - id: issued
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: SUCCESS
+            meaning: 需要可用的令牌和正有效期
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures: []
+          effectDisposition: []
+        evidence:
+          - loginTest
+          - wire
+    else:
+      - id: failed
+        kind: END
+        result:
+          http:
+            status: 401
+            bodyPresent: UNKNOWN
+          business:
+            status: BUSINESS_FAILURE
+            meaning: 登录失败，禁止后续授权请求
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: TECHNICAL
+              step: failed
+              reason: 登录失败，禁止后续授权请求
+              evidence:
+                - formRoute
+                - emLoginError
+          effectDisposition: []
+        evidence:
+          - formRoute
+          - emLoginError
+exceptions: []
+effects:
+  - 签发认证信息，不创建调度任务。
+continuations: []
+tests:
+  - loginTest
+  - formTest
+  - emLogin
+  - emLoginError
+unresolved: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null

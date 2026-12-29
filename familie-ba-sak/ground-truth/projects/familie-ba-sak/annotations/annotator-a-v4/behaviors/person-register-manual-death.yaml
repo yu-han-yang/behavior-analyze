@@ -1,0 +1,179 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.person-register-manual-death
+  projectRef: familie-ba-sak
+  name: Register manual death
+  goal: Persist manual death data and close every matching open condition period.
+  triggers:
+  - operationRef: op.http.person-controller.registrer-manuell-dodsfall-pa-person
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt#registrerManuellDødsfallPåPerson
+  scenarios:
+  - id: register-death-without-open-condition
+    kind: MAIN
+    stateBindings:
+      person:
+        aggregateRef: Person
+        instanceRef: personInActiveGround
+        stateDimension: deathRegistration
+    initialState: &id004
+      person: NOT_REGISTERED
+    steps:
+    - id: transition-1-person
+      kind: TRANSITION
+      stateRef: person
+      stateMutationRef: sm.person.register-manual-death
+      from: NOT_REGISTERED
+      to: MANUALLY_REGISTERED
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt#registrerManuellDødsfallPåPerson
+    finalState:
+      person: MANUALLY_REGISTERED
+    outcome:
+      kind: SUCCESS
+    evidence: &id005
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt#registrerManuellDødsfallPåPerson
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt#registrerManuellDødsfallPåPerson
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt#oppdaterVilkårVedDødsfall
+  - id: register-death-and-close-open-condition
+    kind: ALTERNATIVE
+    stateBindings:
+      person:
+        aggregateRef: Person
+        instanceRef: personInActiveGround
+        stateDimension: deathRegistration
+      vilkar:
+        aggregateRef: VilkårResultat
+        instanceRef: matchingOpenConditionForPerson
+        stateDimension: periodEnd
+    initialState: &id006
+      person: NOT_REGISTERED
+      vilkar: OPEN_AFTER_DEATH_DATE
+    steps:
+    - id: transition-1-person
+      kind: TRANSITION
+      stateRef: person
+      stateMutationRef: sm.person.register-manual-death
+      from: NOT_REGISTERED
+      to: MANUALLY_REGISTERED
+      evidence: *id001
+    - id: transition-2-vilkar
+      kind: TRANSITION
+      stateRef: vilkar
+      stateMutationRef: sm.vilkar.end-at-death-date
+      from: OPEN_AFTER_DEATH_DATE
+      to: ENDS_AT_DEATH_DATE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt#oppdaterVilkårVedDødsfall
+    finalState:
+      person: MANUALLY_REGISTERED
+      vilkar: ENDS_AT_DEATH_DATE
+    outcome:
+      kind: SUCCESS
+    evidence: &id007
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt#registrerManuellDødsfallPåPerson
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt#registrerManuellDødsfallPåPerson
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt#oppdaterVilkårVedDødsfall
+  - id: reject-person-not-in-ground
+    kind: FAILURE
+    stateBindings:
+      person: &id003
+        aggregateRef: Person
+        instanceRef: personInActiveGround
+        stateDimension: deathRegistration
+    initialState: &id008
+      person: NOT_PRESENT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: The actor is not a Person in the active Persongrunnlag.
+      evidence: &id002
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt#registrerManuellDødsfallPåPerson
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt#registrerManuellDødsfallPåPerson
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt#oppdaterVilkårVedDødsfall
+    finalState:
+      person: NOT_PRESENT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  - id: reject-already-dead-person
+    kind: FAILURE
+    stateBindings:
+      person: *id003
+    initialState: &id009
+      person: ALREADY_REGISTERED
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: An existing dødsfall is a distinct failure and is not overwritten.
+      evidence: *id002
+    finalState:
+      person: ALREADY_REGISTERED
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  - id: reject-death-before-birth
+    kind: FAILURE
+    stateBindings:
+      person: *id003
+    initialState: &id010
+      person: NOT_REGISTERED
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: A death date before fødselsdato is independently rejected.
+      evidence: *id002
+    finalState:
+      person: NOT_REGISTERED
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id002
+  branchCoverage:
+  - id: branch-1-register-death-without-open-condition
+    condition: Source path for register-death-without-open-condition
+    sourceCondition: scenario arm register-death-without-open-condition
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - register-death-without-open-condition
+    evidence: *id005
+  - id: branch-2-register-death-and-close-open-condition
+    condition: Source path for register-death-and-close-open-condition
+    sourceCondition: scenario arm register-death-and-close-open-condition
+    expectedInitialState: *id006
+    disposition: SCENARIO
+    scenarioRefs:
+    - register-death-and-close-open-condition
+    evidence: *id007
+  - id: branch-3-reject-person-not-in-ground
+    condition: Source path for reject-person-not-in-ground
+    sourceCondition: scenario arm reject-person-not-in-ground
+    expectedInitialState: *id008
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-person-not-in-ground
+    evidence: *id002
+  - id: branch-4-reject-already-dead-person
+    condition: Source path for reject-already-dead-person
+    sourceCondition: scenario arm reject-already-dead-person
+    expectedInitialState: *id009
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-already-dead-person
+    evidence: *id002
+  - id: branch-5-reject-death-before-birth
+    condition: Source path for reject-death-before-birth
+    sourceCondition: scenario arm reject-death-before-birth
+    expectedInitialState: *id010
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-death-before-birth
+    evidence: *id002
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt#registrerManuellDødsfallPåPerson
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt#registrerManuellDødsfallPåPerson
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingService.kt#oppdaterVilkårVedDødsfall
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

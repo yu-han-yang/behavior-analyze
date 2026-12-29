@@ -1,0 +1,98 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-send-to-decision
+  projectRef: familie-ba-sak
+  name: Send Behandling to decision
+  goal: Create pending two-person control and move the treatment into FATTER_VEDTAK.
+  triggers:
+  - operationRef: op.http.behandling-steg-controller.send-til-beslutter
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#sendTilBeslutter
+  scenarios:
+  - id: send-treatment-to-approver
+    kind: MAIN
+    stateBindings:
+      control:
+        aggregateRef: Totrinnskontroll
+        instanceRef: activeControlForBehandling
+        stateDimension: decisionState
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id002
+      control: NON_EXISTENT
+      behandling: UTREDES
+    steps:
+    - id: transition-1-control
+      kind: TRANSITION
+      stateRef: control
+      stateMutationRef: sm.totrinnskontroll.create-pending
+      from: NON_EXISTENT
+      to: PENDING
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#lagreOgDeaktiverGammel
+    - id: transition-2-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.send-to-decision
+      from: UTREDES
+      to: FATTER_VEDTAK
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterStatusPåBehandling
+    finalState:
+      control: PENDING
+      behandling: FATTER_VEDTAK
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#sendTilBeslutter
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#lagreOgDeaktiverGammel
+  - id: reject-send-when-not-editable
+    kind: FAILURE
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: currentBehandling
+        stateDimension: status
+    initialState: &id004
+      behandling: AVSLUTTET
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: Controller validation rejects a completed Behandling before StegService runs the send step.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#sendTilBeslutter
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#lagreOgDeaktiverGammel
+    finalState:
+      behandling: AVSLUTTET
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-send-treatment-to-approver
+    condition: Source path for send-treatment-to-approver
+    sourceCondition: scenario arm send-treatment-to-approver
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - send-treatment-to-approver
+    evidence: *id003
+  - id: branch-2-reject-send-when-not-editable
+    condition: Source path for reject-send-when-not-editable
+    sourceCondition: scenario arm reject-send-when-not-editable
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-send-when-not-editable
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#sendTilBeslutter
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#sendBehandlingTilBeslutter
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#lagreOgDeaktiverGammel
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

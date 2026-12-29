@@ -1,0 +1,490 @@
+dslVersion: 0.2.0
+kind: Continuation
+id: task.intern-konsistensavstemming
+purpose: Check remote non-stop payment periods against some local actor/type grant timeline for each locally represented
+  case; throw on detected unmatched periods.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/InternKonsistensavstemmingTask.kt
+  handler: InternKonsistensavstemmingTask
+  lines: &id001
+    start: 31
+    end: 43
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Actual task commit and processing engine dispatch; annotation does not prove retry algorithm
+  correlation: Task identity + execution attempt + serialized payload
+executionBoundary:
+  root: One task worker invocation
+  http: Independent of HTTP request
+  transaction: No worker @Transactional; task engine outer context UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/InternKonsistensavstemmingTask.kt
+      handler: InternKonsistensavstemmingTask
+      lines: *id001
+  semantics: Persisted task input; do not read unbound HTTP locals
+  evidence: *id002
+outputs: &id004 []
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: objectMapper.readValue task.payload Set<Long>
+  with:
+    task:
+      ref: $continuation.inputs.task
+  evidence: *id002
+  result:
+    cases:
+      type: Set<Long>
+      nullable: false
+- id: launchRemote
+  kind: ASYNC_SCHEDULE
+  continuationRef: continuation.internkonsistens.fetch-latest-orders
+  with:
+    caseIds: &id003
+      ref: $steps.decode.result.cases
+  mechanism: CoroutineScope(SupervisorJob()).async; no explicitdispatcher/parallelism limit
+  durability: IN_MEMORY
+  schedulePoint: Actual launch BEFORE local reads
+  activation: Independent coroutine, later runBlocking await
+  result:
+    deferred:
+      type: Deferred<List<UtbetalingsoppdragMedBehandlingOgFagsak>>
+      nullable: false
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+    handler: InternKonsistensavstemmingService
+    lines:
+      start: 73
+      end: 80
+  asyncEffects:
+  - id: orderCoroutine
+    target: continuation.internkonsistens.fetch-latest-orders
+    action: START_COROUTINE
+    when: After task decode
+    evidence: &id013
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+      handler: InternKonsistensavstemmingService
+      lines:
+        start: 74
+        end: 77
+- id: treatments
+  kind: ACTION
+  action: READ
+  target: 'HentOgPersister.hentSisteBehandlingSomErSendtTilØkonomiPerFagsak: query treatments on requested nonarchived
+    cases, groupcase, filter !henlagt&&(statusAVSLUTTET||IVERKSETTER), maxactivation percase; this is source helper,
+    not required nonnull stored payment order'
+  with:
+    fagsakIder: *id003
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 85
+      end: 100
+  result:
+    treatments:
+      type: List<Behandling>
+      nullable: false
+- id: grants
+  kind: ACTION
+  action: READ
+  target: AndelRepository.finnAndelerTilkjentYtelseForBehandlinger(selected ids); group by treatmentId, map keys
+    via selected treatment.find(...).fagsak.id!!; cases with no localgrants omitted entirely
+  with:
+    treatments:
+      ref: $steps.treatments.result.treatments
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+    handler: InternKonsistensavstemmingService
+    lines:
+      start: 92
+      end: 98
+  result:
+    byCase:
+      type: Map<Long,List<AndelTilkjentYtelse>>
+      nullable: false
+- id: awaitOrders
+  kind: ACTION
+  action: SYNC_CALL
+  target: runBlocking deferred.await then associate fagsakId->order; duplicate remote case rows lateroverwrite,
+    remote treatmentId discarded
+  with:
+    deferred:
+      ref: $steps.launchRemote.result.deferred
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+    handler: InternKonsistensavstemmingService
+    lines:
+      start: 82
+      end: 83
+  result:
+    orders:
+      type: Map<Long,Utbetalingsoppdrag>
+      nullable: false
+- id: cases
+  kind: LOOP
+  over:
+    transform: EntriesOfLocalGrantMap
+    args:
+    - ref: $steps.grants.result.byCase
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+      handler: InternKonsistensavstemmingService
+      lines:
+        start: 85
+        end: 88
+  item: case
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: selectOrder
+    kind: ACTION
+    action: COMPUTE
+    target: Remote map lookup currentcase, absent=>null; nullable remoteorder periods?.filter(opphør==null) ?:emptyList;
+      existing grants may includezeroamounts
+    with:
+      case: &id011
+        ref: $loop.cases.item
+      orders:
+        ref: $steps.awaitOrders.result.orders
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingUtil.kt
+      handler: InternKonsistensavstemmingUtil
+      lines:
+        start: 18
+        end: 29
+    result:
+      periods: &id009
+        type: List<Utbetalingsperiode>
+        nullable: false
+      grants:
+        type: List<AndelTilkjentYtelse>
+        nullable: false
+  - id: periods
+    kind: LOOP
+    over:
+      ref: $steps.selectOrder.result.periods
+    item: period
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: groupLocal
+      kind: ACTION
+      action: COMPUTE
+      target: Group currentcase grants by Pair(actor,type), map each to amount timeline monthlygrantfom/tom, amount.toBigDecimal
+      with:
+        grants:
+          ref: $steps.selectOrder.result.grants
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingUtil.kt
+        handler: InternKonsistensavstemmingUtil
+        lines:
+          start: 60
+          end: 69
+      result:
+        timelines:
+          type: List<Tidslinje<BigDecimal,Måned>>
+          nullable: false
+    - id: localTimelines
+      kind: LOOP
+      over:
+        ref: $steps.groupLocal.result.timelines
+      item: timeline
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: matches
+        kind: ACTION
+        action: COMPUTE
+        target: Remote payment date bounds toMonth amount=sats; combine with localtimeline callback remoteAmount?.let{remote==local};
+          match iff ALL outputsegments innhold!=false (null allowed), empty all=true
+        with:
+          period: &id008
+            ref: $loop.periods.item
+          timeline:
+            ref: $loop.localTimelines.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingUtil.kt
+          handler: InternKonsistensavstemmingUtil
+          lines:
+            start: 72
+            end: 101
+        result:
+          matches: &id006
+            type: Boolean
+            nullable: false
+      onEmpty:
+        flow: *id004
+        meaning: Empty input ->no item effects
+      exit:
+        normal: all local timelines unequal ->period unmatched
+        early: First matching timeline shortcircuits all(!match), skip remaining localgroups
+      onItemFailure: &id007
+        handling: PROPAGATE
+        completed: Any already committed local/remote effects retained according actual scope
+        remaining: Not executed
+      evidence: &id005
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingUtil.kt
+        handler: InternKonsistensavstemmingUtil
+        lines:
+          start: 63
+          end: 80
+      collect:
+        name: matches
+        type: List<Boolean>
+        value:
+          ref: $steps.matches.result.matches
+        ordering: Group iteration, source all(!matches) shortcircuits at first true match
+        failure: Pure computation failure propagates
+      result:
+        matches:
+          type: List<Boolean>
+          nullable: false
+    - id: unmatched
+      kind: ACTION
+      action: COMPUTE
+      target: Period unmatched if all timeline !matches, empty localgroup list=>true; no identity/type comparison
+        to remote period fields beyond amount/time
+      with:
+        matches:
+          ref: $steps.localTimelines.result.matches
+      evidence: *id005
+      result:
+        unmatched: *id006
+    onEmpty:
+      flow: *id004
+      meaning: No remote order/nonstop periods ->NO difference even if localgrants exist
+    exit: &id010
+      normal: Exhaust collection then continue next sibling
+      early: None unless body explicitly terminates
+    onItemFailure: *id007
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingUtil.kt
+      handler: InternKonsistensavstemmingUtil
+      lines:
+        start: 45
+        end: 57
+    collect:
+      name: unmatched
+      type: List<Utbetalingsperiode>
+      value: *id008
+      when:
+        predicate: unmatched true
+        args:
+        - ref: $steps.unmatched.result.unmatched
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingUtil.kt
+          handler: InternKonsistensavstemmingUtil
+          lines:
+            start: 49
+            end: 56
+      ordering: Remote period order
+      failure: No diagnostic result returned on uncaught compute error
+    result:
+      unmatched: *id009
+  - id: difference
+    kind: ACTION
+    action: COMPUTE
+    target: Case different iff unmatched periods nonempty; logs details, no persistence
+    with:
+      unmatched:
+        ref: $steps.periods.result.unmatched
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingUtil.kt
+      handler: InternKonsistensavstemmingUtil
+      lines:
+        start: 28
+        end: 42
+    result:
+      different: *id006
+  onEmpty:
+    flow: *id004
+    meaning: No localgrant groups ->no differences evaluated; remote-only cases ignored
+  exit: *id010
+  onItemFailure: *id007
+  evidence: &id012
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+    handler: InternKonsistensavstemmingService
+    lines:
+      start: 56
+      end: 62
+  collect:
+    name: badCases
+    type: List<Long>
+    value:
+      transform: CaseKey
+      args:
+      - *id011
+      evidence: *id012
+    when:
+      predicate: different true
+      args:
+      - ref: $steps.difference.result.different
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+        handler: InternKonsistensavstemmingService
+        lines:
+          start: 61
+          end: 61
+    ordering: Localgrant group query order
+    failure: No persisted partial results
+  result:
+    badCases:
+      type: List<Long>
+      nullable: false
+- id: badCases
+  kind: DECISION
+  condition:
+    predicate: Detected badCases nonempty
+    args: *id004
+    evidence: &id015
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt
+      handler: InternKonsistensavstemmingService
+      lines:
+        start: 64
+        end: 70
+  then:
+  - id: inconsistent
+    kind: END
+    result:
+      http: &id016
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Feil source detected unmatched remote periods
+      background: &id017
+        status: NOT_APPLICABLE
+        continuationRefs: *id004
+      failures:
+      - kind: TECHNICAL
+        step: inconsistent
+        reason: "Feil source detected unmatched remote periods"
+        exception: Feil
+        propagation: "Uncaught at this explicit source throw; current exception escapes the owning handler/task path."
+        evidence:
+        - path: "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/internkonsistensavstemming/InternKonsistensavstemmingService.kt"
+          handler: "InternKonsistensavstemmingService"
+          lines:
+            start: 64
+            end: 70
+      effectDisposition: &id018
+      - effectRef: &id014
+          definitionRef: task.intern-konsistensavstemming
+          effectId: orderCoroutine
+          iterations: *id004
+          executionId: UNKNOWN
+        sourceStep: launchRemote
+        evidence: *id013
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: NOT_EXECUTED
+        when:
+          predicate: Within this execution and selected iteration, producing step launchRemote; original producing
+            condition remains authoritative; effect-producing operation was not reached/issued
+          args: *id004
+          evidence: *id013
+        reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+      - effectRef: *id014
+        sourceStep: launchRemote
+        evidence: *id013
+        sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+          service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+        executionUnresolved: EFFECT_EXECUTION_ID
+        state: UNKNOWN
+        when:
+          predicate: Within this execution and selected iteration, producing step launchRemote; original producing
+            condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+            flush or engine persistence is not confirmed; source-specific transaction exit rules above remain in
+            force
+          args: *id004
+          evidence: *id013
+        reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+          UNKNOWN is bounded to actual persistence context, not unread call chain.
+    raise:
+      type: Feil
+      evidence: *id015
+  else: *id004
+  merge: Next sibling on normal branch completion
+- id: logBounds
+  kind: ACTION
+  action: COMPUTE
+  target: Task completion log evaluates decoded Set.min andmax; empty direct/malformed set can throw here after
+    service/remote query completed
+  with:
+    cases: *id003
+  evidence: *id002
+- id: success
+  kind: END
+  result:
+    http: *id016
+    business:
+      status: SUCCESS
+      code: null
+      meaning: No unmatched remote periods for local represented cases; not proof complete bidirectional equivalence
+    background: *id017
+    failures: *id004
+    effectDisposition: *id018
+continuations:
+- id: continuation.internkonsistens.fetch-latest-orders
+  definitionRef: endpoint-facts/continuations/continuation.internkonsistens.fetch-latest-orders.yaml
+  with: {}
+  bindingSource: Explicit ASYNC_SCHEDULE.with in current flow execution; no implicit HTTP variable visibility
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-internal-reconciliation.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+retry:
+  source: maxAntallFeil3 triggerTidVedFeilISekunder600
+  semantics: External engine retry/transaction lifecycle UNKNOWN
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/InternKonsistensavstemmingTask.kt
+    handler: InternKonsistensavstemmingTask
+    lines:
+      start: 20
+      end: 25

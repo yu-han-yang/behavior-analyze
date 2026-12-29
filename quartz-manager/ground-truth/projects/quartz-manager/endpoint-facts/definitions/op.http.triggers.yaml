@@ -1,0 +1,150 @@
+dslVersion: 0.2.8
+profile: qm-source-v1
+kind: Endpoint
+id: op.http.triggers
+method: GET
+routes:
+  - /quartz-manager/triggers
+scope: CORE
+entry: HANDLER
+purpose: 列举所有触发器组的键。
+source:
+  path: src/quartz-manager-starter-api/src/main/java/it/fabioformosa/quartzmanager/api/controllers/TriggerController.java
+  handler: it.fabioformosa.quartzmanager.api.controllers.TriggerController#listTriggers
+  lines:
+    start: 36
+    end: 45
+  baselineRef: source-manifest.yaml
+  treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+availability:
+  sourceSet: MAIN
+  conditions:
+    - Web Showcase 默认装配，管理 API 和安全模块生效
+  evidence:
+    - boot
+    - modules
+    - paths
+    - triggers
+inputs:
+  - id: Authorization
+    type: BearerHeader
+    location: HEADER
+    name: Authorization
+    required: false
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 服务要求认证，可由其他启用的载体提供。本版固定用 Authorization 头，凭据来自受信夹具。
+    validation:
+      - 默认 Bearer 头，当前主体已认证
+    evidence:
+      - chain
+      - headerDefault
+      - bearer
+      - auth
+    requiredForProfile: true
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    nullable: false
+    evidence:
+      - triggers
+  - id: response
+    location: RESPONSE_BODY
+    pointer: ''
+    type: List<TriggerKeyDTO>
+    semantics: 元素含 name 和 group，不含子类型或作业归属。
+    evidence:
+      - keys
+      - keyMap
+    availableWhen: HTTP 200 且资源已解码
+    nullable: false
+flow:
+  - id: authenticated
+    kind: DECISION
+    condition:
+      predicate: principalAccepted
+      args:
+        - ref: $endpoint.inputs.Authorization
+      evidence:
+        - chain
+        - auth
+        - bearer
+        - loginChoice
+    then: []
+    else:
+      - id: denied
+        kind: END
+        result:
+          http:
+            status: 401
+            bodyPresent: UNKNOWN
+          business:
+            status: NOT_EVALUATED
+            meaning: 默认过滤链拒绝未认证请求，不进入业务处理器
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: TECHNICAL
+              step: denied
+              reason: 默认过滤链拒绝未认证请求，不进入业务处理器
+              evidence:
+                - chain
+                - loginChoice
+                - emUnauthorized
+          effectDisposition: []
+        evidence:
+          - chain
+          - loginChoice
+          - emUnauthorized
+  - kind: ACTION
+    id: read
+    action: READ
+    target: getTriggerKeys(anyTriggerGroup)，转换 Set 为 List，每个键均保留组和名称。
+    with: {}
+    result: {}
+    evidence:
+      - keys
+      - keyMap
+  - id: listed
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        meaning: 不得仅按名称解读跨组清单
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition: []
+    evidence:
+      - triggers
+      - keys
+exceptions:
+  - when: SchedulerException、并发删除导致 DTO 投影失败或转换异常
+    status: UNKNOWN
+    semantics: 未见统一 HTTP 映射；收到错误时保留响应，不能反推未写入。
+    evidence:
+      - conflict
+      - notFound
+      - emRunError
+effects: []
+continuations: []
+tests:
+  - keysTest
+unresolved:
+  - CONVERSION
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null

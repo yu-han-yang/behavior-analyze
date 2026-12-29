@@ -1,0 +1,117 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.add-corrected-payment",
+    "projectRef": "familie-ba-sak",
+    "name": "Add corrected payment",
+    "goal": "Deactivate any active correction and persist the requested active replacement.",
+    "trigger": {
+      "operationRef": "op.http.korrigert-etterbetaling-controller.opprett-korrigert-etterbetaling-pa-behandling",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#KorrigertEtterbetalingController.opprettKorrigertEtterbetalingPåBehandling"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "without-existing-active",
+        "kind": "MAIN",
+        "stateBindings": {
+          "newCorrection": {
+            "aggregateRef": "KorrigertEtterbetaling",
+            "instanceRef": "newCorrection",
+            "stateDimension": "activeStatus"
+          }
+        },
+        "initialState": {
+          "newCorrection": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "save-new-correction",
+            "kind": "TRANSITION",
+            "stateRef": "newCorrection",
+            "stateMutationRef": "sm-corrected-payment-create",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling"
+            ]
+          }
+        ],
+        "finalState": {
+          "newCorrection": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#KorrigertEtterbetalingController.opprettKorrigertEtterbetalingPåBehandling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling"
+        ]
+      },
+      {
+        "id": "replace-existing-active",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "existingCorrection": {
+            "aggregateRef": "KorrigertEtterbetaling",
+            "instanceRef": "existingCorrection",
+            "stateDimension": "activeStatus"
+          },
+          "newCorrection": {
+            "aggregateRef": "KorrigertEtterbetaling",
+            "instanceRef": "newCorrection",
+            "stateDimension": "activeStatus"
+          }
+        },
+        "initialState": {
+          "existingCorrection": "ACTIVE",
+          "newCorrection": "NON_EXISTENT"
+        },
+        "steps": [
+          {
+            "id": "deactivate-existing",
+            "kind": "TRANSITION",
+            "stateRef": "existingCorrection",
+            "stateMutationRef": "sm-corrected-payment-replace-old",
+            "from": "ACTIVE",
+            "to": "INACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling"
+            ]
+          },
+          {
+            "id": "save-replacement",
+            "kind": "TRANSITION",
+            "stateRef": "newCorrection",
+            "stateMutationRef": "sm-corrected-payment-create",
+            "from": "NON_EXISTENT",
+            "to": "ACTIVE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling"
+            ]
+          }
+        ],
+        "finalState": {
+          "existingCorrection": "INACTIVE",
+          "newCorrection": "ACTIVE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#KorrigertEtterbetalingController.opprettKorrigertEtterbetalingPåBehandling"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

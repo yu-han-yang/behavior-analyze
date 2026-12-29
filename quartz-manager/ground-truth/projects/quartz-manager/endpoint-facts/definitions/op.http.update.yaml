@@ -1,0 +1,493 @@
+dslVersion: 0.2.8
+profile: qm-source-v1
+kind: Endpoint
+id: op.http.update
+method: PUT
+routes:
+  - /quartz-manager/simple-triggers/{name}
+scope: CORE
+entry: HANDLER
+purpose: 替换已有触发器的计划，保持原 JobKey。
+source:
+  path: src/quartz-manager-starter-api/src/main/java/it/fabioformosa/quartzmanager/api/controllers/SimpleTriggerController.java
+  handler: it.fabioformosa.quartzmanager.api.controllers.SimpleTriggerController#rescheduleSimpleTrigger
+  lines:
+    start: 72
+    end: 90
+  baselineRef: source-manifest.yaml
+  treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+availability:
+  sourceSet: MAIN
+  conditions:
+    - Web Showcase 默认装配，管理 API 和安全模块生效
+  evidence:
+    - boot
+    - modules
+    - paths
+    - update
+inputs:
+  - id: Authorization
+    type: BearerHeader
+    location: HEADER
+    name: Authorization
+    required: false
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 服务要求认证，可由其他启用的载体提供。本版固定用 Authorization 头，凭据来自受信夹具。
+    validation:
+      - 默认 Bearer 头，当前主体已认证
+    evidence:
+      - chain
+      - headerDefault
+      - bearer
+      - auth
+    requiredForProfile: true
+  - id: name
+    type: String
+    location: PATH
+    name: name
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 绑定默认组 TriggerKey 的名称
+    validation:
+      - 匹配路径段并成功绑定 String
+    evidence:
+      - detail
+      - build
+      - getKey
+  - id: config
+    type: SimpleTriggerInputDTO
+    location: BODY
+    pointer: ''
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: 完整 JSON，须经 @Valid。
+    validation: []
+    evidence:
+      - input
+      - repeat
+      - create
+      - update
+  - id: jobClass
+    type: String
+    location: BODY
+    pointer: /jobClass
+    required: true
+    nullable: false
+    default:
+      kind: NONE
+    semantics: POST 用于加载类。PUT 仍校验，但不会换绑到该类。
+    validation:
+      - NotBlank
+    evidence:
+      - input
+      - schedule
+      - reschedule
+  - id: startDate
+    type: Date
+    location: BODY
+    pointer: /startDate
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: yyyy-MM-dd'T'HH:mm:ss.SSS'Z'，Z 是字面量，运行时须核实反序列化时区。
+    validation:
+      - 两者均非空时 endDate >= startDate
+    evidence:
+      - input
+      - dates
+      - build
+  - id: endDate
+    type: Date
+    location: BODY
+    pointer: /endDate
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: yyyy-MM-dd'T'HH:mm:ss.SSS'Z'，Z 是字面量，运行时须核实反序列化时区。
+    validation:
+      - 两者均非空时 endDate >= startDate
+    evidence:
+      - input
+      - dates
+      - build
+  - id: misfireInstruction
+    type: MisfireInstruction
+    location: BODY
+    pointer: /misfireInstruction
+    required: false
+    nullable: UNKNOWN
+    default:
+      kind: LITERAL
+      value: MISFIRE_INSTRUCTION_RESCHEDULE_NOW_WITH_EXISTING_REPEAT_COUNT
+    semantics: 传枚举名；不能根据 parseInt 推断 HTTP 接受数值。显式 null 在 switch 处有失败风险。
+    validation: []
+    evidence:
+      - input
+      - codes
+      - policy
+  - id: repeatCount
+    type: Integer
+    location: BODY
+    pointer: /repeatCount
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: 未声明正数限制，Quartz 另行处理。
+    validation:
+      - 与 repeatInterval 同空或同非空
+    evidence:
+      - repeat
+      - pair
+      - build
+  - id: repeatInterval
+    type: Long
+    location: BODY
+    pointer: /repeatInterval
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: 毫秒
+    validation:
+      - Positive
+      - 与 repeatCount 同空或同非空
+    evidence:
+      - repeat
+      - pair
+      - build
+  - id: jobDataMap
+    type: Map<String,?>
+    location: BODY
+    pointer: /jobDataMap
+    required: false
+    nullable: true
+    default:
+      kind: NONE
+    semantics: 绑定到触发器数据，不等同于作业实例字段。
+    validation: []
+    evidence:
+      - repeat
+      - build
+outputs:
+  - id: http
+    location: HTTP_STATUS
+    type: Integer
+    availableWhen: 收到 HTTP 响应
+    semantics: 保留原始状态
+    nullable: false
+    evidence:
+      - update
+  - id: response
+    location: RESPONSE_BODY
+    pointer: ''
+    type: TriggerDTO
+    semantics: 完整响应；PUT 声明父类，重复字段以独立 GET 核实。
+    evidence:
+      - response
+      - subtype
+      - projection
+    availableWhen: HTTP 200 且 DTO 可解码
+    nullable: false
+  - id: triggerKeyDTO
+    location: RESPONSE_BODY
+    pointer: /triggerKeyDTO
+    type: TriggerKeyDTO
+    semantics: 名称和组
+    evidence:
+      - projection
+      - keyMap
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: jobKeyDTO
+    location: RESPONSE_BODY
+    pointer: /jobKeyDTO
+    type: JobKeyDTO
+    semantics: 关联的作业名称和组
+    evidence:
+      - projection
+      - jobKey
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: true
+  - id: jobDetailDTO
+    location: RESPONSE_BODY
+    pointer: /jobDetailDTO
+    type: JobDetailDTO
+    semantics: 通过 JobKey 查询实际作业类及描述
+    evidence:
+      - projection
+      - jobLookup
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: true
+  - id: misfireInstruction
+    location: RESPONSE_BODY
+    pointer: /misfireInstruction
+    type: int
+    semantics: 策略数值
+    evidence:
+      - projection
+      - codes
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: startTime
+    location: RESPONSE_BODY
+    pointer: /startTime
+    type: Date
+    semantics: 起始时间
+    evidence:
+      - projection
+      - projection
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: false
+  - id: endTime
+    location: RESPONSE_BODY
+    pointer: /endTime
+    type: Date
+    semantics: 截止时间，可空
+    evidence:
+      - projection
+      - projection
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: true
+  - id: timesTriggered
+    location: RESPONSE_BODY
+    pointer: /timesTriggered
+    type: int
+    semantics: 已触发次数
+    evidence:
+      - projection
+      - simpleFields
+    availableWhen: HTTP 200 且具体响应包含 SimpleTriggerDTO 子类字段。仅回读 GET 用于计划断言。
+    nullable: false
+  - id: repeatCount
+    location: RESPONSE_BODY
+    pointer: /repeatCount
+    type: int
+    semantics: 重复次数
+    evidence:
+      - projection
+      - simpleFields
+    availableWhen: HTTP 200 且具体响应包含 SimpleTriggerDTO 子类字段。仅回读 GET 用于计划断言。
+    nullable: false
+  - id: repeatInterval
+    location: RESPONSE_BODY
+    pointer: /repeatInterval
+    type: long
+    semantics: 重复间隔，毫秒
+    evidence:
+      - projection
+      - simpleFields
+    availableWhen: HTTP 200 且具体响应包含 SimpleTriggerDTO 子类字段。仅回读 GET 用于计划断言。
+    nullable: false
+  - id: jobDataMap
+    location: RESPONSE_BODY
+    pointer: /jobDataMap
+    type: Map
+    semantics: 触发器的数据映射
+    evidence:
+      - projection
+      - simpleFields
+    availableWhen: HTTP 200 且对应字段存在
+    nullable: true
+flow:
+  - id: authenticated
+    kind: DECISION
+    condition:
+      predicate: principalAccepted
+      args:
+        - ref: $endpoint.inputs.Authorization
+      evidence:
+        - chain
+        - auth
+        - bearer
+        - loginChoice
+    then: []
+    else:
+      - id: denied
+        kind: END
+        result:
+          http:
+            status: 401
+            bodyPresent: UNKNOWN
+          business:
+            status: NOT_EVALUATED
+            meaning: 默认过滤链拒绝未认证请求，不进入业务处理器
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: TECHNICAL
+              step: denied
+              reason: 默认过滤链拒绝未认证请求，不进入业务处理器
+              evidence:
+                - chain
+                - loginChoice
+                - emUnauthorized
+          effectDisposition: []
+        evidence:
+          - chain
+          - loginChoice
+          - emUnauthorized
+  - id: valid
+    kind: DECISION
+    condition:
+      predicate: validSimpleInput
+      args:
+        - ref: $endpoint.inputs.config
+      evidence:
+        - input
+        - repeat
+        - dates
+        - pair
+        - invalidTest
+    then:
+      - kind: ACTION
+        id: build
+        action: COMPUTE
+        target: 按路径名称建立触发器，按非空字段应用日期、data、间隔、次数和五种 misfire 策略。
+        with:
+          name:
+            ref: $endpoint.inputs.name
+          config:
+            ref: $endpoint.inputs.config
+        result: {}
+        evidence:
+          - build
+          - policy
+          - codes
+      - kind: ACTION
+        id: write
+        action: SYNC_CALL
+        target: rescheduleJob(triggerKey(name),newSimpleTrigger)，忽略返回日期或 null；存在时沿用旧 JobKey。
+        with: {}
+        result: {}
+        evidence:
+          - reschedule
+        localEffects:
+          - id: scheduleState
+            action: REPLACE_IF_FOUND
+            target: 原作业的默认组触发器
+            when: Quartz 接受且写入成功
+            transaction: UNKNOWN
+            evidence:
+              - reschedule
+        asyncEffects:
+          - id: futureFire
+            continuationRef: continuations/fire.yaml
+            correlation: TriggerKey + JobKey
+            when: 成功调度且满足实际触发条件
+            evidence:
+              - fire
+              - notify
+      - kind: ACTION
+        id: project
+        action: COMPUTE
+        target: 先投影 TriggerKey、时间与调度字段，再由 JobKey 查 JobDetail，复制 class、重复计数、间隔和数据。可能在调度写入之后失败。
+        with: {}
+        result: {}
+        evidence:
+          - projection
+          - simpleFields
+          - jobLookup
+          - jobKey
+          - keyMap
+      - id: returned
+        kind: END
+        result:
+          http:
+            status: 200
+            bodyPresent: true
+          business:
+            status: SUCCESS
+            meaning: 返回传入调度器的对象投影，非独立查询。
+          background:
+            status: UNKNOWN
+            continuationRefs:
+              - fire
+          failures: []
+          effectDisposition:
+            - effectRef:
+                definitionRef: op.http.update
+                effectId: scheduleState
+              state: UNKNOWN
+              when: HTTP 返回后
+              reason: 新建后可能已触发，重排还可能未命中。
+        evidence:
+          - update
+          - projection
+    else:
+      - id: invalid
+        kind: END
+        result:
+          http:
+            status: 400
+            bodyPresent: true
+          business:
+            status: BUSINESS_FAILURE
+            meaning: 绑定及校验拒绝，未进入业务服务。原生测试断言 4xx。
+          background:
+            status: NOT_APPLICABLE
+            continuationRefs: []
+          failures:
+            - kind: BUSINESS
+              step: invalid
+              reason: 绑定及校验拒绝，未进入业务服务。原生测试断言 4xx。
+              evidence:
+                - invalidTest
+                - invalid
+                - emInvalid
+          effectDisposition: []
+        evidence:
+          - invalidTest
+          - invalid
+          - emInvalid
+exceptions:
+  - when: SchedulerException、并发删除导致 DTO 投影失败或转换异常
+    status: UNKNOWN
+    semantics: 未见统一 HTTP 映射；收到错误时保留响应，不能反推未写入。
+    evidence:
+      - conflict
+      - notFound
+      - emRunError
+  - when: 类型绑定或 Bean Validation 拒绝
+    status: 4xx
+    evidence:
+      - invalidTest
+      - invalid
+  - when: 旧键不存在时 Quartz 可返回 null，后续转换结果或异常未确定
+    status: UNKNOWN
+    evidence:
+      - reschedule
+      - projection
+      - jobLookup
+effects:
+  - 写入和响应投影分离，响应丢失时不得自动重发。
+continuations:
+  - id: fire
+    definitionRef: continuations/fire.yaml
+    with:
+      association: Quartz fire context 的 TriggerKey 和 JobKey
+tests:
+  - putTest
+  - servicePut
+  - invalidTest
+unresolved:
+  - CONVERSION
+  - WORKER
+  - BINDING
+  - PUT_RESULT
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED
+  external:
+    status: NOT_REQUESTED
+    evidence: null

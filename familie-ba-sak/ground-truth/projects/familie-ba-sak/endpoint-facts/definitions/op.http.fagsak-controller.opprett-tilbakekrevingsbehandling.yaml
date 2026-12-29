@@ -1,0 +1,928 @@
+dslVersion: 0.2.4
+kind: Endpoint
+id: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+method: GET
+routes:
+- /api/fagsaker/{fagsakId}/opprett-tilbakekreving
+purpose: Despite GET route, request manual recovery task creation after remote eligibility and referenced local
+  treatment status check; return constant success text, not created recovery ID.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+  handler: FagsakController.opprettTilbakekrevingsbehandling
+  lines:
+    start: 203
+    end: 234
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring @RestController; azuread @ProtectedWithClaims
+  unresolved:
+  - DEPENDENCY_BOUNDARY
+inputs:
+- id: fagsakId
+  location: PATH
+  name: fagsakId
+  type: Long
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: Remote case ID forwarded; no comparison between referenced behandling.fagsak.id and path fagsakId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: opprettTilbakekrevingsbehandling
+    lines:
+      start: 203
+      end: 210
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread token context; exact transport UNKNOWN
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default:
+    kind: NONE
+  validation:
+  - rule: ProtectedWithClaims(issuer=azuread)
+    failure: JWT authorization exception -> 401 when repository advice applies
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+      handler: opprettTilbakekrevingsbehandling
+      lines:
+        start: 203
+        end: 234
+  semantics: Principal context; no credential literals
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: opprettTilbakekrevingsbehandling
+    lines:
+      start: 203
+      end: 210
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal completion
+  semantics: 200; failure status separately mapped
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: opprettTilbakekrevingsbehandling
+    lines:
+      start: 203
+      end: 210
+- id: response
+  location: RESPONSE_BODY
+  pointer: ''
+  type: Ressurs<String>
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Despite GET route, request manual recovery task creation after remote eligibility and referenced local
+    treatment status check; return constant success text, not created recovery ID.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: opprettTilbakekrevingsbehandling
+    lines:
+      start: 203
+      end: 210
+- id: message
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: String
+  nullable: false
+  availableWhen: Normal handler completion; exact wrapper pointer unresolved
+  semantics: Success payload exactly Tilbakekreving opprettet. Remote returned String/identifier is ignored.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+    handler: opprettTilbakekrevingsbehandlingManuelt
+    lines:
+      start: 205
+      end: 235
+flow:
+- id: entry
+  kind: ACTION
+  action: READ
+  target: azuread validation and body/path binding; role interceptor accepts SYSTEM or >=VEILEDER, rejects UKJENT
+    with sendError403 before handler
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: opprettTilbakekrevingsbehandling
+    lines:
+      start: 203
+      end: 210
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+    handler: addInterceptors
+    lines:
+      start: 16
+      end: 25
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+    handler: preHandle
+    lines:
+      start: 17
+      end: 31
+  details: WebConfig interceptor registration plus SikkerhetContext fallback; exact binding/auth relative order
+    UNKNOWN
+- id: roleContext
+  kind: ACTION
+  action: READ
+  target: 'SikkerhetContext.hentHøyesteRolletilgangForInnloggetBruker: NAVident missing/context failure -> VL; VL
+    -> SYSTEM; else groups BESLUTTER, SAKSBEHANDLER, VEILEDER, UKJENT in order'
+  with: {}
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+    handler: hentHøyesteRolletilgangForInnloggetBruker
+    lines:
+      start: 71
+      end: 82
+- id: roleDenied
+  kind: DECISION
+  condition:
+    predicate: highestRole.nivå < SAKSBEHANDLER.nivå
+    args: []
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: verifiserHarTilgangTilHandling
+      lines:
+        start: 33
+        end: 43
+  then:
+  - id: roleFailure
+    kind: END
+    result:
+      http:
+        status: 403
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Minimum SAKSBEHANDLER not met
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        reason: Minimum SAKSBEHANDLER not met
+        step: roleFailure
+        exception: RolleTilgangskontrollFeil
+        propagation: No local catch; matching ApiExceptionHandler advice
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: verifiserHarTilgangTilHandling
+          lines:
+            start: 33
+            end: 43
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+          effectId: canCreate_queryRecoveryEligibility
+          iterations: []
+        state: NOT_EXECUTED
+        when:
+          predicate: Role rejection returns at the controller permission guard before the
+            eligibility GET step is reached
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: &fx0_id001
+              start: 205
+              end: 212
+        reason: No eligibility request or task-creation request is issued on this path.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines: *fx0_id001
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: kanTilbakekrevingsbehandlingOpprettesManuelt
+          lines:
+            start: 94
+            end: 103
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+          effectId: createRecovery_createRecoveryTask
+          iterations: []
+        state: NOT_EXECUTED
+        when:
+          predicate: Role rejection returns before eligibility lookup and before the task-creation
+            POST
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: &fx0_id002
+              start: 214
+              end: 234
+        reason: No task request is issued on this path.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines: *fx0_id002
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines:
+            start: 106
+            end: 115
+    raise:
+      type: RolleTilgangskontrollFeil
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+        handler: verifiserHarTilgangTilHandling
+        lines:
+          start: 33
+          end: 43
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: canCreate
+  kind: ACTION
+  action: SYNC_CALL
+  target: GET ytelsestype/BARNETRYGD/fagsak/<fagsakId>/kanBehandlingOpprettesManuelt/v1; helper pre-call log is before its try/catch, then the external call, getDataOrThrow and success log are inside that catch
+  with:
+    fagsakId:
+      ref: $endpoint.inputs.fagsakId
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+    handler: kanTilbakekrevingsbehandlingOpprettesManuelt
+    lines:
+      start: 94
+      end: 105
+  result:
+    response:
+      type: KanBehandlingOpprettesManueltRespons (external dependency; call-site fields only)
+      nullable: false
+  externalEffects:
+  - id: canCreate_queryRecoveryEligibility
+    target: FAMILIE_TILBAKE_API_URL/ytelsestype/BARNETRYGD/fagsak/{fagsakId}/kanBehandlingOpprettesManuelt/v1
+    action: Query eligibility
+    when: Minimum role accepted
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+      handler: kanTilbakekrevingsbehandlingOpprettesManuelt
+      lines:
+        start: 94
+        end: 103
+  onFailure:
+  - when: Failure from the external GET, getDataOrThrow, or in-try success logging after the helper's pre-call log
+    handling: SOURCE_CATCH
+    handlerEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+      handler: kallEksternTjenesteRessurs catch and handleException
+      lines: {start: 35, end: 49}
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+      handler: handleException
+      lines: {start: 82, end: 112}
+    result:
+      http: {status: UNKNOWN, bodyPresent: UNKNOWN}
+      business: {status: UNKNOWN, code: null, meaning: Helper preserves RessursException/HttpClientErrorException and wraps other Exceptions as IntegrasjonException; advice outcome depends on actual subtype and runtime dispatch.}
+      background: {status: NOT_APPLICABLE, continuationRefs: []}
+      failures:
+      - kind: UNKNOWN
+        step: canCreate
+        reason: The helper catches Exception around the GET/result unwrap and in-try success log, maps or preserves it, then throws; no eligibility response is bound. The pre-call log is outside this catch and its provider failure behavior is not inferred.
+        exception: Exception mapped to IntegrasjonException or preserved as RessursException/HttpClientErrorException
+        propagation: No service/controller catch; ApiExceptionHandler declares subtype-specific and generic Exception advice.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: kallEksternTjenesteRessurs
+          lines: {start: 35, end: 49}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+          handler: ApiExceptionHandler
+          lines: {start: 48, end: 70}
+      effectDisposition:
+      - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: canCreate_queryRecoveryEligibility, iterations: []}
+        state: UNKNOWN
+        when: {predicate: The GET/result unwrap failed inside the helper's protected request region; remote receipt/outcome is not established, args: []}
+        reason: A failed request may or may not have reached the remote service.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: kanTilbakekrevingsbehandlingOpprettesManuelt
+          lines: {start: 94, end: 103}
+      - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: createRecovery_createRecoveryTask, iterations: []}
+        state: NOT_EXECUTED
+        when: {predicate: Eligibility call did not return normally, so later decisions and task POST were not reached, args: []}
+        reason: The POST follows a normally returned eligibility response.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines: {start: 205, end: 218}
+    control: {kind: PROPAGATE_FAILURE}
+- id: remoteRefused
+  kind: DECISION
+  condition:
+    predicate: Eligibility response reports that manual creation is refused
+    args:
+    - ref: $steps.canCreate.result.response.kanBehandlingOpprettes
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+      handler: opprettTilbakekrevingsbehandlingManuelt
+      lines:
+        start: 205
+        end: 235
+  then:
+  - id: refused
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Remote denied manual creation
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+          effectId: canCreate_queryRecoveryEligibility
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: Eligibility GET returned normally with kanBehandlingOpprettes=false
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: &remote_refused_eligibility_lines
+              start: 205
+              end: 212
+        reason: The remote eligibility observation remains; this branch makes no task-creation
+          request.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines: *remote_refused_eligibility_lines
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: kanTilbakekrevingsbehandlingOpprettesManuelt
+          lines:
+            start: 94
+            end: 103
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+          effectId: createRecovery_createRecoveryTask
+          iterations: []
+        state: NOT_EXECUTED
+        when:
+          predicate: Eligibility response denied creation, so the source returns before
+            parsing a reference or issuing POST
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: &remote_refused_task_lines
+              start: 214
+              end: 234
+        reason: The task-creation call is after the positive eligibility branch and is skipped.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines: *remote_refused_task_lines
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines:
+            start: 106
+            end: 115
+    return:
+      constructor: Ressurs.funksjonellFeil(frontendFeilmelding=$steps.canCreate.result.response.melding,melding=source constant)
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: referencePresent
+  kind: DECISION
+  condition:
+    predicate: Eligibility response contains a kravgrunnlagsreferanse
+    args:
+    - ref: $steps.canCreate.result.response.kravgrunnlagsreferanse
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+      handler: opprettTilbakekrevingsbehandlingManuelt
+      lines:
+        start: 205
+        end: 235
+  then:
+  - id: parseTreatmentRef
+    kind: ACTION
+    action: COMPUTE
+    target: canCreate response kravgrunnlagsreferanse.toLong; invalid number propagates, not converted to absent
+    with:
+      reference:
+        ref: $steps.canCreate.result.response.kravgrunnlagsreferanse
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+      handler: opprettTilbakekrevingsbehandlingManuelt
+      lines:
+        start: 205
+        end: 235
+    result:
+      treatmentId: {type: Long, nullable: false}
+    onFailure:
+    - when: String.toLong fails for a present nonnumeric reference
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+        handler: opprettTilbakekrevingsbehandlingManuelt
+        lines: {start: 214, end: 216}
+      result:
+        http: {status: 500, bodyPresent: true}
+        business: {status: UNKNOWN, code: null, meaning: NumberFormatException escapes to the generic Exception advice.}
+        background: {status: NOT_APPLICABLE, continuationRefs: []}
+        failures:
+        - kind: TECHNICAL
+          step: parseTreatmentRef
+          reason: Present reference is parsed before local treatment lookup and invalid Long text throws.
+          exception: NumberFormatException
+          propagation: No local catch; ApiExceptionHandler.handleException maps Exception through illegalState.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: {start: 214, end: 216}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+            handler: handleException
+            lines: {start: 48, end: 53}
+        effectDisposition:
+        - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: canCreate_queryRecoveryEligibility, iterations: []}
+          state: RETAINED
+          when: {predicate: Eligibility GET returned normally before reference parsing, args: []}
+          reason: The successful eligibility response precedes parsing and is not compensated.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: {start: 205, end: 216}
+        - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: createRecovery_createRecoveryTask, iterations: []}
+          state: NOT_EXECUTED
+          when: {predicate: Reference parsing failed before local lookup and task creation, args: []}
+          reason: The POST follows reference parsing, treatment lookup, and status validation.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: {start: 214, end: 224}
+      control: {kind: PROPAGATE_FAILURE}
+  - id: referencedTreatment
+    kind: ACTION
+    action: READ
+    target: 'BehandlingHentOgPersisterService.hent(parsed treatmentId) -> repo ?: Feil; absence throws before takeIf'
+    with:
+      behandlingId:
+        ref: $steps.parseTreatmentRef.result.treatmentId
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+      handler: hent
+      lines:
+        start: 39
+        end: 43
+    result:
+      treatment: {type: Behandling, nullable: false}
+    onFailure:
+    - when: Treatment repository returns no row for the parsed reference
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+        handler: hent
+        lines: {start: 39, end: 42}
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+        handler: Feil
+        lines: {start: 10, end: 17}
+      result:
+        http: {status: 200, bodyPresent: true}
+        business: {status: BUSINESS_FAILURE, code: null, meaning: Feil escapes without local catch and uses its default OK httpStatus through handleFeil.}
+        background: {status: NOT_APPLICABLE, continuationRefs: []}
+        failures:
+        - kind: BUSINESS
+          step: referencedTreatment
+          reason: The parsed local behandlingId is absent from repository lookup.
+          exception: Feil
+          propagation: No local catch; ApiExceptionHandler.handleFeil maps Feil.httpStatus, which defaults to OK.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+            handler: hent
+            lines: {start: 39, end: 42}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+            handler: handleFeil
+            lines: {start: 93, end: 99}
+        effectDisposition:
+        - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: canCreate_queryRecoveryEligibility, iterations: []}
+          state: RETAINED
+          when: {predicate: Eligibility GET returned true before local treatment lookup, args: []}
+          reason: The earlier remote observation remains after a later local lookup failure.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: {start: 205, end: 216}
+        - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: createRecovery_createRecoveryTask, iterations: []}
+          state: NOT_EXECUTED
+          when: {predicate: Treatment lookup threw before the task-creation POST, args: []}
+          reason: The service does not catch the lookup Feil and cannot reach POST.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: {start: 214, end: 224}
+      control: {kind: PROPAGATE_FAILURE}
+    - when: Database repository read fails while loading the referenced treatment
+      handling: PROPAGATE
+      handlerEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+        handler: hent
+        lines: {start: 39, end: 42}
+      - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+        handler: handleException
+        lines: {start: 48, end: 53}
+      result:
+        http: {status: 500, bodyPresent: true}
+        business: {status: UNKNOWN, code: null, meaning: Repository failure propagates to generic Exception advice; transaction/runtime details are not inferred.}
+        background: {status: NOT_APPLICABLE, continuationRefs: []}
+        failures:
+        - kind: TECHNICAL
+          step: referencedTreatment
+          reason: The repository lookup is the actual local read boundary; failure details are not visible at this call site.
+          exception: Repository/runtime exception at the repository boundary
+          propagation: No local catch; ApiExceptionHandler.handleException maps Exception through illegalState.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+            handler: hent
+            lines: {start: 39, end: 42}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+            handler: handleException
+            lines: {start: 48, end: 53}
+        effectDisposition:
+        - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: canCreate_queryRecoveryEligibility, iterations: []}
+          state: RETAINED
+          when: {predicate: Eligibility GET returned true before local repository read, args: []}
+          reason: The earlier remote eligibility response remains.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: {start: 205, end: 216}
+        - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: createRecovery_createRecoveryTask, iterations: []}
+          state: NOT_EXECUTED
+          when: {predicate: Repository read failed before task POST, args: []}
+          reason: Task creation follows the local treatment lookup.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: {start: 214, end: 224}
+      control: {kind: PROPAGATE_FAILURE}
+  - id: referencedClosed
+    kind: DECISION
+    condition:
+      predicate: Referenced treatment has status AVSLUTTET
+      args:
+      - ref: $steps.referencedTreatment.result.treatment.status
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+        handler: opprettTilbakekrevingsbehandlingManuelt
+        lines:
+          start: 205
+          end: 235
+    then:
+    - id: createRecovery
+      kind: ACTION
+      action: SYNC_CALL
+      target: POST behandling/manuelt/task/v1 with request fields bound below; helper pre-call log is before its try/catch, then the external call, getDataOrThrow and success log are inside that catch; returned String is ignored
+      with:
+        request:
+          eksternFagsakId:
+            transform: toString
+            args:
+            - ref: $endpoint.inputs.fagsakId
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+              handler: opprettTilbakekrevingsbehandlingManuelt
+              lines: {start: 218, end: 223}
+          ytelsestype:
+            literal: BARNETRYGD
+          eksternId:
+            ref: $steps.canCreate.result.response.kravgrunnlagsreferanse
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+        handler: opprettTilbakekrevingsbehandlingManuelt
+        lines:
+          start: 106
+          end: 115
+      onFailure:
+      - when: Failure from the external POST, getDataOrThrow, or in-try success logging after the helper's pre-call log
+        handling: SOURCE_CATCH
+        handlerEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: kallEksternTjenesteRessurs catch and handleException
+          lines: {start: 35, end: 49}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: handleException
+          lines: {start: 82, end: 112}
+        result:
+          http: {status: UNKNOWN, bodyPresent: UNKNOWN}
+          business: {status: UNKNOWN, code: null, meaning: Helper preserves RessursException/HttpClientErrorException and wraps other Exceptions as IntegrasjonException; advice outcome depends on subtype and runtime dispatch.}
+          background: {status: NOT_APPLICABLE, continuationRefs: []}
+          failures:
+          - kind: UNKNOWN
+            step: createRecovery
+            reason: The helper catches Exception around the POST/result unwrap and in-try success log, maps or preserves it, then throws; remote task creation may have occurred. The pre-call log is outside this catch and its provider failure behavior is not inferred.
+            exception: Exception mapped to IntegrasjonException or preserved as RessursException/HttpClientErrorException
+            propagation: No service/controller catch; ApiExceptionHandler declares subtype-specific and generic Exception advice.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+              handler: kallEksternTjenesteRessurs
+              lines: {start: 35, end: 49}
+            - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+              handler: ApiExceptionHandler
+              lines: {start: 48, end: 70}
+          effectDisposition:
+          - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: canCreate_queryRecoveryEligibility, iterations: []}
+            state: RETAINED
+            when: {predicate: Eligibility GET returned true before POST, args: []}
+            reason: A later POST failure does not compensate the earlier successful eligibility query.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+              handler: opprettTilbakekrevingsbehandlingManuelt
+              lines: {start: 205, end: 224}
+          - effectRef: {definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling, effectId: createRecovery_createRecoveryTask, iterations: []}
+            state: UNKNOWN
+            when: {predicate: POST/result unwrap failed inside protected region; remote task outcome is not established, args: []}
+            reason: The call may have reached the task service without returning a normal String result.
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+              handler: opprettTilbakekrevingsbehandlingManuelt
+              lines: {start: 106, end: 114}
+        control: {kind: PROPAGATE_FAILURE}
+      externalEffects:
+      - id: createRecovery_createRecoveryTask
+        target: FAMILIE_TILBAKE_API_URL/behandling/manuelt/task/v1
+        action: Request remote task creation
+        when: Remote allowed and referenced treatment closed
+        confirmation: Response payload returned but its identifier discarded
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines:
+            start: 106
+            end: 115
+    - id: success
+      kind: END
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: SUCCESS
+          code: null
+          meaning: Ressurs.success(Tilbakekreving opprettet); remote task completion not established
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+            effectId: canCreate_queryRecoveryEligibility
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: Eligibility GET returned normally with kanBehandlingOpprettes=true
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+              handler: opprettTilbakekrevingsbehandlingManuelt
+              lines: &success_eligibility_lines
+                start: 205
+                end: 212
+          reason: The remote eligibility observation remains through the successful response.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: *success_eligibility_lines
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+            handler: kanTilbakekrevingsbehandlingOpprettesManuelt
+            lines:
+              start: 94
+              end: 103
+        - effectRef:
+            definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+            effectId: createRecovery_createRecoveryTask
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: The task-creation POST returned normally; its String response is ignored
+              by the service
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+              handler: opprettTilbakekrevingsbehandlingManuelt
+              lines: &success_task_lines
+                start: 214
+                end: 234
+          reason: The remote task-creation request is retained; no remote compensation exists
+            on this path.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: *success_task_lines
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines:
+              start: 106
+              end: 115
+    else:
+    - id: notClosed
+      kind: END
+      result:
+        http:
+          status: 200
+          bodyPresent: true
+        business:
+          status: BUSINESS_FAILURE
+          code: null
+          meaning: Remote reference points to local treatment that is not closed
+        background:
+          status: NOT_APPLICABLE
+          continuationRefs: []
+        failures: []
+        effectDisposition:
+        - effectRef:
+            definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+            effectId: canCreate_queryRecoveryEligibility
+            iterations: []
+          state: RETAINED
+          when:
+            predicate: Eligibility GET returned normally with kanBehandlingOpprettes=true
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+              handler: opprettTilbakekrevingsbehandlingManuelt
+              lines: &missing_reference_eligibility_lines
+                start: 205
+                end: 212
+          reason: The remote eligibility observation remains; later local validation does
+            not compensate it.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: *missing_reference_eligibility_lines
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+            handler: kanTilbakekrevingsbehandlingOpprettesManuelt
+            lines:
+              start: 94
+              end: 103
+        - effectRef:
+            definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+            effectId: createRecovery_createRecoveryTask
+            iterations: []
+          state: NOT_EXECUTED
+          when:
+            predicate: No closed referenced treatment is available, so source control returns
+              before the task-creation POST
+            args: []
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+              handler: opprettTilbakekrevingsbehandlingManuelt
+              lines: &fx2_id002
+                start: 214
+                end: 234
+          reason: The task-creation call is reached only after a present reference resolves
+            to an AVSLUTTET local treatment.
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: *fx2_id002
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines:
+              start: 106
+              end: 115
+    return:
+        constructor: Ressurs.funksjonellFeil(source message)
+    emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+  else:
+  - id: missingReference
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Remote eligibility response has no kravgrunnlagsreferanse
+      background:
+        status: NOT_APPLICABLE
+        continuationRefs: []
+      failures: []
+      effectDisposition:
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+          effectId: canCreate_queryRecoveryEligibility
+          iterations: []
+        state: RETAINED
+        when:
+          predicate: Eligibility GET returned normally with kanBehandlingOpprettes=true
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: &not_closed_eligibility_lines
+              start: 205
+              end: 212
+        reason: The remote eligibility observation remains; later local validation does
+          not compensate it.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines: *not_closed_eligibility_lines
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: kanTilbakekrevingsbehandlingOpprettesManuelt
+          lines:
+            start: 94
+            end: 103
+      - effectRef:
+          definitionRef: op.http.fagsak-controller.opprett-tilbakekrevingsbehandling
+          effectId: createRecovery_createRecoveryTask
+          iterations: []
+        state: NOT_EXECUTED
+        when:
+          predicate: No closed referenced treatment is available, so source control returns
+            before the task-creation POST
+          args: []
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+            handler: opprettTilbakekrevingsbehandlingManuelt
+            lines: &missing_reference_task_lines
+              start: 214
+              end: 234
+        reason: The task-creation call is reached only after a present reference resolves
+          to an AVSLUTTET local treatment.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines: *missing_reference_task_lines
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+          handler: opprettTilbakekrevingsbehandlingManuelt
+          lines:
+            start: 106
+            end: 115
+    return:
+      constructor: Ressurs.funksjonellFeil(source message)
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-A-fagsak-remote.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-A-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_BOUNDARY
+  question: Pinned external Ressurs/DTO declarations and serialized wrapper layout are unavailable; provider logger failure behavior and framework exception-advice dispatch/order are not established by the repository source.
+  evidenceBoundary: Current handler, call-site DTO field accesses, helper source, exception-advice declarations and interceptor registration were traced; dependency/runtime configuration is unavailable.
+  blocking: true
+  scope: Eligibility DTO wire members and wrapper JSON pointer; logger provider behavior at the helper's pre-call, success and catch-path log calls; runtime advice selection and framework binding/interceptor execution order.
+  allowed: The source-declared Ressurs<String> handler result, call-site reads of kanBehandlingOpprettes/melding/kravgrunnlagsreferanse, explicit POST request field assignments, source exception-mapping branches, and source order of logging/call/catch statements.
+  forbidden: Assume a JSON /data pointer or exact serialized fields; infer logger exceptions or suppression, advice precedence, binding/interceptor runtime order, remote task completion, transaction activation, or equality/ownership between path fagsakId and the referenced Behandling.
+  next: Obtain pinned dependency declarations plus deployed serialization, logger-provider and framework runtime evidence if these conclusions are required.
+  status: OPEN
+failureBoundary:
+  mapping: JwtTokenUnauthorizedException401; RolleTilgangskontrollFeil403; Feil/FunksjonellFeil use their httpStatus
+    (default200); RessursException passes remote status/body; Forbidden403; uncaught generic Exception500
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 1
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 1
+      end: 99
+objectIdentity:
+  target: Remote case path and independently remote-selected local treatment reference
+  ownership: No explicit person/case access check in handler; no referenced treatment-parent comparison; role only
+  producedRecords: Remote recovery task requested; local recovery not saved here
+transaction:
+  scope: No local controller/service transaction
+  remote: Timeout may leave task created; no compensation/retry in source chain
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt
+    handler: opprettTilbakekrevingsbehandling
+    lines:
+      start: 203
+      end: 210
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingService.kt
+    handler: opprettTilbakekrevingsbehandlingManuelt
+    lines:
+      start: 205
+      end: 235
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/tilbakekreving/TilbakekrevingKlient.kt
+    handler: opprettTilbakekrevingsbehandlingManuelt
+    lines:
+      start: 106
+      end: 115

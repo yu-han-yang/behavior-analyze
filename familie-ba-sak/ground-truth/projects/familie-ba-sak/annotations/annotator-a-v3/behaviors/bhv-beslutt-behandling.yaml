@@ -1,0 +1,294 @@
+{
+  "schemaVersion": "2.1",
+  "behavior": {
+    "id": "bhv-beslutt-behandling",
+    "projectRef": "familie-ba-sak",
+    "name": "Beslutt behandling",
+    "goal": "Record an approval or rejection and move the treatment to implementation or back to investigation.",
+    "triggers": [
+      {
+        "operationRef": "op.http.behandling-steg-controller.iverksett-vedtak",
+        "role": "PRIMARY",
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "sc-reject-decision",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "approval": {
+            "aggregateRef": "Totrinnskontroll",
+            "instanceRef": "activeApproval",
+            "stateDimension": "decisionState"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "approval": "NOT_DECIDED",
+          "status": "FATTER_VEDTAK"
+        },
+        "steps": [
+          {
+            "id": "validate-decision",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "record-rejection",
+            "kind": "TRANSITION",
+            "stateRef": "approval",
+            "stateMutationRef": "sm-explicit-approval-rejected",
+            "from": "NOT_DECIDED",
+            "to": "REJECTED",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+            ]
+          },
+          {
+            "id": "return-to-investigation",
+            "kind": "TRANSITION",
+            "stateRef": "status",
+            "stateMutationRef": "sm-explicit-treatment-returned",
+            "from": "FATTER_VEDTAK",
+            "to": "UTREDES",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+            ]
+          },
+          {
+            "id": "create-underkjent-task",
+            "kind": "CREATE_TASK",
+            "interactionRef": "oi-create-underkjent-task",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt#opprettTask"
+            ]
+          },
+          {
+            "id": "return-rejected-treatment",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak"
+            ]
+          }
+        ],
+        "finalState": {
+          "approval": "REJECTED",
+          "status": "UTREDES"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "sc-decision-validation-failure",
+        "kind": "FAILURE",
+        "stateBindings": {
+          "approval": {
+            "aggregateRef": "Totrinnskontroll",
+            "instanceRef": "activeApproval",
+            "stateDimension": "decisionState"
+          },
+          "status": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "treatment",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "approval": "NOT_DECIDED",
+          "status": "FATTER_VEDTAK"
+        },
+        "steps": [
+          {
+            "id": "require-active-approval-and-distinct-decider",
+            "kind": "VALIDATE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "return-functional-error",
+            "kind": "RETURN",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak"
+            ]
+          }
+        ],
+        "finalState": {
+          "approval": "NOT_DECIDED",
+          "status": "FATTER_VEDTAK"
+        },
+        "outcome": {
+          "kind": "BUSINESS_FAILURE"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "scenarioTemplates": [
+      {
+        "id": "tpl-approve-and-queue-next",
+        "parameters": {
+          "nextTask": {
+            "values": [
+              "IverksettMotOppdragTask",
+              "JournalførVedtaksbrevTask",
+              "FerdigstillBehandlingTask"
+            ]
+          }
+        },
+        "scenario": {
+          "id": "sc-approve-{nextTask}",
+          "kind": "MAIN",
+          "stateBindings": {
+            "approval": {
+              "aggregateRef": "Totrinnskontroll",
+              "instanceRef": "activeApproval",
+              "stateDimension": "decisionState"
+            },
+            "status": {
+              "aggregateRef": "Behandling",
+              "instanceRef": "treatment",
+              "stateDimension": "status"
+            }
+          },
+          "initialState": {
+            "approval": "NOT_DECIDED",
+            "status": "FATTER_VEDTAK"
+          },
+          "steps": [
+            {
+              "id": "validate-decision",
+              "kind": "VALIDATE",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+              ]
+            },
+            {
+              "id": "record-approval",
+              "kind": "TRANSITION",
+              "stateRef": "approval",
+              "stateMutationRef": "sm-explicit-approval-approved",
+              "from": "NOT_DECIDED",
+              "to": "APPROVED",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+              ]
+            },
+            {
+              "id": "move-to-implementation",
+              "kind": "TRANSITION",
+              "stateRef": "status",
+              "stateMutationRef": "sm-explicit-treatment-implementing",
+              "from": "FATTER_VEDTAK",
+              "to": "IVERKSETTER_VEDTAK",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll"
+              ]
+            },
+            {
+              "id": "persist-next-task",
+              "kind": "CREATE_TASK",
+              "interactionRef": "oi-decision-next-{nextTask}",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#opprettTask"
+              ]
+            },
+            {
+              "id": "return-approved-treatment",
+              "kind": "RETURN",
+              "evidence": [
+                "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak"
+              ]
+            }
+          ],
+          "finalState": {
+            "approval": "APPROVED",
+            "status": "IVERKSETTER_VEDTAK"
+          },
+          "outcome": {
+            "kind": "SUCCESS"
+          },
+          "evidence": [
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+            "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+          ]
+        }
+      }
+    ],
+    "branchCoverage": [
+      {
+        "id": "br-approved",
+        "condition": "Decision is GODKJENT and source selects one supported finite next step.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "tpl-approve-and-queue-next"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-rejected",
+        "condition": "Decision is underkjent.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-reject-decision"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "br-invalid",
+        "condition": "No active approval exists, same handler attempts invalid approval, or treatment is already implementing/closed.",
+        "disposition": "SCENARIO",
+        "scenarioRefs": [
+          "sc-decision-validation-failure"
+        ],
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt#BehandlingStegController.iverksettVedtak",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/totrinnskontroll/TotrinnskontrollService.kt#besluttTotrinnskontroll",
+      "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/BeslutteVedtak.kt#utførStegOgAngiNeste"
+    ],
+    "review": {
+      "status": "UNREVIEWED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}

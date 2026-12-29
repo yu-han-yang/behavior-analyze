@@ -1,0 +1,829 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: task.distribuer-dokument-pa-journalpost-id
+purpose: Retry legacy and current payloads without a treatment link; retry on declared weekly failure policy until task age is strictly greater than six months
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+  handler: doTask
+  lines:
+    start: 50
+    end: 83
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Source service handles RessursException 410 with non-null behandlingId by copying DTO with null behandlingId, creating this task, and calling taskService.save
+  activation: Constructor schedules at now+5 minutes; @TaskStepBeskrivelse declares 604800-second retry delay, maxAntallFeil=32, and manual follow-up. Processor dispatch, task persistence/commit, and realized retry count remain UNKNOWN
+  correlation: Task identity plus execution attempt; runtime attempt ID unresolved. Worker binds business fields from payload; creator also stores journalpostId, personEllerInstitusjonIdent and MDC call ID metadata
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+    handler: 410 continuation creation
+    lines: {start: 51, end: 86}
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+    handler: TaskStepBeskrivelse and task constructor
+    lines: {start: 25, end: 112}
+executionBoundary:
+  root: One worker doTask invocation
+  http: Independent of scheduling HTTP
+  transaction: No doTask annotation unless explicitly specified; engine outer transaction UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type:
+    kotlin: Task
+    payload: DistribuerDokumentDTO or GammelDistribuerDokumentDTO encoded JSON
+    fields:
+    - behandlingId:Long?
+    - journalpostId:String
+    - personEllerInstitusjonIdent:String
+    - brevmal:Brevmal
+    - erManueltSendt:Boolean
+    - manuellAdresseInfo:ManuellAdresseInfo? defaultnull
+    legacyDefaults: Emptyrecipient,falsemanual,nulladdress only legacy conversion
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation: []
+  semantics: task
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+    handler: doTask
+    lines:
+      start: 50
+      end: 83
+outputs: []
+flow:
+- id: retryDecode
+  kind: ACTION
+  action: COMPUTE
+  target: Ifrawpayload.contains(personEllerInstitusjonIdent) decodenewDTO elselegacyGammelDTO->newDTO(id=legacyparent,recipientemptystring,manualfalse,addressnull);
+    rawsubstring decision notstructuralJSONfieldtest
+  with:
+    task:
+      ref: $continuation.inputs.task
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+    handler: doTask
+    lines:
+      start: 50
+      end: 83
+  result:
+    dto:
+      type: DistribuerDokumentDTO
+  flow:
+  - id: retryNewContract
+    kind: DECISION
+    condition:
+      predicate: Raw task.payload.contains(personEllerInstitusjonIdent), regardless of structural JSON field
+      args: []
+      evidence: &id001
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+        handler: doTask and constructor
+        lines:
+          start: 27
+          end: 124
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt
+        handler: DTO declaration
+        lines:
+          start: 73
+          end: 80
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+        handler: try/catch and normal distribution
+        lines:
+          start: 24
+          end: 46
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+        handler: normal order/log/count
+        lines:
+          start: 102
+          end: 127
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumenDistribueringUtils.kt
+        handler: 409/410 predicates
+        lines:
+          start: 8
+          end: 20
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+        handler: POST and address
+        lines:
+          start: 145
+          end: 179
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+        handler: distribution log and save
+        lines:
+          start: 289
+          end: 298
+    then:
+    - id: retryNewDecode
+      kind: ACTION
+      action: COMPUTE
+      target: objectMapper.readValue raw payload DistribuerDokumentDTO; decode failure before ageguard
+      with: {}
+      evidence: *id001
+      result:
+        dto:
+          type: DistribuerDokumentDTO
+    else:
+    - id: retryLegacyDecode
+      kind: ACTION
+      action: COMPUTE
+      target: objectMapper.readValue GammelDTO then copy behandlingId/journalpostId/brevmal; ident emptystring,
+        manualfalse, addressnull; no membership/id guard at worker
+      with: {}
+      evidence: *id001
+      result:
+        dto:
+          type: DistribuerDokumentDTO
+    merge: Normal branch return joins next sibling; no implicit root END.
+    evidence: *id001
+- id: retryOlderThanSixMonths
+  kind: DECISION
+  condition:
+    predicate: task.opprettetTid.isBefore(LocalDateTime.now().minusMonths(6))
+    args:
+    - ref: $continuation.inputs.task
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+      handler: doTask
+      lines:
+        start: 50
+        end: 83
+  then:
+  - id: retryExpiredLog
+    kind: ACTION
+    action: COMPUTE
+    target: logger.info then optional brevmal counter increment; both precede normal return, and the age branch never dispatches or writes the treatment delivery log; telemetry backend internals are not expanded
+    with: {}
+    evidence: *id001
+  - id: retryAbandoned
+    kind: END
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: BUSINESS_FAILURE
+        code: RETRY_WINDOW_EXPIRED
+        meaning: Deliveryabandoned bysource ageguard
+      background:
+        status: UNKNOWN
+        continuationRefs: []
+        meaning: Normal worker return after expiry; engine durable completion unverified
+      failures:
+      - kind: BUSINESS
+        reason: Task strictlyolderthan6months
+        step: retryOlderThanSixMonths
+        exception: null
+        propagation: Source normalreturn
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+          handler: doTask
+          lines:
+            start: 50
+            end: 83
+      effectDisposition:
+      - effectRef:
+          definitionRef: task.distribuer-dokument-pa-journalpost-id
+          effectId: dispatchRemote_dispatchRequest
+          iterations: []
+        sourceStep: dispatchRemote
+        state: NOT_EXECUTED
+        when:
+          predicate: Expiry branch before retryWorkerTry; neither current dispatchrequest norLOGG can be reached
+          args: []
+          evidence: *id001
+        reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+          instances retained.
+        evidence: &id002
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+          handler: DokumentDistribueringService
+          lines:
+            start: 1
+            end: 144
+        sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+      - effectRef:
+          definitionRef: task.distribuer-dokument-pa-journalpost-id
+          effectId: dispatchLog_dispatchDeliveryLog
+          iterations: []
+        sourceStep: dispatchLog
+        state: NOT_EXECUTED
+        when:
+          predicate: Expiry branch before retryWorkerTry; neither current dispatchrequest norLOGG can be reached
+          args: []
+          evidence: *id001
+        reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+          instances retained.
+        evidence: &id003
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+          handler: DokumentDistribueringService
+          lines:
+            start: 1
+            end: 144
+        sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+  else: []
+  emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+- id: retryWorkerTry
+  kind: ACTION
+  action: COMPUTE
+  target: Worker source try wraps actual dispatch service; catches Exception only after service internal409 handling
+  with: {}
+  evidence: *id001
+  flow:
+  - id: dispatchAttempt
+    kind: ACTION
+    action: SYNC_CALL
+    target: DokumentDistribueringService.prøvDistribuerBrevOgLoggHendelse source try/catchRessursException409
+    with:
+      dto:
+        ref: $steps.retryDecode.result.dto
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+      handler: DokumentDistribueringService
+      lines:
+        start: 1
+        end: 144
+    flow:
+    - id: dispatchRemote
+      kind: ACTION
+      action: SYNC_CALL
+      target: 'IntegrasjonClient.distribuerBrev builds URI /dist/v1 and POSTs journalpostId, BA, FAMILIE_BA_SAK, KJERNETID, template distribution type, and optional address; NO selects norskPostadresse, other land codes select utenlandskPostadresse. Client returns a String; blank result throws after POST. Wrapper and transport internals remain UNKNOWN.'
+      with:
+        dto:
+          ref: $steps.retryDecode.result.dto
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+        handler: distribuerBrev
+        lines:
+          start: 145
+          end: 167
+      result:
+        orderId:
+          type: String
+      externalEffects:
+      - id: dispatchRemote_dispatchRequest
+        target: familie-integrasjoner /dist/v1
+        action: Orderdocumentdistribution
+        when: Eachsourceattempt
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+          handler: DokumentDistribueringService
+          lines:
+            start: 1
+            end: 144
+    - id: dispatchHasTreatment
+      kind: DECISION
+      condition:
+        predicate: DTO.behandlingId!=null
+        args:
+        - ref: $steps.retryDecode.result.dto
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+          handler: DokumentDistribueringService
+          lines:
+            start: 1
+            end: 144
+      then:
+      - id: dispatchLog
+        kind: ACTION
+        action: WRITE
+        target: 'LoggService.opprettDistribuertBrevLogg receives requested role SYSTEM; SikkerhetContext resolves the stored role from token/system context. Logg defaults title, actor name and time; lagre increments its metric then calls LoggRepository.save. Logg @PrePersist independently requires highest context role at least SAKSBEHANDLER and otherwise throws RolleTilgangskontrollFeil. No treatment repository load occurs here; save/commit outcome remains UNKNOWN.'
+        with:
+          dto:
+            ref: $steps.retryDecode.result.dto
+          requestedRole:
+            literal: SYSTEM
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+          handler: normal distribution order
+          lines: {start: 102, end: 118}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+          handler: distributed log construction
+          lines: {start: 290, end: 298}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+          handler: metric then repository save
+          lines: {start: 626, end: 630}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/Logg.kt
+          handler: Logg defaults and entity listener
+          lines: {start: 18, end: 58}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: stored-role resolution
+          lines: {start: 41, end: 69}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+          handler: pre-persist write-role guard
+          lines: {start: 13, end: 34}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+          handler: RolleTilgangskontrollFeil type
+          lines: {start: 20, end: 48}
+        localEffects:
+        - id: dispatchLog_dispatchDeliveryLog
+          target: LOGG
+          action: insert distributedletter
+          when: Non-nulltreatment andremotecallnormalreturn
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+            handler: normal distribution order
+            lines: {start: 102, end: 118}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: distributed log and save
+            lines: {start: 290, end: 298}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt
+            handler: metric then repository save
+            lines: {start: 626, end: 630}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/Logg.kt
+            handler: entity defaults and @PrePersist listener
+            lines: {start: 18, end: 58}
+          - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+            handler: pre-persist write-role guard
+            lines: {start: 13, end: 34}
+          phase: UNKNOWN
+          transaction: No explicit worker/service transaction; repository save reached; repository proxy, engine transaction, and commit outcome UNKNOWN
+      else: []
+      emptyBranchMeaning: Normal continuation when no terminal branch; next sibling is merge.
+    - id: dispatchSentCount
+      kind: ACTION
+      action: COMPUTE
+      target: After normal remote and optional LOGG, invoke antallBrevSendt[brevmal]?.increment before the service returns; counter internals are not expanded
+      with: {}
+      evidence: *id001
+    - id: dispatchSuccessResult
+      kind: ACTION
+      action: COMPUTE
+      target: Normaldistributioncall result SUCCESS; bestillingsID discarded by caller, never HTTPoutput
+      with: {}
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+        handler: DokumentDistribueringService
+        lines:
+          start: 1
+          end: 144
+      result:
+        outcome:
+          type: SUCCESS
+    result:
+      outcome:
+        type: SUCCESS|ALREADY_DISTRIBUTED
+    onFailure:
+    - when: RessursException at source service try including any reached normal remote/log step
+      handling: SOURCE_CATCH
+      handlerEvidence: &id008
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+        handler: DokumentDistribueringService
+        lines:
+          start: 1
+          end: 144
+      - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumenDistribueringUtils.kt
+        handler: DokumenDistribueringUtils
+        lines:
+          start: 1
+          end: 20
+      result:
+        http:
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: NO_OP
+          code: ALREADY_DISTRIBUTED
+          meaning: Only 409 after all catch logs/warn returns normally; non409 branch rethrows to worker catch;
+            helper fallback is not root END
+        background:
+          status: UNKNOWN
+          continuationRefs: []
+        failures:
+        - kind: TECHNICAL
+          reason: Duplicate distribution409
+          step: dispatchRemote
+          exception: RessursException409
+          propagation: Source suppresses409; no taskretry caused bythisexception
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+            handler: DokumentDistribueringService
+            lines:
+              start: 1
+              end: 144
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumenDistribueringUtils.kt
+            handler: DokumenDistribueringUtils
+            lines:
+              start: 1
+              end: 20
+        effectDisposition:
+        - effectRef:
+            definitionRef: task.distribuer-dokument-pa-journalpost-id
+            effectId: dispatchRemote_dispatchRequest
+            iterations: []
+          sourceStep: dispatchRemote
+          state: NOT_EXECUTED
+          when:
+            predicate: 'Producing sourcepath/operation not reached (including guard/cache/zeroitem); original sourcecondition:
+              Eachsourceattempt'
+            args: []
+            evidence: &id004
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+              handler: DokumentDistribueringService
+              lines:
+                start: 1
+                end: 144
+          reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+            instances retained.
+          evidence: *id004
+          sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+        - effectRef:
+            definitionRef: task.distribuer-dokument-pa-journalpost-id
+            effectId: dispatchRemote_dispatchRequest
+            iterations: []
+          sourceStep: dispatchRemote
+          state: UNKNOWN
+          when:
+            predicate: 'Operation reached but actual described remote outcome/owning localcommit or scheduledactivation
+              notconfirmed; original sourcecondition: Eachsourceattempt'
+            args: []
+            evidence: *id004
+          reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+            instances retained.
+          evidence: *id004
+          sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+        - effectRef:
+            definitionRef: task.distribuer-dokument-pa-journalpost-id
+            effectId: dispatchRemote_dispatchRequest
+            iterations: []
+          sourceStep: dispatchRemote
+          state: RETAINED
+          when:
+            predicate: 'Actual described remote client result acknowledged; retain observation/effect through laterlocalfailure;
+              original sourcecondition: Eachsourceattempt'
+            args: []
+            evidence: *id004
+          reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+            instances retained.
+          evidence: *id004
+          sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+        - effectRef:
+            definitionRef: task.distribuer-dokument-pa-journalpost-id
+            effectId: dispatchLog_dispatchDeliveryLog
+            iterations: []
+          sourceStep: dispatchLog
+          state: NOT_EXECUTED
+          when:
+            predicate: 'No log attempt when treatment is null or the service catch handles a ResourceException before dispatchLog; catch covers the body and does not bind the exception to one internal call'
+            args: []
+            evidence: &id005
+            - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+              handler: DokumentDistribueringService
+              lines:
+                start: 1
+                end: 144
+          reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+            instances retained.
+          evidence: *id005
+          sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+        - effectRef:
+            definitionRef: task.distribuer-dokument-pa-journalpost-id
+            effectId: dispatchLog_dispatchDeliveryLog
+            iterations: []
+          sourceStep: dispatchLog
+          state: UNKNOWN
+          when:
+            predicate: 'Treatment is present and remote call returned, then LoggService save is reached; or save raises before its outcome is known. Local row and transaction result remain UNKNOWN.'
+            args: []
+            evidence: *id005
+          reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+            instances retained.
+          evidence: *id005
+          sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+      control:
+        kind: NEXT
+      flow:
+      - id: dispatchResourceLogs
+        kind: ACTION
+        action: COMPUTE
+        target: logger.info then secureLogger.info cause?.message; failure in catch propagates
+        with: {}
+        evidence: *id001
+      - id: dispatchDuplicate
+        kind: DECISION
+        condition:
+          predicate: ressursException.httpStatus==CONFLICT409
+          args: []
+          evidence: *id001
+        then:
+        - id: dispatchDuplicateWarn
+          kind: ACTION
+          action: COMPUTE
+          target: logger.warn already message; then normal helperreturn, skips deliverylog/sentcount if remote threw
+          with: {}
+          evidence: *id001
+        else:
+        - id: dispatchResourceRethrow
+          kind: ACTION
+          action: COMPUTE
+          target: throw same RessursException; no compensation
+          with: {}
+          evidence: *id001
+          control:
+            kind: PROPAGATE_FAILURE
+        merge: Normal branch return joins next sibling; no implicit root END.
+        evidence: *id001
+    failureRules: Service helper catches only RessursException; other Exceptions escape to doTask, whose catch handles Exception but not Error. Status 410 is logged then rethrown; other Exceptions are passed to Sentry.captureException then rethrown. A request failure after transmission may leave remote order state UNKNOWN.
+  onFailure:
+  - when: Exception propagated from service body or its catch; decode/expired branch outside try and Errorexcluded
+    handling: SOURCE_CATCH
+    handlerEvidence: *id001
+    flow:
+    - id: retryGone
+      kind: DECISION
+      condition:
+        predicate: e is RessursException && status410
+        args: []
+        evidence: *id001
+      then:
+      - id: retryGoneLog
+        kind: ACTION
+        action: COMPUTE
+        target: logger.info using template and journalpostId, then throw the same 410 if logging returns; this branch creates no new task or sleep
+        with: {}
+        evidence: *id001
+      else:
+      - id: retrySentry
+        kind: ACTION
+        action: COMPUTE
+        target: Sentry.captureException(e), then throw e if capture returns; no compensation; Sentry internals are not expanded
+        with: {}
+        evidence: *id001
+      merge: Normal branch return joins next sibling; no implicit root END.
+      evidence: *id001
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Actual Exception logged/captured then rethrown; engine policy declaration only
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: retryWorkerTry
+        reason: Actual Exception is logged or captured then rethrown; this includes a source-proven Logg @PrePersist role denial after remote success. Engine retry/completion remains UNKNOWN.
+        exception: Actual propagated Exception, including RolleTilgangskontrollFeil from dispatchLog
+        propagation: doTask handles status-410 RessursException separately; otherwise Sentry.captureException then rethrows. The service ResourceException catch does not catch RolleTilgangskontrollFeil; no compensation is present.
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+          handler: doTask Exception catch
+          lines: {start: 63, end: 78}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+          handler: service catch and normal order
+          lines: {start: 24, end: 46}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+          handler: "@PrePersist role denial"
+          lines: {start: 18, end: 34}
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+          handler: RolleTilgangskontrollFeil
+          lines: {start: 40, end: 48}
+      effectDisposition:
+      - effectRef:
+          definitionRef: task.distribuer-dokument-pa-journalpost-id
+          effectId: dispatchRemote_dispatchRequest
+          iterations: []
+        sourceStep: dispatchRemote
+        state: NOT_EXECUTED
+        when:
+          predicate: 'Producing sourcepath/operation not reached (including guard/cache/zeroitem); original sourcecondition:
+            Eachsourceattempt'
+          args: []
+          evidence: &id006
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+            handler: DokumentDistribueringService
+            lines:
+              start: 1
+              end: 144
+        reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+          instances retained.
+        evidence: *id006
+        sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+      - effectRef:
+          definitionRef: task.distribuer-dokument-pa-journalpost-id
+          effectId: dispatchRemote_dispatchRequest
+          iterations: []
+        sourceStep: dispatchRemote
+        state: UNKNOWN
+        when:
+          predicate: 'Operation reached but actual described remote outcome/owning localcommit or scheduledactivation
+            notconfirmed; original sourcecondition: Eachsourceattempt'
+          args: []
+          evidence: *id006
+        reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+          instances retained.
+        evidence: *id006
+        sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+      - effectRef:
+          definitionRef: task.distribuer-dokument-pa-journalpost-id
+          effectId: dispatchRemote_dispatchRequest
+          iterations: []
+        sourceStep: dispatchRemote
+        state: RETAINED
+        when:
+          predicate: 'Actual described remote client result acknowledged; retain observation/effect through laterlocalfailure;
+            original sourcecondition: Eachsourceattempt'
+          args: []
+          evidence: *id006
+        reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+          instances retained.
+        evidence: *id006
+        sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+      - effectRef:
+          definitionRef: task.distribuer-dokument-pa-journalpost-id
+          effectId: dispatchLog_dispatchDeliveryLog
+          iterations: []
+        sourceStep: dispatchLog
+        state: NOT_EXECUTED
+        when:
+          predicate: 'No log attempt when behandlingId is null or the worker catches an Exception before dispatchLog, including remote failure/blank response or a catch-logger failure before the log'
+          args: []
+          evidence: &id007
+          - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+            handler: DokumentDistribueringService
+            lines:
+              start: 1
+              end: 144
+        reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+          instances retained.
+        evidence: *id007
+        sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+      - effectRef:
+          definitionRef: task.distribuer-dokument-pa-journalpost-id
+          effectId: dispatchLog_dispatchDeliveryLog
+          iterations: []
+        sourceStep: dispatchLog
+        state: UNKNOWN
+        when:
+          predicate: 'LoggService save was reached but local row/transaction result is not confirmed; includes a pre-persist role denial after remote success'
+          args: []
+          evidence: *id007
+        reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+          instances retained.
+        evidence: *id007
+        sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+    control:
+      kind: PROPAGATE_FAILURE
+- id: retryDone
+  kind: END
+  result:
+    http:
+      status: NOT_APPLICABLE
+      bodyPresent: NOT_APPLICABLE
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Dispatchsuccess or409suppressed; other exceptionrethrow forenginepolicy. Sourcecatch catchesException:410logs/rethrows,othersSentrycapture/rethrows;
+        no sourcebackoffloop.
+    background:
+      status: UNKNOWN
+      continuationRefs: []
+      meaning: Source worker returned normally, either dispatch or409 suppressed; engine durablecompletion not observed
+    failures:
+    - kind: TECHNICAL
+      reason: Only actually suppressed service409 remains cumulative; no expiredbranch earlierattempt fabrication
+      step: dispatchAttempt
+      exception: Actual matched source exception from when condition
+      when:
+        predicate: Actual service handler observed RessursException409 and catchlogs/warn completed normally in
+          this invocation
+        args: []
+        evidence: *id008
+      propagation: Source catch policy/control applies; earlier remote/local effects remain separately recorded
+      evidence: *id008
+    effectDisposition:
+    - effectRef:
+        definitionRef: task.distribuer-dokument-pa-journalpost-id
+        effectId: dispatchRemote_dispatchRequest
+        iterations: []
+      sourceStep: dispatchRemote
+      state: UNKNOWN
+      when:
+        predicate: 'Service suppressed a RessursException with status 409; source classifies the business result as already distributed, but TASK_EXECUTION_ID does not bind that existing order to this attempt'
+        args: []
+        evidence: &id009
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+          handler: service 409 classification
+          lines: {start: 24, end: 48}
+      reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+        instances retained.
+      evidence: *id009
+      sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+    - effectRef:
+        definitionRef: task.distribuer-dokument-pa-journalpost-id
+        effectId: dispatchRemote_dispatchRequest
+        iterations: []
+      sourceStep: dispatchRemote
+      state: RETAINED
+      when:
+        predicate: 'IntegrasjonClient returned a nonblank order ID; retain the acknowledged distribution effect through any later local failure'
+        args: []
+        evidence: *id009
+      reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+        instances retained.
+      evidence: *id009
+      sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+    - effectRef:
+        definitionRef: task.distribuer-dokument-pa-journalpost-id
+        effectId: dispatchLog_dispatchDeliveryLog
+        iterations: []
+      sourceStep: dispatchLog
+      state: NOT_EXECUTED
+      when:
+        predicate: 'On normal worker return, treatment is null; no delivery-log call is source-reachable'
+        args: []
+        evidence: &id010
+        - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+          handler: DokumentDistribueringService
+          lines:
+            start: 1
+            end: 144
+      reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+        instances retained.
+      evidence: *id010
+      sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+    - effectRef:
+        definitionRef: task.distribuer-dokument-pa-journalpost-id
+        effectId: dispatchLog_dispatchDeliveryLog
+        iterations: []
+      sourceStep: dispatchLog
+      state: UNKNOWN
+      when:
+        predicate: 'On normal worker return with non-null behandlingId, either the normal path reached LoggService or a caught 409 ended the service body; the merged result does not establish whether save was reached or committed, so log effect remains UNKNOWN'
+        args: []
+        evidence: *id010
+      reason: Reached instance only; no invented rollback/compensation/retry; earlier independent committed/acknowledged
+        instances retained.
+      evidence: *id010
+      sourceTransactionContext: No sourceexplicit encompassing transaction; actualrepository/engine contextUNKNOWN
+continuations: []
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: INTERNAL_REVIEWED_WITH_LIMITS
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml#/records/39
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-29'
+    evidence: reviews/stage-2-batch-0.yaml#/records/39
+    meaning: Current nine-scope retry/source review covers payload migration, strict age boundary, creator and retry declaration, dokdist request, 409/410 handling, delivery-log role gate and retained remote outcome. Task engine, worker identity, transport and local commit remain bounded unknowns; no external clearance.
+unresolved:
+- id: TASK_RUNTIME
+  question: 'Pinned task processing dependency/advice unavailable: worker identity, engine transaction/retry/completion persistence unknown'
+  evidenceBoundary: Source task declarations and reachable local implementation
+  blocking: false
+  scope: Do not infer HTTP completion, remote deduplication, worker identity/role success, local commit or precise engine retry
+  next: Provide pinned processing source/runtime configuration
+  status: OPEN
+- id: TASK_EXECUTION_ID
+  status: OPEN
+  blocking: false
+  question: Task runtime processing attempt execution ID not exposed by source declaration
+  scope: Correlation for same-task retries; each invocation remains distinct
+  next: Bind actual processing engine execution identifier
+  evidenceBoundary: External Task processing implementation absent
+- id: DOKDIST_TRANSPORT
+  status: OPEN
+  blocking: false
+  question: IntegrasjonClient source reaches the external-resource wrapper and postForEntity, but pinned wrapper/transport response mapping and remote persistence semantics are unavailable
+  evidenceBoundary: IntegrasjonClient.distribuerBrev source call, returned String, and blank-result guard
+  scope: Do not infer transmission-before-error, remote persistence on timeout, client retry policy, or exactly-once delivery; use only source-visible result/409 branches
+  next: Inspect the pinned family-integrations wrapper/dependency if transport behavior becomes necessary
+declaredTaskPolicy:
+  triggerTidVedFeilISekunder: 604800
+  maxAntallFeil: 32
+  settTilManuellOppfølgning: true
+  actualEngine: UNKNOWN; annotation declares policy only; realized attempt count/transition remains unresolved
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+    handler: TaskStepBeskrivelse
+    lines: {start: 28, end: 36}
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+    handler: ANTALL_SEKUNDER_I_EN_UKE
+    lines: {start: 25, end: 25}
+constructor:
+  guard: DTO.behandlingId must be null
+  taskType: distribuerDokumentPåFagsak
+  payload: JSON serialization of DistribuerDokumentDTO
+  trigger: LocalDateTime.now() plus five minutes
+  metadata: journalpostId and personEllerInstitusjonIdent copied from DTO; callId from MDC or a generated IdUtils value
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentDistribueringService.kt
+    handler: GONE and non-null treatment creates task, then taskService.save
+    lines: {start: 51, end: 86}
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentPåJournalpostIdTask.kt
+    handler: opprettTask
+    lines:
+      start: 97
+      end: 112
+resultProfiles:
+  normal: SUCCESS
+  duplicate: NO_OP
+  ageExpired: BUSINESS_FAILURE
+  otherFailure: Propagation retains remoteuncertainty; engine retries dependpolicy

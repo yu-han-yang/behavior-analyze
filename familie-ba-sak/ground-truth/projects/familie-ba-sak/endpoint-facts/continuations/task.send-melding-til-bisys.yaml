@@ -1,0 +1,762 @@
+dslVersion: 0.2.1
+kind: Continuation
+id: task.send-melding-til-bisys
+purpose: Derive old/new grant percentage reductions/stops and optionally request Kafka publication; worker success
+  does not prove acknowledgement.
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+  handler: SendMeldingTilBisysTask
+  lines: &id001
+    start: 38
+    end: 127
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: Actual task commit and processing engine dispatch; annotation does not prove retry algorithm
+  correlation: Task identity + execution attempt + serialized payload
+executionBoundary:
+  root: One task worker invocation
+  http: Independent of HTTP request
+  transaction: No worker/service @Transactional on this read/calculate/send chain; engine outer context UNKNOWN;
+    no source business-table writes.
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+      handler: SendMeldingTilBisysTask
+      lines: *id001
+  semantics: Persisted task input; do not read unbound HTTP locals
+  evidence: *id002
+outputs:
+- id: publishedMessage
+  location: EXTERNAL_MESSAGE
+  type: BarnetrygdBisysMelding
+  nullable: false
+  availableWhen: Relevant result, nonempty selected change map, Default producer and send future actually succeeds
+  semantics: Source-visible fields søker, barn.first per map entry; key=current treatment id string; no synchronous
+    HTTP output
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+    handler: SendMeldingTilBisysTask
+    lines:
+      start: 46
+      end: 63
+  - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+    handler: KafkaProducer
+    lines:
+      start: 147
+      end: 170
+flow:
+- id: decode
+  kind: ACTION
+  action: READ
+  target: Decode task.payload.toLong only; single treatmentfetch in next step
+  with:
+    task:
+      ref: $continuation.inputs.task
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+    handler: SendMeldingTilBisysTask
+    lines:
+      start: 38
+      end: 39
+  result:
+    id:
+      type: Long
+      nullable: false
+      semantics: task.payload parsedLong; metadata behandlingsId notread
+- id: treatment
+  kind: ACTION
+  action: READ
+  target: Read required treatment by decoded id
+  with:
+    behandlingId:
+      ref: $steps.decode.result.id
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+    handler: BehandlingHentOgPersisterService
+    lines:
+      start: 39
+      end: 42
+  result:
+    behandling: &id003
+      type: Behandling
+      nullable: false
+- id: relevantResult
+  kind: DECISION
+  condition:
+    predicate: result OPPHØRT || ENDRET_UTBETALING || ENDRET_OG_OPPHØRT; no explicit manual/automatic flag check
+      despite comment
+    args:
+    - ref: $steps.treatment.result.behandling
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+      handler: SendMeldingTilBisysTask
+      lines:
+        start: 41
+        end: 45
+  then:
+  - id: previous
+    kind: ACTION
+    action: READ
+    target: Read same nonarchived-case treatments, previous activation<current && stegBEHANDLING_AVSLUTTET&&!henlagt;
+      maxactivation; absent error
+    with:
+      behandling: &id004
+        ref: $steps.treatment.result.behandling
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+      handler: SendMeldingTilBisysTask
+      lines:
+        start: 69
+        end: 73
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt
+      handler: BehandlingHentOgPersisterService
+      lines:
+        start: 104
+        end: 107
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/Behandlingutils.kt
+      handler: Behandlingutils
+      lines:
+        start: 20
+        end: 27
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/BehandlingRepository.kt
+      handler: BehandlingRepository
+      lines:
+        start: 17
+        end: 18
+    result:
+      previous: *id003
+  - id: benefits
+    kind: ACTION
+    action: READ
+    target: Read current benefit then previous benefit by their treatment IDs, required return types
+    with:
+      current: *id004
+      previous:
+        ref: $steps.previous.result.previous
+    evidence: &id006
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+      handler: SendMeldingTilBisysTask
+      lines:
+        start: 72
+        end: 75
+    result:
+      current: &id005
+        type: TilkjentYtelse
+        nullable: false
+        binding: previousBenefit.result.benefit
+      previous: *id005
+      groups:
+        type: Previous grants.groupBy actorId, insertion order; no type/prosent/amount filtering
+        nullable: false
+    flow:
+    - id: currentBenefit
+      kind: ACTION
+      action: READ
+      target: TilkjentYtelseRepository.findByBehandling currentID
+      with:
+        treatment:
+          ref: $steps.treatment.result.behandling
+      result:
+        benefit:
+          type: TilkjentYtelse
+          semantics: actual current requiredrow
+      evidence: *id006
+    - id: previousBenefit
+      kind: ACTION
+      action: READ
+      target: TilkjentYtelseRepository.findByBehandling previousID
+      with:
+        treatment:
+          ref: $steps.previous.result.previous
+      result:
+        benefit:
+          type: TilkjentYtelse
+          semantics: actual previous requiredrow
+      evidence: *id006
+  - id: actors
+    kind: LOOP
+    over:
+      ref: $steps.benefits.result.groups
+    item: actorGroup
+    index: index
+    mode: SEQUENTIAL
+    body:
+    - id: currentGrants
+      kind: ACTION
+      action: COMPUTE
+      target: Filter ALL current benefit grants by actorId equality, sorted fom (does not restrict benefit type)
+      with:
+        group: &id007
+          ref: $loop.actors.item
+        benefit:
+          ref: $steps.benefits.result.current
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+        handler: SendMeldingTilBisysTask
+        lines:
+          start: 77
+          end: 80
+      result:
+        grants:
+          type: List<AndelTilkjentYtelse>
+          nullable: false
+    - id: oldGrants
+      kind: LOOP
+      over:
+        transform: SortActorGroupByPeriodFom
+        args:
+        - *id007
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+          handler: SendMeldingTilBisysTask
+          lines:
+            start: 81
+            end: 81
+      item: oldGrant
+      index: index
+      mode: SEQUENTIAL
+      body:
+      - id: oldPeriod
+        kind: ACTION
+        action: COMPUTE
+        target: Initialize remaining=oldGrant.periode, oldProsent, old activeFNR; initialize map[FNR] empty when
+          absent
+        with:
+          old:
+            ref: $loop.oldGrants.item
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+          handler: SendMeldingTilBisysTask
+          lines:
+            start: 81
+            end: 87
+        result:
+          remaining:
+            type: MånedPeriode
+            nullable: false
+          oldProsent:
+            type: BigDecimal
+            nullable: false
+          childIdent: &id019
+            type: String
+            nullable: false
+      - id: newGrants
+        kind: LOOP
+        over:
+          ref: $steps.currentGrants.result.grants
+        item: newGrant
+        index: index
+        mode: SEQUENTIAL
+        body:
+        - id: remainingBeforeNew
+          kind: ACTION
+          action: COMPUTE
+          target: Read actual mutable forblePeriode at current newGrantiteration; source !!. Firstiteration oldPeriod.remaining;
+            subsequentiterations previous assigned right; previous null path BREAK preventsnextiteration
+          with:
+            initial:
+              ref: $steps.oldPeriod.result.remaining
+          result:
+            remaining:
+              type: MånedPeriode
+              semantics: actual nonnull loop-carried variable for this reacheditem, not immutable initial period
+          evidence: &id008
+          - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+            handler: SendMeldingTilBisysTask
+            lines:
+              start: 152
+              end: 159
+        - id: intersection
+          kind: ACTION
+          action: COMPUTE
+          target: 'intersect returns left=(remaining.fom<new.fom ? remaining.fom..new.fom-1 : null), overlap if
+            min(tom)>=max(fom), right=(remaining.tom>new.tom ? new.tom+1..remaining.tom : null); actual boundary
+            helper does not clamp left/right to overlap'
+          with:
+            remaining:
+              ref: $steps.remainingBeforeNew.result.remaining
+            new:
+              ref: $loop.newGrants.item
+          evidence: *id008
+          result:
+            left: &id009
+              type: MånedPeriode
+              nullable: true
+            overlap: *id009
+            right: *id009
+        - id: leftExists
+          kind: DECISION
+          condition:
+            ne:
+            - ref: $steps.intersection.result.left
+            - literal: null
+          then:
+          - id: appendStopBefore
+            kind: ACTION
+            action: COMPUTE
+            target: Append RO at current remaining.fom to map[current new grant.activeFNR]!!; payload ident is old
+              FNR; no source check map key matches old initialized key
+            with:
+              new:
+                ref: $loop.newGrants.item
+              oldIdent:
+                ref: $steps.oldPeriod.result.childIdent
+              remaining:
+                ref: $steps.remainingBeforeNew.result.remaining
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+              handler: SendMeldingTilBisysTask
+              lines:
+                start: 91
+                end: 99
+            result:
+              appended:
+                type: BarnEndretOpplysning
+                semantics: lookup currentnewGrant activeFNR mapkey !! before constructor; payloadident oldIdent;
+                  failure if keynotinitialized
+          else: &id011 []
+          merge: Next sibling on normal branch completion
+        - id: reduced
+          kind: DECISION
+          condition:
+            predicate: overlap!=null && newGrant.prosent<oldProsent; short-circuit
+            args:
+            - ref: $steps.intersection.result.overlap
+            - ref: $loop.newGrants.item
+            - ref: $steps.oldPeriod.result.oldProsent
+            evidence: &id010
+            - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+              handler: SendMeldingTilBisysTask
+              lines:
+                start: 100
+                end: 108
+          then:
+          - id: appendReduction
+            kind: ACTION
+            action: COMPUTE
+            target: Append RR at max(newGrant.fom,remaining.fom) to map[newGrant.activeFNR]!!
+            with:
+              new:
+                ref: $loop.newGrants.item
+              oldIdent:
+                ref: $steps.oldPeriod.result.childIdent
+              remaining:
+                ref: $steps.remainingBeforeNew.result.remaining
+            evidence: *id010
+            result:
+              appended:
+                type: BarnEndretOpplysning
+                semantics: lookup currentnewGrant activeFNR mapkey !! before constructor; payloadident oldIdent;
+                  failure if keynotinitialized
+          else: *id011
+          merge: Next sibling on normal branch completion
+        - id: replaceRemaining
+          kind: ACTION
+          action: COMPUTE
+          target: Assign remaining=intersection.right (not union/subtraction template)
+          with:
+            right:
+              ref: $steps.intersection.result.right
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+            handler: SendMeldingTilBisysTask
+            lines:
+              start: 109
+              end: 109
+          result:
+            remaining:
+              type: MånedPeriode?
+              semantics: actual assigned forblePeriode=intersection.right
+        - id: fullyConsumed
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.replaceRemaining.result.remaining
+            - literal: null
+          then:
+          - id: exitNewLoop
+            kind: ACTION
+            action: COMPUTE
+            target: return@checkEndretPerioder exits run block/new-grant iteration only; then evaluates leftover
+              condition, does not end worker/old-grants loop
+            with: {}
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+              handler: SendMeldingTilBisysTask
+              lines:
+                start: 110
+                end: 112
+            control:
+              kind: BREAK
+              target: newGrants
+          else: *id011
+          merge: Next sibling on normal branch completion
+        onEmpty:
+          flow: *id011
+          meaning: Keep entire old period as remaining
+        exit:
+          normal: All sorted current grants processed
+          early: Remaining becomes null ->exit run block, skip remaining new grants only
+        onItemFailure:
+          handling: PROPAGATE; no local catch
+          completed: In-memory accumulated changes discarded on worker failure, no Kafka sent yet
+          remaining: Not examined
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+          handler: SendMeldingTilBisysTask
+          lines:
+            start: 88
+            end: 114
+        collect:
+          remaining:
+            value: 'Actual loop-carried forblePeriode state: oldPeriod.remaining if zeroitems, mostrecent assigned
+              right otherwise, including null onBREAK'
+            ordering: sortedcurrentgrants encounterorder
+            failure: No final state onuncaughtitemfailure
+        result:
+          remaining:
+            type: MånedPeriode?
+            semantics: named completed/broken loop variable state
+      - id: leftover
+        kind: DECISION
+        condition:
+          predicate: remaining!=null && !remaining.erTom (fom<=tom); left-to-right short circuit
+          args:
+          - ref: $steps.newGrants.result.remaining
+          evidence: &id012
+          - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+            handler: SendMeldingTilBisysTask
+            lines:
+              start: 115
+              end: 123
+        then:
+        - id: appendRemainingStop
+          kind: ACTION
+          action: COMPUTE
+          target: Append RO remaining.fom using oldGrant.activeFNR map key
+          with:
+            old:
+              ref: $loop.oldGrants.item
+            oldIdent:
+              ref: $steps.oldPeriod.result.childIdent
+            remaining:
+              ref: $steps.newGrants.result.remaining
+          evidence: *id012
+        else: *id011
+        merge: Next sibling on normal branch completion
+      onEmpty:
+        flow: *id011
+        meaning: Empty old group impossible groupBy output; if empty no changes
+      exit: &id013
+        normal: Exhaust collection then continue next sibling
+        early: None unless body explicitly terminates
+      onItemFailure: &id014
+        handling: PROPAGATE
+        completed: No local persistence/remote effect yet
+        remaining: Skipped
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+        handler: SendMeldingTilBisysTask
+        lines:
+          start: 81
+          end: 124
+    onEmpty:
+      flow: *id011
+      meaning: No previous grants ->empty change map ->no Kafka
+    exit: *id013
+    onItemFailure: *id014
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+      handler: SendMeldingTilBisysTask
+      lines:
+        start: 77
+        end: 125
+    collect:
+      changes:
+        value: Actual shared endretOpplysning mutable map initializedempty; oldFNR keyemptylist onlywhenabsent;
+          real sequential RO/RR append effects; no sourcepersistence
+        ordering: source oldactor insertionorder then sortedold/new grants
+        failure: No returned map afteranyhelpererror
+    result:
+      changes:
+        type: Map<String,List<BarnEndretOpplysning>>
+        semantics: completed actual map
+  - id: message
+    kind: ACTION
+    action: COMPUTE
+    target: BarnetrygdBisysMelding søker=current treatment owner activeFNR; barn=nonempty map values first() ONLY,
+      not earliest date sorting/global all events
+    with:
+      changes:
+        ref: $steps.actors.result.changes
+      treatment:
+        ref: $steps.treatment.result.behandling
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+      handler: SendMeldingTilBisysTask
+      lines:
+        start: 46
+        end: 50
+    result:
+      message:
+        type: External BarnetrygdBisysMelding
+        nullable: false
+      empty:
+        type: Boolean
+        nullable: false
+  - id: emptyChildren
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.message.result.empty
+      - literal: true
+    then:
+    - id: noChanges
+      kind: END
+      result:
+        http: &id020
+          status: NOT_APPLICABLE
+          bodyPresent: NOT_APPLICABLE
+        business:
+          status: SUCCESS
+          code: null
+          meaning: Normal worker return, no Kafka
+        background: &id021
+          status: NOT_APPLICABLE
+          continuationRefs: *id011
+        failures: *id011
+        effectDisposition: &id022
+        - effectRef: &id016
+            definitionRef: task.send-melding-til-bisys
+            effectId: bisysMessage
+            iterations: *id011
+            executionId: UNKNOWN
+          sourceStep: sendKafka
+          evidence: &id015
+          - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+            handler: KafkaProducer
+            lines:
+              start: 155
+              end: 170
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when: &id017
+            predicate: Within this execution and selected iteration, producing step sendKafka; original producing
+              condition remains authoritative; effect-producing operation was not reached/issued
+            args: *id011
+            evidence: *id015
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id016
+          sourceStep: sendKafka
+          evidence: *id015
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: RETAINED
+          when:
+            predicate: Within this execution and selected iteration, producing step sendKafka; original producing
+              condition remains authoritative; actual described remote effect acknowledged according to this source
+              client; mere HTTP transport success does not establish a different business effect
+            args: *id011
+            evidence: *id015
+          reason: Local transaction exit does not reverse confirmed remote operation
+        - effectRef: *id016
+          sourceStep: sendKafka
+          evidence: *id015
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step sendKafka; original producing
+              condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+              including timeout/current failure
+            args: *id011
+            evidence: *id015
+          reason: Do not infer remote nonapplication or compensation
+        - effectRef: &id018
+            definitionRef: task.send-melding-til-bisys
+            effectId: sendFuture
+            iterations: *id011
+            executionId: UNKNOWN
+          sourceStep: sendKafka
+          evidence: *id015
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: NOT_EXECUTED
+          when: *id017
+          reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+        - effectRef: *id018
+          sourceStep: sendKafka
+          evidence: *id015
+          sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+            service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+          executionUnresolved: EFFECT_EXECUTION_ID
+          state: UNKNOWN
+          when:
+            predicate: Within this execution and selected iteration, producing step sendKafka; original producing
+              condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+              flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+              in force
+            args: *id011
+            evidence: *id015
+          reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+            UNKNOWN is bounded to actual persistence context, not unread call chain.
+    else: *id011
+    merge: Next sibling on normal branch completion
+  - id: defaultProducer
+    kind: DECISION
+    condition:
+      predicate: funksjonsbrytere.kafka.producer.enabled=true AND !preprod-gcp&&!prod-gcp selects @Primary Default;
+        otherwise Mock bean
+      args: *id011
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+        handler: KafkaProducer
+        lines:
+          start: 47
+          end: 57
+    then:
+    - id: serialize
+      kind: ACTION
+      action: COMPUTE
+      target: Default serialize BarnetrygdBisysMelding with common objectMapper (not kafkaObjectMapper)
+      with:
+        message:
+          ref: $steps.message.result.message
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+        handler: KafkaProducer
+        lines:
+          start: 147
+          end: 153
+      result:
+        json: *id019
+    - id: sendKafka
+      kind: ACTION
+      action: SYNC_CALL
+      target: kafkaAivenTemplate.send topic teamfamilie.aapen-familie-ba-sak-opphoer-barnetrygd key=behandling.id.toString;
+        attach thenAccept logging + exceptionally throw Feil in returned future; returned future is discarded, no
+        get/await
+      with:
+        json:
+          ref: $steps.serialize.result.json
+        behandling: *id004
+      evidence: *id015
+      externalEffects:
+      - id: bisysMessage
+        target: Kafka BISYS topic
+        action: SEND_REQUEST
+        when: Default producer selected and synchronous send reached
+        evidence: *id015
+        confirmation: Only actual sourcefuture successfulack offset =>RETAINED; workerreturn/futureconstruction/metric
+          noack. Exceptionally callback mayrun afterworkerexit and returns failed derivedfuture, callerdiscards.
+      asyncEffects:
+      - id: sendFuture
+        target: Kafka future callback
+        action: ATTACH_COMPLETION_CALLBACKS
+        when: send returns a future
+        evidence: *id015
+      result:
+        future:
+          type: CompletableFuture<SendResult>
+          semantics: returned future/callback registration source, actual runtimefuture type/pinning UNKNOWN; caller
+            discards
+    else:
+    - id: mock
+      kind: ACTION
+      action: COMPUTE
+      target: Mock producer logs only; no Kafka send or sendteMeldinger write in this method
+      with:
+        message:
+          ref: $steps.message.result.message
+        treatment:
+          ref: $steps.treatment.result.behandling
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt
+        handler: KafkaProducer
+        lines:
+          start: 230
+          end: 235
+    merge: Next sibling on normal branch completion
+  - id: metric
+    kind: ACTION
+    action: COMPUTE
+    target: Increment message counter after producer method returns; also increments for Mock and before real acknowledgement
+    with: {}
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt
+      handler: SendMeldingTilBisysTask
+      lines:
+        start: 63
+        end: 63
+  else: *id011
+  merge: Next sibling on normal branch completion
+- id: success
+  kind: END
+  result:
+    http: *id020
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Skipped unsupported result, empty change map or producer returned; asynchronous acknowledgement not
+        guaranteed
+    background: *id021
+    failures: *id011
+    effectDisposition: *id022
+continuations: *id011
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-0.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned library/framework transaction proxy, serializers, task engine commit/activation and token registration
+    unavailable
+  evidenceBoundary: Source entry/calls/annotations traced; no build descriptor in baseline
+  blocking: false
+  scope: Only library/runtime semantics, not unread application source
+  next: Resolve pinned dependency/runtime metadata
+  status: OPEN
+- id: BISYS_CONTRACT
+  question: External BarnetrygdBisysMelding/BarnEndretOpplysning full wire schema and enum encoding missing
+  evidenceBoundary: Constructor fields søker,barn,ident,fom,årsakskode and RO/RR source usages traced
+  blocking: true
+  scope: Do not bind unseen wire fields/encode enum without pinned schema
+  next: External contract version/serializer
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN

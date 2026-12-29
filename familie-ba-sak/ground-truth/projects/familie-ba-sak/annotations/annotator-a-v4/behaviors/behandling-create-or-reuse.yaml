@@ -1,0 +1,359 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.behandling-create-or-reuse
+  projectRef: familie-ba-sak
+  name: Create or reuse Behandling
+  goal: Create a validated treatment, reuse an early active treatment, and enqueue the conditional handling task.
+  triggers:
+  - operationRef: op.http.behandling-controller.opprett-behandling
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+  scenarios:
+  - id: create-new-without-handle-task
+    kind: MAIN
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: newBehandling
+        stateDimension: status
+      vedtak:
+        aggregateRef: Vedtak
+        instanceRef: activeVedtakForNewBehandling
+        stateDimension: lifecycle
+    initialState: &id006
+      behandling: NON_EXISTENT
+      vedtak: NON_EXISTENT
+    steps:
+    - id: transition-1-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.create
+      from: NON_EXISTENT
+      to: UTREDES
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt#lagreEllerOppdater
+    - id: transition-2-vedtak
+      kind: TRANSITION
+      stateRef: vedtak
+      stateMutationRef: sm.vedtak.create-for-new-behandling
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence: &id002
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettOgInitierNyttVedtakForBehandling
+    finalState:
+      behandling: UTREDES
+      vedtak: ACTIVE
+    outcome:
+      kind: SUCCESS
+    evidence: &id007
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  - id: create-new-with-handle-task
+    kind: ALTERNATIVE
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: newBehandling
+        stateDimension: status
+      vedtak:
+        aggregateRef: Vedtak
+        instanceRef: activeVedtakForNewBehandling
+        stateDimension: lifecycle
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: handleCaseTaskForNewBehandling
+        stateDimension: taskState
+    initialState: &id008
+      behandling: NON_EXISTENT
+      vedtak: NON_EXISTENT
+      task: NON_EXISTENT
+    steps:
+    - id: transition-1-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.create
+      from: NON_EXISTENT
+      to: UTREDES
+      evidence: *id001
+    - id: transition-2-vedtak
+      kind: TRANSITION
+      stateRef: vedtak
+      stateMutationRef: sm.vedtak.create-for-new-behandling
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence: *id002
+    - id: transition-3-task
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm.behandling.enqueue-handle-case-task
+      from: NON_EXISTENT
+      to: PENDING
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+    - id: persist-handle-case-task
+      kind: CREATE_TASK
+      interactionRef: oi.persistent-task.src-main-kotlin-no-nav-familie-ba-sak-kjerne-behandling-behandlingservice.125.save
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+    finalState:
+      behandling: UTREDES
+      vedtak: ACTIVE
+      task: PENDING
+    outcome:
+      kind: SUCCESS
+    evidence: &id009
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  - id: replace-completed-active-behandling
+    kind: ALTERNATIVE
+    stateBindings:
+      oldBehandling:
+        aggregateRef: Behandling
+        instanceRef: previousActiveBehandling
+        stateDimension: activity
+      newBehandling:
+        aggregateRef: Behandling
+        instanceRef: newBehandling
+        stateDimension: status
+      vedtak:
+        aggregateRef: Vedtak
+        instanceRef: activeVedtakForNewBehandling
+        stateDimension: lifecycle
+    initialState: &id010
+      oldBehandling: ACTIVE
+      newBehandling: NON_EXISTENT
+      vedtak: NON_EXISTENT
+    steps:
+    - id: transition-1-oldBehandling
+      kind: TRANSITION
+      stateRef: oldBehandling
+      stateMutationRef: sm.behandling.deactivate-previous
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#lagreNyOgDeaktiverGammelBehandling
+    - id: transition-2-newBehandling
+      kind: TRANSITION
+      stateRef: newBehandling
+      stateMutationRef: sm.behandling.create
+      from: NON_EXISTENT
+      to: UTREDES
+      evidence: *id001
+    - id: transition-3-vedtak
+      kind: TRANSITION
+      stateRef: vedtak
+      stateMutationRef: sm.vedtak.create-for-new-behandling
+      from: NON_EXISTENT
+      to: ACTIVE
+      evidence: *id002
+    finalState:
+      oldBehandling: INACTIVE
+      newBehandling: UTREDES
+      vedtak: ACTIVE
+    outcome:
+      kind: SUCCESS
+    evidence: &id011
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  - id: reuse-active-waiting-behandling
+    kind: ALTERNATIVE
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: reusedActiveBehandling
+        stateDimension: status
+    initialState: &id012
+      behandling: SATT_PÅ_VENT
+    steps:
+    - id: transition-1-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.reuse-from-wait
+      from: SATT_PÅ_VENT
+      to: UTREDES
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+    finalState:
+      behandling: UTREDES
+    outcome:
+      kind: SUCCESS
+    evidence: &id013
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  - id: reuse-active-machine-waiting-behandling
+    kind: ALTERNATIVE
+    stateBindings:
+      behandling:
+        aggregateRef: Behandling
+        instanceRef: reusedActiveBehandling
+        stateDimension: status
+    initialState: &id014
+      behandling: SATT_PÅ_MASKINELL_VENT
+    steps:
+    - id: transition-1-behandling
+      kind: TRANSITION
+      stateRef: behandling
+      stateMutationRef: sm.behandling.reuse-from-machine-wait
+      from: SATT_PÅ_MASKINELL_VENT
+      to: UTREDES
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+    finalState:
+      behandling: UTREDES
+    outcome:
+      kind: SUCCESS
+    evidence: &id015
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  - id: reuse-already-under-investigation
+    kind: ALTERNATIVE
+    stateBindings:
+      behandling: &id004
+        aggregateRef: Behandling
+        instanceRef: reusedActiveBehandling
+        stateDimension: status
+    initialState: &id016
+      behandling: UTREDES
+    steps:
+    - id: source-guard
+      kind: RETURN
+      description: The active Behandling is reused; assigning initStatus UTREDES leaves the status unchanged.
+      evidence: &id003
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+    finalState:
+      behandling: UTREDES
+    outcome:
+      kind: SUCCESS
+    evidence: *id003
+  - id: reject-missing-fagsak
+    kind: FAILURE
+    stateBindings:
+      fagsak: &id005
+        aggregateRef: Fagsak
+        instanceRef: fagsakForActorAndType
+        stateDimension: status
+    initialState: &id017
+      fagsak: NON_EXISTENT
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: hentFagsak(fagsakId) returns null and opprettBehandling throws before persistence.
+      evidence: *id003
+    finalState:
+      fagsak: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id003
+  - id: reject-active-at-decision
+    kind: FAILURE
+    stateBindings:
+      behandling: *id004
+    initialState: &id018
+      behandling: FATTER_VEDTAK
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: An active Behandling whose steg is not before BESLUTTE_VEDTAK cannot be reused.
+      evidence: *id003
+    finalState:
+      behandling: FATTER_VEDTAK
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id003
+  - id: reject-active-infotrygd-case
+    kind: FAILURE
+    stateBindings:
+      fagsak: *id005
+    initialState: &id019
+      fagsak: OPPRETTET
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: When no local active Behandling exists, an active Infotrygd case prevents saving the new Behandling.
+      evidence: *id003
+    finalState:
+      fagsak: OPPRETTET
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id003
+  branchCoverage:
+  - id: branch-1-create-new-without-handle-task
+    condition: create new without handle task
+    sourceCondition: aktivBehandling == null
+    expectedInitialState: *id006
+    disposition: SCENARIO
+    scenarioRefs:
+    - create-new-without-handle-task
+    evidence: *id007
+  - id: branch-2-create-new-with-handle-task
+    condition: create new with handle task
+    sourceCondition: lagretBehandling.opprettBehandleSakOppgave()
+    expectedInitialState: *id008
+    disposition: SCENARIO
+    scenarioRefs:
+    - create-new-with-handle-task
+    evidence: *id009
+  - id: branch-3-replace-completed-active-behandling
+    condition: replace completed active behandling
+    sourceCondition: aktivBehandling.status == BehandlingStatus.AVSLUTTET
+    expectedInitialState: *id010
+    disposition: SCENARIO
+    scenarioRefs:
+    - replace-completed-active-behandling
+    evidence: *id011
+  - id: branch-4-reuse-active-waiting-behandling
+    condition: reuse active waiting behandling
+    sourceCondition: aktivBehandling.status == BehandlingStatus.SATT_PÅ_VENT
+    expectedInitialState: *id012
+    disposition: SCENARIO
+    scenarioRefs:
+    - reuse-active-waiting-behandling
+    evidence: *id013
+  - id: branch-5-reuse-active-machine-waiting-behandling
+    condition: reuse active machine waiting behandling
+    sourceCondition: aktivBehandling.status == BehandlingStatus.SATT_PÅ_MASKINELL_VENT
+    expectedInitialState: *id014
+    disposition: SCENARIO
+    scenarioRefs:
+    - reuse-active-machine-waiting-behandling
+    evidence: *id015
+  - id: branch-6-reuse-already-under-investigation
+    condition: reuse already under investigation
+    sourceCondition: aktivBehandling.status == BehandlingStatus.UTREDES
+    expectedInitialState: *id016
+    disposition: SCENARIO
+    scenarioRefs:
+    - reuse-already-under-investigation
+    evidence: *id003
+  - id: branch-7-reject-missing-fagsak
+    condition: reject missing fagsak
+    sourceCondition: hentFagsak(fagsakId) == null
+    expectedInitialState: *id017
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-missing-fagsak
+    evidence: *id003
+  - id: branch-8-reject-active-at-decision
+    condition: reject active at decision
+    sourceCondition: aktivBehandling.steg >= StegType.BESLUTTE_VEDTAK
+    expectedInitialState: *id018
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-active-at-decision
+    evidence: *id003
+  - id: branch-9-reject-active-infotrygd-case
+    condition: reject active infotrygd case
+    sourceCondition: infotrygdBarnetrygdClient.harLøpendeSakIInfotrygd(aktørId)
+    expectedInitialState: *id019
+    disposition: SCENARIO
+    scenarioRefs:
+    - reject-active-infotrygd-case
+    evidence: *id003
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.close-expired-cases-task",
+    "projectRef": "familie-ba-sak",
+    "name": "Close expired cases from task",
+    "goal": "For each case whose entitlement has expired, persist status AVSLUTTET and publish the case event.",
+    "trigger": {
+      "operationRef": "op.task-handler.oppdater-lopende-flagg.do-task",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "per-expired-case",
+        "kind": "MAIN",
+        "stateBindings": {
+          "caseState": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "expiredCase",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "caseState": "LØPENDE"
+        },
+        "steps": [
+          {
+            "id": "close-case",
+            "kind": "TRANSITION",
+            "stateRef": "caseState",
+            "stateMutationRef": "sm-fagsak-expired-status",
+            "from": "LØPENDE",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+            ]
+          },
+          {
+            "id": "publish-case-status",
+            "kind": "PUBLISH_EVENT",
+            "interactionRef": "oi-case-status-stat-event",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus"
+            ]
+          }
+        ],
+        "finalState": {
+          "caseState": "AVSLUTTET"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterLøpendeStatusPåFagsaker"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/OppdaterLøpendeFlagg.kt#OppdaterLøpendeFlagg.doTask"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

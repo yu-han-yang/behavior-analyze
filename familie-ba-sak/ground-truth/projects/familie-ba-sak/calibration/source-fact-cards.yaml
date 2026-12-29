@@ -1,0 +1,1663 @@
+schemaVersion: "1.0"
+artifactKind: SOURCE_FACT_CARD_CALIBRATION_SET
+projectRef: familie-ba-sak
+sourceRevision: 07df01fce9192507bb9114e052e086fd794a44dc
+releaseGate: NOT_GROUND_TRUTH
+calibrationPurpose: >-
+  Re-verify the V7 regression findings against the fixed source revision before any V8 census-wide
+  annotation is generated. Cards are bounded source facts and required scenario partitions, not Gold.
+
+aggregateCalibrations:
+  - aggregateRef: Behandling
+    identity: id
+    identityEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt#Behandling
+    stateDimensions:
+      - name: status
+        domainValues: [UTREDES, SATT_PÅ_VENT, SATT_PÅ_MASKINELL_VENT, FATTER_VEDTAK, IVERKSETTER_VEDTAK, AVSLUTTET]
+        domainEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt#BehandlingStatus
+      - name: active
+        domainValues: [true, false]
+        domainEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt#Behandling
+      - name: resultat
+        domainValues:
+          - INNVILGET
+          - INNVILGET_OG_OPPHØRT
+          - INNVILGET_OG_ENDRET
+          - INNVILGET_ENDRET_OG_OPPHØRT
+          - ENDRET_OG_FORTSATT_INNVILGET
+          - DELVIS_INNVILGET
+          - DELVIS_INNVILGET_OG_OPPHØRT
+          - DELVIS_INNVILGET_OG_ENDRET
+          - DELVIS_INNVILGET_ENDRET_OG_OPPHØRT
+          - AVSLÅTT
+          - AVSLÅTT_OG_OPPHØRT
+          - AVSLÅTT_OG_ENDRET
+          - AVSLÅTT_ENDRET_OG_OPPHØRT
+          - ENDRET_UTBETALING
+          - ENDRET_UTEN_UTBETALING
+          - ENDRET_OG_OPPHØRT
+          - OPPHØRT
+          - FORTSATT_OPPHØRT
+          - FORTSATT_INNVILGET
+          - HENLAGT_FEILAKTIG_OPPRETTET
+          - HENLAGT_SØKNAD_TRUKKET
+          - HENLAGT_AUTOMATISK_FØDSELSHENDELSE
+          - HENLAGT_TEKNISK_VEDLIKEHOLD
+          - IKKE_VURDERT
+        domainEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt#Behandlingsresultat
+  - aggregateRef: Fagsak
+    identity: id
+    identityEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/Fagsak.kt#Fagsak
+    stateDimensions:
+      - name: status
+        domainValues: [OPPRETTET, LØPENDE, AVSLUTTET]
+        domainEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/Fagsak.kt#FagsakStatus
+  - aggregateRef: SettPåVent
+    identity: id
+    identityEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVent.kt#SettPåVent
+    stateDimensions:
+      - name: active
+        domainValues: [true, false]
+        domainEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVent.kt#SettPåVent
+      - name: reason
+        domainValues: [AVVENTER_DOKUMENTASJON]
+        domainEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVent.kt#SettPåVentÅrsak
+  - aggregateRef: KorrigertVedtak
+    identity: id
+    identityEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtak.kt#KorrigertVedtak
+    stateDimensions:
+      - name: active
+        domainValues: [true, false]
+        domainEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtak.kt#KorrigertVedtak
+  - aggregateRef: KorrigertEtterbetaling
+    identity: id
+    identityEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetaling.kt#KorrigertEtterbetaling
+    stateDimensions:
+      - name: active
+        domainValues: [true, false]
+        domainEvidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetaling.kt#KorrigertEtterbetaling
+
+cards:
+  - id: sfc.create-treatment.creation-decision
+    behaviorCandidateRef: create-treatment
+    status: SOURCE_VERIFIED
+    scope: BehandlingController entry through BehandlingService creation/reuse/refusal decision and direct persisted side effects.
+    reviewFindingDisposition: CONFIRMED_AND_REFINED
+    operationRoots:
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+    callPaths:
+      - id: http-to-creation-decision
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#opprettBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterNyBehandlingOgSendInfotrygdFeed
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterNyBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+    branches:
+      - id: missing-case
+        sourceCondition:
+          kind: THROW
+          expression: "fagsakRepository.finnFagsak(nyBehandling.fagsakId) ?: throw FunksjonellFeil("
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:67-70
+        outcome: BUSINESS_FAILURE
+      - id: no-active-or-closed-active
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (aktivBehandling == null || aktivBehandling.status == AVSLUTTET)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:76
+        outcome: SUCCESS
+      - id: reusable-early-active
+        sourceCondition:
+          kind: PREDICATE
+          expression: "else if (aktivBehandling.steg < StegType.BESLUTTE_VEDTAK)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:136
+        outcome: SUCCESS
+      - id: late-active-rejected
+        sourceCondition:
+          kind: ELSE
+          expression: "else {"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:141-145
+        outcome: BUSINESS_FAILURE
+      - id: old-active-is-deactivated
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (aktivBehandling != null)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:195
+        outcome: SUCCESS
+      - id: active-infotrygd-rejected-when-no-old-active
+        sourceCondition:
+          kind: PREDICATE
+          expression: "else if (harAktivInfotrygdSak(behandling))"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:198
+        outcome: BUSINESS_FAILURE
+      - id: optional-application-date
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (nyBehandling.søknadMottattDato != null)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:106
+        outcome: SUCCESS
+      - id: optional-casework-task
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (lagretBehandling.opprettBehandleSakOppgave())"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:120
+        outcome: SUCCESS
+    effects:
+      - id: treatment.old-active.deactivate
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: previousActiveTreatment
+        stateDimension: active
+        stateBefore: true
+        stateAfter: false
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#lagreNyOgDeaktiverGammelBehandling
+        sourceAssertion:
+          expression: "behandlingHentOgPersisterService.lagreOgFlush(aktivBehandling.also { it.aktiv = false })"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:196
+      - id: treatment.new.persist
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: newTreatment
+        stateDimension: persistenceLifecycle
+        stateBefore: NON_EXISTENT
+        stateAfter: PERSISTED
+        mechanism: CONSTRUCTOR_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingHentOgPersisterService.kt#lagreEllerOppdater
+      - id: treatment.early-active.reset-status
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: existingEarlyActiveTreatment
+        stateDimension: status
+        valueFlow:
+          sourceBeforeExpression: aktivBehandling.status
+          sourceAfterExpression: initStatus()
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+        sourceAssertion:
+          expression: "aktivBehandling.status = initStatus()"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:138
+      - id: decision.new.persist
+        kind: MUTATION
+        aggregateRef: Vedtak
+        instanceRef: newDecision
+        stateDimension: persistenceLifecycle
+        stateBefore: NON_EXISTENT
+        stateAfter: PERSISTED
+        mechanism: CONSTRUCTOR_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettOgInitierNyttVedtakForBehandling
+        sourceAssertion:
+          expression: "vedtakRepository.save(nyttVedtak)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt:180
+      - id: treatment-statistics.publish
+        kind: EVENT
+        targetServiceRef: local-application-event-bus
+        operation: SaksstatistikkEvent-with-behandlingId
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventPublisher.kt#publiserBehandlingsstatistikk
+        locallyObservableResult:
+          success: applicationEventPublisher receives SaksstatistikkEvent with behandlingId populated and fagsakId null
+          failure: an exception from synchronous event publication propagates inside the creation transaction
+      - id: casework-task.persist
+        kind: TASK
+        taskType: opprettOppgaveTask
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt#opprettTask
+        taskTypeAssertion:
+          expression: 'const val TASK_STEP_TYPE = "opprettOppgaveTask"'
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettOppgaveTask.kt:37
+        locallyObservableResult:
+          success: TaskRepositoryWrapper persists one opprettOppgaveTask carrying the new behandlingId
+          failure: task persistence exception aborts the surrounding treatment-creation transaction
+      - id: creation-refusal.return
+        kind: RETURN
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+    sequence:
+      - order: 1
+        effectRef: treatment.old-active.deactivate
+        when: old-active-is-deactivated
+      - order: 2
+        effectRef: treatment.new.persist
+        when: no-active-or-closed-active
+      - order: 3
+        effectRef: treatment-statistics.publish
+        when: no-active-or-closed-active
+      - order: 4
+        effectRef: decision.new.persist
+        when: no-active-or-closed-active
+      - order: 5
+        effectRef: casework-task.persist
+        when: optional-casework-task
+    assembly:
+      behaviorTargets:
+        create-treatment: [reject-missing-case, create-without-old-active, create-and-deactivate-closed-active, reuse-and-reset-early-active, reject-late-active, reject-active-infotrygd]
+      requiredScenarioPartitions:
+        - id: reject-missing-case
+          outcome: BUSINESS_FAILURE
+          branchRefs: [missing-case]
+          effectRefs: [creation-refusal.return]
+        - id: create-without-old-active
+          outcome: SUCCESS
+          branchRefs: [no-active-or-closed-active, optional-application-date, optional-casework-task]
+          effectRefs: [treatment.new.persist, treatment-statistics.publish, decision.new.persist, casework-task.persist]
+        - id: create-and-deactivate-closed-active
+          outcome: SUCCESS
+          branchRefs: [no-active-or-closed-active, old-active-is-deactivated]
+          effectRefs: [treatment.old-active.deactivate, treatment.new.persist, treatment-statistics.publish, decision.new.persist]
+        - id: reuse-and-reset-early-active
+          outcome: SUCCESS
+          branchRefs: [reusable-early-active]
+          effectRefs: [treatment.early-active.reset-status]
+        - id: reject-late-active
+          outcome: BUSINESS_FAILURE
+          branchRefs: [late-active-rejected]
+          effectRefs: [creation-refusal.return]
+        - id: reject-active-infotrygd
+          outcome: BUSINESS_FAILURE
+          branchRefs: [active-infotrygd-rejected-when-no-old-active]
+          effectRefs: [creation-refusal.return]
+    unresolved: []
+
+  - id: sfc.complaint-reassessment.outcomes
+    behaviorCandidateRef: create-complaint-reassessment
+    status: SOURCE_VERIFIED
+    scope: External complaint endpoint through eligibility result and caught creation failure response.
+    reviewFindingDisposition: CONFIRMED
+    operationRoots:
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#opprettRevurderingKlage
+    callPaths:
+      - id: complaint-to-treatment-creation
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/ekstern/EksternKlageController.kt#opprettRevurderingKlage
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#opprettRevurderingKlage
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterNyBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+    branches:
+      - id: open-treatment-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (erÅpenBehandlingPåFagsak)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt:138
+        outcome: BUSINESS_FAILURE
+      - id: no-decided-treatment-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (!finnesVedtattBehandlingPåFagsak)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt:144
+        outcome: BUSINESS_FAILURE
+      - id: eligible-create
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "return KanOppretteRevurdering"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt:147
+        outcome: SUCCESS
+      - id: caught-creation-exception
+        sourceCondition:
+          kind: CATCH
+          expression: "catch (e: Exception)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt:130
+        outcome: RECOVERED
+    effects:
+      - id: complaint-reassessment.persist
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: complaintReassessment
+        stateDimension: persistenceLifecycle
+        stateBefore: NON_EXISTENT
+        stateAfter: PERSISTED
+        mechanism: CONSTRUCTOR_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#opprettRevurderingKlage
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#opprettBehandling
+      - id: complaint-refusal.return
+        kind: RETURN
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#validerOgOpprettRevurderingKlage
+      - id: complaint-exception.recover-to-ikke-opprettet
+        kind: RETURN
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt#opprettRevurderingKlage
+        sourceAssertion:
+          expression: "OpprettRevurderingResponse(IkkeOpprettet(IkkeOpprettetÅrsak.FEIL, e.message))"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/klage/KlageService.kt:133
+    sequence:
+      - order: 1
+        effectRef: complaint-reassessment.persist
+        when: eligible-create
+      - order: 2
+        effectRef: complaint-exception.recover-to-ikke-opprettet
+        when: caught-creation-exception
+    assembly:
+      behaviorTargets:
+        create-complaint-reassessment: [refuse-open-treatment, refuse-no-decided-treatment, create-reassessment, return-ikke-opprettet-after-exception]
+      requiredScenarioPartitions:
+        - id: refuse-open-treatment
+          outcome: BUSINESS_FAILURE
+          branchRefs: [open-treatment-refusal]
+          effectRefs: [complaint-refusal.return]
+        - id: refuse-no-decided-treatment
+          outcome: BUSINESS_FAILURE
+          branchRefs: [no-decided-treatment-refusal]
+          effectRefs: [complaint-refusal.return]
+        - id: create-reassessment
+          outcome: SUCCESS
+          branchRefs: [eligible-create]
+          effectRefs: [complaint-reassessment.persist]
+        - id: return-ikke-opprettet-after-exception
+          outcome: RECOVERED
+          branchRefs: [caught-creation-exception]
+          effectRefs: [complaint-exception.recover-to-ikke-opprettet]
+    unresolved: []
+
+  - id: sfc.treatment-theme.patch-loop
+    behaviorCandidateRef: update-treatment-theme
+    status: SOURCE_VERIFIED
+    scope: Manual theme update through per-open-task read, conditional remote patch, and local finished marker.
+    reviewFindingDisposition: CONFIRMED
+    operationRoots:
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#endreBehandlingstema
+    callPaths:
+      - id: controller-to-patch-wrapper
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt#endreBehandlingstema
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt#oppdaterBehandlingstema
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#patchOppgaverForBehandling
+      - id: wrapper-to-transport
+        kind: SUPPORTING
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#patchOppgaverForBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#patchOppgave
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt#patchOppgave
+    branches:
+      - id: automatic-treatment-no-op
+        sourceCondition:
+          kind: EARLY_RETURN
+          expression: "if (behandling.skalBehandlesAutomatisk) return behandling"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt:37
+        outcome: NO_OP
+      - id: missing-manual-theme-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (manueltOppdatert && (overstyrtKategori == null || overstyrtUnderkategori == null))"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt:38
+        outcome: BUSINESS_FAILURE
+      - id: theme-changed
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (skalOppdatereKategoriEllerUnderkategori)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt:60
+        outcome: SUCCESS
+      - id: no-theme-change
+        sourceCondition:
+          kind: ELSE
+          expression: "else {"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt:92-94
+        outcome: NO_OP
+      - id: per-task-not-finished
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (oppgave.status != FERDIGSTILT)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt:172
+        outcome: SUCCESS
+      - id: per-task-finished
+        sourceCondition:
+          kind: ELSE
+          expression: "else {"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt:174-178
+        outcome: SUCCESS
+    effects:
+      - id: treatment-theme.update
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: categoryAndSubcategory
+        valueFlow:
+          sourceBeforeExpression: "val forrigeUnderkategori = behandling.underkategori val forrigeKategori = behandling.kategori"
+          sourceAfterExpression: "kategori = utledetKategori underkategori = utledetUnderkategori"
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt#oppdaterBehandlingstema
+        sourceAssertion:
+          expression: "behandling.apply { kategori = utledetKategori underkategori = utledetUnderkategori }"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt:61-64
+      - id: gosys-task.patch
+        kind: INTERACTION
+        targetServiceRef: familie-integrasjoner/oppgave
+        operation: PATCH /oppgave/{patchOppgave.id}/oppdater
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#patchOppgaverForBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#patchOppgave
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt#patchOppgave
+        locallyObservableResult:
+          success: caller receives the concrete OppgaveResponse returned by the patch endpoint for the copied task
+          failure: RessursException or transport exception propagates and aborts the transactional theme update
+      - id: db-task.mark-finished
+        kind: MUTATION
+        aggregateRef: DbOppgave
+        instanceRef: finishedRemoteTaskLink
+        stateDimension: erFerdigstilt
+        stateBefore: false
+        stateAfter: true
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#patchOppgaverForBehandling
+        sourceAssertion:
+          expression: "dbOppgave.erFerdigstilt = true"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt:176
+      - id: treatment-theme.no-op-return
+        kind: RETURN
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt#oppdaterBehandlingstema
+    sequence:
+      - order: 1
+        effectRef: treatment-theme.update
+        when: theme-changed
+      - order: 2
+        effectRef: gosys-task.patch
+        when: per-task-not-finished and copied task differs
+      - order: 3
+        effectRef: db-task.mark-finished
+        when: per-task-finished
+    assembly:
+      behaviorTargets:
+        update-treatment-theme: [automatic-treatment-no-op, reject-incomplete-manual-request, changed-with-zero-open-tasks, changed-and-patch-each-open-task, changed-and-mark-finished-task-links, unchanged-theme-no-op]
+      requiredScenarioPartitions:
+        - id: automatic-treatment-no-op
+          outcome: NO_OP
+          branchRefs: [automatic-treatment-no-op]
+          effectRefs: [treatment-theme.no-op-return]
+        - id: reject-incomplete-manual-request
+          outcome: BUSINESS_FAILURE
+          branchRefs: [missing-manual-theme-refusal]
+          effectRefs: [treatment-theme.no-op-return]
+        - id: changed-with-zero-open-tasks
+          outcome: SUCCESS
+          branchRefs: [theme-changed]
+          effectRefs: [treatment-theme.update]
+        - id: changed-and-patch-each-open-task
+          outcome: SUCCESS
+          branchRefs: [theme-changed, per-task-not-finished]
+          effectRefs: [treatment-theme.update, gosys-task.patch]
+        - id: changed-and-mark-finished-task-links
+          outcome: SUCCESS
+          branchRefs: [theme-changed, per-task-finished]
+          effectRefs: [treatment-theme.update, db-task.mark-finished]
+        - id: unchanged-theme-no-op
+          outcome: NO_OP
+          branchRefs: [no-theme-change]
+          effectRefs: [treatment-theme.no-op-return]
+    unresolved: []
+
+  - id: sfc.treatment-hold.lifecycle
+    behaviorCandidateRef: place-update-resume-treatment-hold
+    status: SOURCE_VERIFIED
+    scope: HTTP and scheduler-triggered hold placement, independent field updates, and resume effects.
+    reviewFindingDisposition: CONFIRMED
+    operationRoots:
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#gjenopptaBehandling
+      - kind: TASK_DO
+        role: ALTERNATIVE_ENTRYPOINT
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#doTask
+    callPaths:
+      - id: place-hold
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#settBehandlingPåVent
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+      - id: update-hold
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#oppdaterSettBehandlingPåVent
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+      - id: resume-hold-http
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#gjenopptaBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+      - id: resume-hold-task
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt#doTask
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+    branches:
+      - id: place-existing-hold-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (gammelSettPåVent != null)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt:14
+        outcome: BUSINESS_FAILURE
+      - id: place-past-deadline-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (frist.isBefore(LocalDate.now()))"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt:41
+        outcome: BUSINESS_FAILURE
+      - id: place-illegal-status-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (behandling.status != BehandlingStatus.UTREDES)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt:23
+        outcome: BUSINESS_FAILURE
+      - id: place-inactive-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (!behandling.aktiv)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt:30
+        outcome: BUSINESS_FAILURE
+      - id: place-validation-accepted
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "validerBehandlingKanSettesPåVent(gammelSettPåVent, frist, behandling)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:45
+        outcome: SUCCESS
+      - id: update-neither-field-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (frist == aktivSettPåVent.frist && årsak == aktivSettPåVent.årsak)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:67
+        outcome: BUSINESS_FAILURE
+      - id: update-deadline-changed
+        sourceCondition:
+          kind: PREDICATE
+          expression: "endretFrist = if (frist != aktivSettPåVent.frist) frist else null"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:75
+        outcome: SUCCESS
+      - id: resume-no-active-hold
+        sourceCondition:
+          kind: THROW
+          expression: "?: throw FunksjonellFeil("
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:97-101
+        outcome: BUSINESS_FAILURE
+      - id: resume-illegal-status
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (status != BehandlingStatus.SATT_PÅ_VENT)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt:51
+        outcome: BUSINESS_FAILURE
+      - id: resume-validation-accepted
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "validerKanGjenopptaBehandling(behandling)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:102
+        outcome: SUCCESS
+      - id: scheduler-expired-item
+        sourceCondition:
+          kind: LOOP
+          expression: "if (it.frist.isBefore(LocalDate.now()))"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/TaBehandlingerEtterVentefristAvVentTask.kt:24
+        outcome: SUCCESS
+      - id: place-remote-deadline-patch-after-local-write
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "oppgaveService.forlengFristÅpneOppgaverPåBehandling("
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:54-57
+        outcome: PARTIAL_FAILURE
+      - id: update-remote-deadline-patch-after-local-write
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "oppgaveService.forlengFristÅpneOppgaverPåBehandling("
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:84-87
+        outcome: PARTIAL_FAILURE
+      - id: resume-remote-deadline-patch-after-local-write
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "oppgaveService.settFristÅpneOppgaverPåBehandlingTil("
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:111-114
+        outcome: PARTIAL_FAILURE
+    effects:
+      - id: hold.new.persist-active
+        kind: MUTATION
+        aggregateRef: SettPåVent
+        instanceRef: newHold
+        stateDimension: activeLifecycle
+        stateBefore: NON_EXISTENT
+        stateAfter: ACTIVE
+        mechanism: CONSTRUCTOR_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+      - id: treatment.status.hold
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: status
+        stateBefore: UTREDES
+        stateAfter: SATT_PÅ_VENT
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#settBehandlingPåVent
+      - id: hold.deadline.update
+        kind: MUTATION
+        aggregateRef: SettPåVent
+        instanceRef: activeHold
+        stateDimension: deadline
+        valueFlow:
+          sourceBeforeExpression: aktivSettPåVent.frist
+          sourceAfterExpression: "aktivSettPåVent.frist = frist"
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#oppdaterSettBehandlingPåVent
+      - id: hold.deactivate
+        kind: MUTATION
+        aggregateRef: SettPåVent
+        instanceRef: activeHold
+        stateDimension: activeLifecycle
+        stateBefore: ACTIVE
+        stateAfter: INACTIVE
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+      - id: hold.taken-off-date.record
+        kind: MUTATION
+        aggregateRef: SettPåVent
+        instanceRef: activeHold
+        stateDimension: tidTattAvVent
+        valueFlow:
+          sourceBeforeExpression: aktivSettPåVent.tidTattAvVent
+          sourceAfterExpression: "aktivSettPåVent.tidTattAvVent = nå"
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+      - id: treatment.status.resume
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: status
+        stateBefore: SATT_PÅ_VENT
+        stateAfter: UTREDES
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+      - id: gosys-deadline.update
+        kind: INTERACTION
+        targetServiceRef: familie-integrasjoner/oppgave
+        operation: PATCH /oppgave/{oppgaveId}/oppdater with fristFerdigstillelse
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#forlengFristÅpneOppgaverPåBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#settFristÅpneOppgaverPåBehandlingTil
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt#oppdaterOppgave
+        locallyObservableResult:
+          success: each eligible open Gosys task is acknowledged after receiving its newly calculated completion deadline
+          failure: the first propagated task-update exception aborts the local hold transaction while earlier remote patches remain observable
+      - id: hold-log.persist
+        kind: LOG
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/logg/LoggService.kt#opprettSettPåVentLogg
+      - id: hold-statistics.publish
+        kind: EVENT
+        targetServiceRef: local-application-event-bus
+        operation: SaksstatistikkEvent-with-behandlingId
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#lagreEllerOppdater
+          - src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventPublisher.kt#publiserBehandlingsstatistikk
+        locallyObservableResult:
+          success: local SaksstatistikkEvent publication carries the treatment id before the hold repository save returns
+          failure: synchronous publication failure prevents the hold repository save in lagreEllerOppdater
+      - id: hold-refusal.return
+        kind: RETURN
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentUtils.kt#validerBehandlingKanSettesPåVent
+    sequence:
+      - order: 1
+        effectRef: hold-log.persist
+        when: placement accepted
+      - order: 2
+        effectRef: hold-statistics.publish
+        when: placement/update/resume accepted
+      - order: 3
+        effectRef: hold.new.persist-active
+        when: placement accepted
+      - order: 4
+        effectRef: treatment.status.hold
+        when: placement accepted
+      - order: 5
+        effectRef: gosys-deadline.update
+        when: placement/update/resume per eligible task
+      - order: 6
+        effectRef: hold.deactivate
+        when: resume accepted
+      - order: 7
+        effectRef: hold.taken-off-date.record
+        when: resume accepted
+      - order: 8
+        effectRef: treatment.status.resume
+        when: resume accepted after remote task updates
+    assembly:
+      behaviorTargets:
+        place-treatment-on-hold: [place-success, place-refuse-existing, place-refuse-invalid-input-or-state, place-remote-update-partial-failure]
+        update-treatment-hold: [update-deadline-only, update-neither-refused, update-remote-update-partial-failure]
+        resume-treatment: [resume-http-success, resume-task-per-expired-item, resume-no-active-hold, resume-illegal-status, resume-remote-update-partial-failure]
+      requiredScenarioPartitions:
+        - id: place-success
+          outcome: SUCCESS
+          branchRefs: [place-validation-accepted]
+          effectRefs: [hold-log.persist, hold-statistics.publish, hold.new.persist-active, treatment.status.hold, gosys-deadline.update]
+        - id: place-refuse-existing
+          outcome: BUSINESS_FAILURE
+          branchRefs: [place-existing-hold-refusal]
+          effectRefs: [hold-refusal.return]
+        - id: place-refuse-invalid-input-or-state
+          outcome: BUSINESS_FAILURE
+          branchRefs: [place-past-deadline-refusal, place-illegal-status-refusal, place-inactive-refusal]
+          effectRefs: [hold-refusal.return]
+        - id: update-deadline-only
+          outcome: SUCCESS
+          branchRefs: [update-deadline-changed]
+          effectRefs: [hold.deadline.update, hold-statistics.publish, gosys-deadline.update]
+        - id: update-neither-refused
+          outcome: BUSINESS_FAILURE
+          branchRefs: [update-neither-field-refusal]
+          effectRefs: [hold-refusal.return]
+        - id: resume-http-success
+          outcome: SUCCESS
+          branchRefs: [resume-validation-accepted]
+          effectRefs: [hold.deactivate, hold.taken-off-date.record, hold-statistics.publish, gosys-deadline.update, treatment.status.resume]
+        - id: resume-task-per-expired-item
+          outcome: SUCCESS
+          branchRefs: [scheduler-expired-item]
+          effectRefs: [hold.deactivate, hold.taken-off-date.record, hold-statistics.publish, gosys-deadline.update, treatment.status.resume]
+        - id: resume-no-active-hold
+          outcome: BUSINESS_FAILURE
+          branchRefs: [resume-no-active-hold]
+          effectRefs: [hold-refusal.return]
+        - id: resume-illegal-status
+          outcome: BUSINESS_FAILURE
+          branchRefs: [resume-illegal-status]
+          effectRefs: [hold-refusal.return]
+        - id: place-remote-update-partial-failure
+          outcome: PARTIAL_FAILURE
+          branchRefs: [place-remote-deadline-patch-after-local-write]
+          effectRefs: [gosys-deadline.update]
+        - id: update-remote-update-partial-failure
+          outcome: PARTIAL_FAILURE
+          branchRefs: [update-remote-deadline-patch-after-local-write]
+          effectRefs: [gosys-deadline.update]
+        - id: resume-remote-update-partial-failure
+          outcome: PARTIAL_FAILURE
+          branchRefs: [resume-remote-deadline-patch-after-local-write]
+          effectRefs: [gosys-deadline.update]
+    unresolved: []
+
+  - id: sfc.oppdrag.task-lifecycle
+    behaviorCandidateRef: implement-decision-against-oppdrag
+    status: SOURCE_VERIFIED
+    scope: IverksettMotOppdragTask doTask, step/remote branches, optional Infotrygd task, and successful-completion callbacks.
+    reviewFindingDisposition: CONFIRMED_AND_REFINED
+    operationRoots:
+      - kind: TASK_DO
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#doTask
+      - kind: TASK_COMPLETION
+        role: LIFECYCLE_CONTINUATION
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+    lifecycleRelation:
+      predecessor: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#doTask
+      successorOn: SUCCESSFUL_FRAMEWORK_COMPLETION
+      successor: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+      meaning: onCompletion tasks are causally conditional on successful doTask completion, not unrelated triggers.
+    callPaths:
+      - id: do-task-to-oppdrag
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#doTask
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterIverksettMotØkonomi
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#oppdaterTilkjentYtelseMedUtbetalingsoppdragOgIverksett
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#iverksettOppdrag
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt#iverksettOppdrag
+    branches:
+      - id: no-payment-periods
+        sourceCondition:
+          kind: EARLY_RETURN
+          expression: "if (!utbetalingsoppdrag.skalIverksettesMotOppdrag())"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt:80
+        outcome: SUCCESS
+      - id: oppdrag-success
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "økonomiKlient.iverksettOppdrag(utbetalingsoppdrag)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt:88
+        outcome: SUCCESS
+      - id: http-409-recovered
+        sourceCondition:
+          kind: PREDICATE
+          expression: "exception.httpStatus == HttpStatus.CONFLICT"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt:90-92
+        outcome: RECOVERED
+      - id: other-exception-propagates
+        sourceCondition:
+          kind: ELSE
+          expression: "else { throw exception }"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt:96-98
+        outcome: TECHNICAL_FAILURE
+      - id: optional-infotrygd-follow-up
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (forrigeIverksatteBehandling == null ||"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt:68-71
+        outcome: SUCCESS
+      - id: completion-follow-ups
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "taskRepository.save(statusFraOppdragTask) taskRepository.save(sendMeldingTilBisysTask)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt:60-61
+        outcome: SUCCESS
+    effects:
+      - id: oppdrag.implement
+        kind: INTERACTION
+        targetServiceRef: familie-oppdrag
+        operation: POST /oppdrag
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt#iverksettOppdrag
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt#iverksettOppdrag
+        locallyObservableResult:
+          success: ØkonomiKlient returns the concrete String acknowledgement from familie-oppdrag
+          failure: non-409 RessursException or another exception is rethrown to the task framework
+      - id: infotrygd-decision-task.persist
+        kind: TASK
+        taskType: sendVedtakFeedTilInfotrygd
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt#utførStegOgAngiNeste
+          - src/main/kotlin/no/nav/familie/ba/sak/task/SendVedtakTilInfotrygdTask.kt#opprettTask
+        taskTypeAssertion:
+          expression: 'const val TASK_STEP_TYPE = "sendVedtakFeedTilInfotrygd"'
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/SendVedtakTilInfotrygdTask.kt:58
+        locallyObservableResult:
+          success: task repository contains a sendVedtakFeedTilInfotrygd task keyed by treatment context
+          failure: persistence exception propagates and prevents successful step completion
+      - id: status-from-oppdrag-task.persist
+        kind: TASK
+        taskType: statusFraOppdrag
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+        taskTypeAssertion:
+          expression: 'const val TASK_STEP_TYPE = "statusFraOppdrag"'
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/StatusFraOppdragTask.kt:60
+        locallyObservableResult:
+          success: completion callback persists statusFraOppdrag payload with aktørId, personIdent, behandlingsId, and vedtaksId
+          failure: callback persistence exception leaves the follow-up absent and surfaces to the task framework
+      - id: bisys-message-task.persist
+        kind: TASK
+        taskType: sendMeldingOmOpphørTilBisys
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/task/IverksettMotOppdragTask.kt#onCompletion
+        taskTypeAssertion:
+          expression: 'const val TASK_STEP_TYPE = "sendMeldingOmOpphørTilBisys"'
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/SendMeldingTilBisysTask.kt:130
+        locallyObservableResult:
+          success: completion callback persists a Bisys-message task whose payload is the treatment id
+          failure: callback persistence exception propagates after any earlier callback task save
+      - id: treatment-step.advance
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: steg
+        stateBefore: IVERKSETT_MOT_OPPDRAG
+        stateAfter: VENTE_PÅ_STATUS_FRA_ØKONOMI
+        mechanism: PERSISTENT_COLLECTION_CHANGE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSteg
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#leggTilStegPåBehandlingOgSettTidligereStegSomUtført
+    sequence:
+      - order: 1
+        effectRef: oppdrag.implement
+        when: payment periods exist
+      - order: 2
+        effectRef: infotrygd-decision-task.persist
+        when: optional-infotrygd-follow-up
+      - order: 3
+        effectRef: treatment-step.advance
+        when: doTask succeeds or 409 is recovered
+      - order: 4
+        effectRef: status-from-oppdrag-task.persist
+        when: successful framework completion
+      - order: 5
+        effectRef: bisys-message-task.persist
+        when: successful framework completion
+    assembly:
+      behaviorTargets:
+        implement-decision-against-oppdrag: [no-payment-periods-without-infotrygd-task, no-payment-periods-with-infotrygd-task, oppdrag-success, oppdrag-success-with-infotrygd-task, duplicate-oppdrag-409-recovered, oppdrag-technical-failure]
+      requiredScenarioPartitions:
+        - id: no-payment-periods-without-infotrygd-task
+          outcome: SUCCESS
+          branchRefs: [no-payment-periods, completion-follow-ups]
+          effectRefs: [treatment-step.advance, status-from-oppdrag-task.persist, bisys-message-task.persist]
+        - id: no-payment-periods-with-infotrygd-task
+          outcome: SUCCESS
+          branchRefs: [no-payment-periods, optional-infotrygd-follow-up, completion-follow-ups]
+          effectRefs: [infotrygd-decision-task.persist, treatment-step.advance, status-from-oppdrag-task.persist, bisys-message-task.persist]
+        - id: oppdrag-success
+          outcome: SUCCESS
+          branchRefs: [oppdrag-success, completion-follow-ups]
+          effectRefs: [oppdrag.implement, treatment-step.advance, status-from-oppdrag-task.persist, bisys-message-task.persist]
+        - id: oppdrag-success-with-infotrygd-task
+          outcome: SUCCESS
+          branchRefs: [oppdrag-success, optional-infotrygd-follow-up, completion-follow-ups]
+          effectRefs: [oppdrag.implement, infotrygd-decision-task.persist, treatment-step.advance, status-from-oppdrag-task.persist, bisys-message-task.persist]
+        - id: duplicate-oppdrag-409-recovered
+          outcome: RECOVERED
+          branchRefs: [http-409-recovered, completion-follow-ups]
+          effectRefs: [oppdrag.implement, treatment-step.advance, status-from-oppdrag-task.persist, bisys-message-task.persist]
+        - id: oppdrag-technical-failure
+          outcome: TECHNICAL_FAILURE
+          branchRefs: [other-exception-propagates]
+          effectRefs: [oppdrag.implement]
+    unresolved: []
+
+  - id: sfc.journal-letter.two-phase-loop
+    behaviorCandidateRef: journal-decision-letter
+    status: SOURCE_VERIFIED
+    scope: JournalførVedtaksbrevTask through recipient selection, first journal loop, second distribution-task loop, and 409 recovery.
+    reviewFindingDisposition: REVIEW_ORDER_REFINED
+    operationRoots:
+      - kind: TASK_DO
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#doTask
+    callPaths:
+      - id: journal-task-to-step
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/task/JournalførVedtaksbrevTask.kt#doTask
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterJournalførVedtaksbrev
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#utførStegOgAngiNeste
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#journalførVedtaksbrev
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt#journalførDokument
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt#journalførDokument
+    branches:
+      - id: invalid-institution-case
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (fagsak == null || fagsak.type == FagsakType.INSTITUSJON && fagsak.institusjon == null)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:50
+        outcome: TECHNICAL_FAILURE
+      - id: institution-recipient
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (fagsak.type == FagsakType.INSTITUSJON)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:59
+        outcome: SUCCESS
+      - id: configured-letter-recipients
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (brevMottakere.isNotEmpty())"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:63
+        outcome: SUCCESS
+      - id: applicant-fallback-recipient
+        sourceCondition:
+          kind: ELSE
+          expression: "else {"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:65-67
+        outcome: SUCCESS
+      - id: optional-institution-guardian
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (institusjonVergeIdent != null)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:69
+        outcome: SUCCESS
+      - id: first-loop-journal-per-recipient
+        sourceCondition:
+          kind: LOOP
+          expression: "mottakere.forEach { mottakerInfo ->"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:74
+        outcome: SUCCESS
+      - id: second-loop-manual-or-guardian-task
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (it.value.erInstitusjonVerge || finnesBrevMottaker)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:103
+        outcome: SUCCESS
+      - id: second-loop-applicant-task
+        sourceCondition:
+          kind: ELSE
+          expression: "else {"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:115-125
+        outcome: SUCCESS
+      - id: journal-409-recovery
+        sourceCondition:
+          kind: PREDICATE
+          expression: "HttpStatus.CONFLICT ->"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt:92
+        outcome: RECOVERED
+      - id: journal-other-exception
+        sourceCondition:
+          kind: ELSE
+          expression: "else -> throw ressursException"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt:100
+        outcome: TECHNICAL_FAILURE
+      - id: later-local-failure-after-remote-journal
+        sourceCondition:
+          kind: UNCONDITIONAL
+          expression: "lagTaskForÅDistribuereVedtaksbrev(journalposterTilDistribusjon, data, behandling)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:89
+        outcome: PARTIAL_FAILURE
+    effects:
+      - id: joark.journal-document
+        kind: INTERACTION
+        targetServiceRef: familie-integrasjoner/journal
+        operation: POST journalførDokument returning journalpostId
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#journalførVedtaksbrev
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/journalføring/UtgåendeJournalføringService.kt#journalførDokument
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt#journalførDokument
+        locallyObservableResult:
+          success: caller observes the returned journalpostId only after the remote journalpost is reported ferdigstilt
+          failure: non-conflict RessursException propagates; HTTP 409 instead resolves the existing journalpostId by eksternReferanseId
+      - id: guardian-or-manual-distribution-task.persist
+        kind: TASK
+        taskType: distribuerVedtaksbrevTilVergeEllerManuellBrevMottaker
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+          - src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTilInstitusjonVergeEllerManuellBrevMottakerTask.kt#opprettDistribuerVedtaksbrevTilInstitusjonVergeEllerManuellBrevMottakerTask
+        taskTypeAssertion:
+          expression: 'const val TASK_STEP_TYPE = "distribuerVedtaksbrevTilVergeEllerManuellBrevMottaker"'
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerVedtaksbrevTilInstitusjonVergeEllerManuellBrevMottakerTask.kt:45
+        locallyObservableResult:
+          success: task repository persists one guardian/manual distribution task for that returned journalpostId
+          failure: task persistence exception rolls back local task writes but cannot roll back already-created remote journalposts
+      - id: applicant-distribution-task.persist
+        kind: TASK
+        taskType: distribuerDokument
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt#lagTaskForÅDistribuereVedtaksbrev
+          - src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt#opprettDistribuerDokumentTask
+        taskTypeAssertion:
+          expression: 'const val TASK_STEP_TYPE = "distribuerDokument"'
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/DistribuerDokumentTask.kt:69
+        locallyObservableResult:
+          success: task repository persists one applicant distribution task carrying the returned journalpostId
+          failure: task persistence exception propagates after the remote journal phase has completed
+    sequence:
+      - order: 1
+        effectRef: joark.journal-document
+        cardinality: once per recipient in first complete loop
+      - order: 2
+        effectRef: guardian-or-manual-distribution-task.persist
+        cardinality: once per matching entry in second loop after all journals
+      - order: 3
+        effectRef: applicant-distribution-task.persist
+        cardinality: once per applicant entry in second loop after all journals
+    assembly:
+      behaviorTargets:
+        journal-decision-letter: [reject-invalid-institution-case, applicant-only, configured-recipients-loop, institution-plus-optional-guardian, journal-conflict-recovered, journal-technical-failure, remote-journals-succeeded-local-task-save-failed]
+      requiredScenarioPartitions:
+        - id: reject-invalid-institution-case
+          outcome: TECHNICAL_FAILURE
+          branchRefs: [invalid-institution-case]
+          effectRefs: []
+        - id: applicant-only
+          outcome: SUCCESS
+          branchRefs: [applicant-fallback-recipient, first-loop-journal-per-recipient, second-loop-applicant-task]
+          effectRefs: [joark.journal-document, applicant-distribution-task.persist]
+        - id: configured-recipients-loop
+          outcome: SUCCESS
+          branchRefs: [configured-letter-recipients, first-loop-journal-per-recipient, second-loop-manual-or-guardian-task]
+          effectRefs: [joark.journal-document, guardian-or-manual-distribution-task.persist]
+        - id: institution-plus-optional-guardian
+          outcome: SUCCESS
+          branchRefs: [institution-recipient, optional-institution-guardian, first-loop-journal-per-recipient, second-loop-manual-or-guardian-task]
+          effectRefs: [joark.journal-document, guardian-or-manual-distribution-task.persist]
+        - id: journal-conflict-recovered
+          outcome: RECOVERED
+          branchRefs: [journal-409-recovery]
+          effectRefs: [joark.journal-document]
+        - id: journal-technical-failure
+          outcome: TECHNICAL_FAILURE
+          branchRefs: [journal-other-exception]
+          effectRefs: [joark.journal-document]
+        - id: remote-journals-succeeded-local-task-save-failed
+          outcome: PARTIAL_FAILURE
+          branchRefs: [later-local-failure-after-remote-journal]
+          effectRefs: [joark.journal-document, guardian-or-manual-distribution-task.persist, applicant-distribution-task.persist]
+    unresolved: []
+
+  - id: sfc.finalize-treatment.result-branches
+    behaviorCandidateRef: finalize-treatment
+    status: SOURCE_VERIFIED
+    scope: FerdigstillBehandlingTask through finalization validation, benefit dates, case status, active-instance switching, and step completion.
+    reviewFindingDisposition: CONFIRMED
+    operationRoots:
+      - kind: TASK_DO
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+    callPaths:
+      - id: finalize-task-to-step
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#doTask
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterFerdigstillBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+    branches:
+      - id: invalid-status-refusal
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (behandling.status !== BehandlingStatus.IVERKSETTER_VEDTAK && !erHenlagt)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt:38
+        outcome: TECHNICAL_FAILURE
+      - id: implemented-non-rejected
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (behandling.status == BehandlingStatus.IVERKSETTER_VEDTAK && behandling.resultat != Behandlingsresultat.AVSLÅTT)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt:47
+        outcome: SUCCESS
+      - id: shelved-or-rejected
+        sourceCondition:
+          kind: ELSE
+          expression: "else { // Dette betyr henleggelse."
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt:49
+        outcome: SUCCESS
+      - id: zero-payment-benefit-dates
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (skalOppdatereStønadFomOgTomForIverksatteBehandlingerIkkeSendtTilOppdrag(tilkjentYtelse))"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt:69
+        outcome: SUCCESS
+      - id: running-benefit-case
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (erLøpende)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt:75
+        outcome: SUCCESS
+      - id: ended-benefit-case
+        sourceCondition:
+          kind: ELSE
+          expression: "else {"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt:77-79
+        outcome: SUCCESS
+    effects:
+      - id: benefit-period.derive
+        kind: MUTATION
+        aggregateRef: TilkjentYtelse
+        instanceRef: currentAwardedBenefit
+        stateDimension: stønadFomOgTom
+        valueFlow:
+          sourceBeforeExpression: "tilkjentYtelse.stønadFom == null && tilkjentYtelse.stønadTom == null"
+          sourceAfterExpression: "tilkjentYtelse.stønadTom = tilkjentYtelse.andelerTilkjentYtelse.maxOfOrNull { it.stønadTom }"
+        mechanism: JPA_DIRTY_CHECKING
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#skalOppdatereStønadFomOgTomForIverksatteBehandlingerIkkeSendtTilOppdrag
+      - id: case.status.running
+        kind: MUTATION
+        aggregateRef: Fagsak
+        instanceRef: currentCase
+        stateDimension: status
+        valueFlow:
+          sourceBeforeExpression: fagsak.status
+          sourceAfterExpression: FagsakStatus.LØPENDE
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+      - id: case.status.ended
+        kind: MUTATION
+        aggregateRef: Fagsak
+        instanceRef: currentCase
+        stateDimension: status
+        valueFlow:
+          sourceBeforeExpression: fagsak.status
+          sourceAfterExpression: FagsakStatus.AVSLUTTET
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt#oppdaterStatus
+      - id: shelved-treatment.deactivate
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: shelvedTreatment
+        stateDimension: active
+        stateBefore: true
+        stateAfter: false
+        mechanism: JPA_DIRTY_CHECKING
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+      - id: previous-decided-treatment.reactivate
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: previousDecidedTreatment
+        stateDimension: active
+        stateBefore: false
+        stateAfter: true
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+      - id: treatment.status.finalize
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: status
+        valueFlow:
+          sourceBeforeExpression: behandling.status
+          sourceAfterExpression: BehandlingStatus.AVSLUTTET
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#oppdaterStatusPåBehandling
+      - id: treatment-step.finish
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: steg
+        stateBefore: FERDIGSTILLE_BEHANDLING
+        stateAfter: BEHANDLING_AVSLUTTET
+        mechanism: PERSISTENT_COLLECTION_CHANGE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterSteg
+    sequence:
+      - order: 1
+        effectRef: benefit-period.derive
+        when: zero-payment-benefit-dates
+      - order: 2
+        effectRef: case.status.running
+        when: running-benefit-case
+      - order: 3
+        effectRef: case.status.ended
+        when: ended-benefit-case or single shelved treatment
+      - order: 4
+        effectRef: shelved-treatment.deactivate
+        when: shelved-or-rejected
+      - order: 5
+        effectRef: previous-decided-treatment.reactivate
+        when: previous decided treatment exists
+      - order: 6
+        effectRef: treatment.status.finalize
+      - order: 7
+        effectRef: treatment-step.finish
+    assembly:
+      behaviorTargets:
+        finalize-treatment: [reject-invalid-finalization-status, finalize-running-benefit, finalize-ended-benefit, finalize-zero-payment-and-derive-period, finalize-shelved-with-previous-treatment]
+      requiredScenarioPartitions:
+        - id: reject-invalid-finalization-status
+          outcome: TECHNICAL_FAILURE
+          branchRefs: [invalid-status-refusal]
+          effectRefs: []
+        - id: finalize-running-benefit
+          outcome: SUCCESS
+          branchRefs: [implemented-non-rejected, running-benefit-case]
+          effectRefs: [case.status.running, treatment.status.finalize, treatment-step.finish]
+        - id: finalize-ended-benefit
+          outcome: SUCCESS
+          branchRefs: [implemented-non-rejected, ended-benefit-case]
+          effectRefs: [case.status.ended, treatment.status.finalize, treatment-step.finish]
+        - id: finalize-zero-payment-and-derive-period
+          outcome: SUCCESS
+          branchRefs: [implemented-non-rejected, zero-payment-benefit-dates]
+          effectRefs: [benefit-period.derive, treatment.status.finalize, treatment-step.finish]
+        - id: finalize-shelved-with-previous-treatment
+          outcome: SUCCESS
+          branchRefs: [shelved-or-rejected]
+          effectRefs: [shelved-treatment.deactivate, previous-decided-treatment.reactivate, treatment.status.finalize, treatment-step.finish]
+    unresolved: []
+
+  - id: sfc.shelve-treatment.task-and-step
+    behaviorCandidateRef: shelve-treatment
+    status: SOURCE_VERIFIED
+    scope: HenleggBehandlingTask early returns, reason-specific effects, per-task handling, migration cleanup, and synchronous finalization.
+    reviewFindingDisposition: CONFIRMED
+    operationRoots:
+      - kind: TASK_DO
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/task/HenleggBehandlingTask.kt#doTask
+    callPaths:
+      - id: task-to-shelve-and-finalize
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/task/HenleggBehandlingTask.kt#doTask
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterHenleggBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+    branches:
+      - id: already-ended-early-return
+        sourceCondition:
+          kind: EARLY_RETURN
+          expression: "if (behandling.status == BehandlingStatus.AVSLUTTET)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/HenleggBehandlingTask.kt:37
+        outcome: NO_OP
+      - id: optional-task-deadline-validation
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (henleggBehandlingTaskDTO.validerOppgavefristErEtterDato != null)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/HenleggBehandlingTask.kt:42
+        outcome: SUCCESS
+      - id: deadline-not-after-early-return
+        sourceCondition:
+          kind: EARLY_RETURN
+          expression: "if (!LocalDate.parse(frist).isAfter(henleggBehandlingTaskDTO.validerOppgavefristErEtterDato))"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/task/HenleggBehandlingTask.kt:49
+        outcome: NO_OP
+      - id: withdrawn-application-letter
+        sourceCondition:
+          kind: PREDICATE
+          expression: "if (data.årsak == HenleggÅrsak.SØKNAD_TRUKKET)"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt:37
+        outcome: SUCCESS
+      - id: rate-change-technical-maintenance-task-partition
+        sourceCondition:
+          kind: PREDICATE
+          expression: "data.årsak == HenleggÅrsak.TEKNISK_VEDLIKEHOLD && data.begrunnelse == SATSENDRING"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt:52
+        outcome: SUCCESS
+      - id: ordinary-task-finish-loop
+        sourceCondition:
+          kind: LOOP
+          expression: "oppgaverSomSkalFerdigstilles.forEach"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt:60
+        outcome: SUCCESS
+      - id: technical-task-unlink-loop
+        sourceCondition:
+          kind: LOOP
+          expression: "oppgaverTekniskVedlikeholdPgaSatsendring.forEach"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt:64
+        outcome: SUCCESS
+    effects:
+      - id: withdrawn-letter.send
+        kind: INTERACTION
+        targetServiceRef: document-and-distribution-chain
+        operation: send manual HENLEGGE_TRUKKET_SØKNAD letter
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt#sendManueltBrev
+        locallyObservableResult:
+          success: manual withdrawn-application letter workflow returns before shelving continues
+          failure: letter generation/journal/distribution exception propagates before treatment result is changed
+      - id: gosys-task.finish
+        kind: INTERACTION
+        targetServiceRef: familie-integrasjoner/oppgave
+        operation: finish each non-exempt open task
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+          - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#ferdigstillOppgaver
+        locallyObservableResult:
+          success: each task is remotely finished or already terminal and its DbOppgave is flushed as finished
+          failure: failure for one task is wrapped with its gsakId and propagates after earlier remote completions
+      - id: treatment.result.shelved
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: resultat
+        valueFlow:
+          sourceBeforeExpression: behandling.resultat
+          sourceAfterExpression: data.årsak.tilBehandlingsresultat()
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+      - id: treatment.shelve-step.add
+        kind: MUTATION
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: steg
+        valueFlow:
+          sourceBeforeExpression: "behandlingStegTilstand.filter { it.behandlingSteg == StegType.FERDIGSTILLE_BEHANDLING }"
+          sourceAfterExpression: leggTilStegOmDetIkkeFinnesFraFør(StegType.HENLEGG_BEHANDLING)
+        mechanism: PERSISTENT_COLLECTION_CHANGE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/HenleggBehandling.kt#utførStegOgAngiNeste
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/domene/Behandling.kt#leggTilHenleggStegOmDetIkkeFinnesFraFør
+      - id: migration-info.delete-if-present
+        kind: MUTATION
+        aggregateRef: BehandlingMigreringsinfo
+        instanceRef: currentTreatmentMigrationInfo
+        stateDimension: persistenceLifecycle
+        stateBefore: PERSISTED
+        stateAfter: DELETED
+        mechanism: REPOSITORY_DELETE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingService.kt#deleteMigreringsdatoVedHenleggelse
+      - id: finalization.invoke
+        kind: RETURN
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt#håndterHenleggBehandling
+    sequence:
+      - order: 1
+        effectRef: withdrawn-letter.send
+        when: withdrawn-application-letter
+      - order: 2
+        effectRef: gosys-task.finish
+        cardinality: per non-exempt task type
+      - order: 3
+        effectRef: treatment.result.shelved
+      - order: 4
+        effectRef: treatment.shelve-step.add
+      - order: 5
+        effectRef: migration-info.delete-if-present
+      - order: 6
+        effectRef: finalization.invoke
+    assembly:
+      behaviorTargets:
+        shelve-treatment: [already-ended, deadline-validation-passes, deadline-validation-stops, withdrawn-application, technical-maintenance-rate-change, other-reason-finish-task-loop]
+      requiredScenarioPartitions:
+        - id: already-ended
+          outcome: NO_OP
+          branchRefs: [already-ended-early-return]
+          effectRefs: []
+        - id: deadline-validation-passes
+          outcome: SUCCESS
+          branchRefs: [optional-task-deadline-validation]
+          effectRefs: [treatment.result.shelved, treatment.shelve-step.add, migration-info.delete-if-present, finalization.invoke]
+        - id: deadline-validation-stops
+          outcome: NO_OP
+          branchRefs: [deadline-not-after-early-return]
+          effectRefs: []
+        - id: withdrawn-application
+          outcome: SUCCESS
+          branchRefs: [withdrawn-application-letter, ordinary-task-finish-loop]
+          effectRefs: [withdrawn-letter.send, gosys-task.finish, treatment.result.shelved, treatment.shelve-step.add, migration-info.delete-if-present, finalization.invoke]
+        - id: technical-maintenance-rate-change
+          outcome: SUCCESS
+          branchRefs: [rate-change-technical-maintenance-task-partition, technical-task-unlink-loop]
+          effectRefs: [treatment.result.shelved, treatment.shelve-step.add, migration-info.delete-if-present, finalization.invoke]
+        - id: other-reason-finish-task-loop
+          outcome: SUCCESS
+          branchRefs: [ordinary-task-finish-loop]
+          effectRefs: [gosys-task.finish, treatment.result.shelved, treatment.shelve-step.add, migration-info.delete-if-present, finalization.invoke]
+    unresolved: []
+
+  - id: sfc.corrected-record.optional-previous-instance
+    behaviorCandidateRef: corrected-payment-and-decision-save-deactivate
+    status: SOURCE_VERIFIED
+    scope: Save and deactivate operations for corrected decision and corrected back payment, including absent-old-instance paths.
+    reviewFindingDisposition: CONFIRMED
+    operationRoots:
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#opprettKorrigertVedtakPåBehandling
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#settKorrigertVedtakTilInaktivPåBehandling
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+      - kind: HTTP
+        role: PRIMARY
+        evidence: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#settKorrigertEtterbetalingTilInaktivPåBehandling
+    callPaths:
+      - id: save-corrected-decision
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#opprettKorrigertVedtakPåBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+      - id: deactivate-corrected-decision
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#settKorrigertVedtakTilInaktivPåBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#settKorrigertVedtakPåBehandlingTilInaktiv
+      - id: save-corrected-payment
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+      - id: deactivate-corrected-payment
+        kind: ENTRYPOINT
+        nodes:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#settKorrigertEtterbetalingTilInaktivPåBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#settKorrigeringPåBehandlingTilInaktiv
+    branches:
+      - id: previous-decision-present
+        sourceCondition:
+          kind: PREDICATE
+          expression: "finnAktivtKorrigertVedtakPåBehandling(behandling.id)?.let"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt:21
+        outcome: SUCCESS
+      - id: previous-decision-absent
+        sourceCondition:
+          kind: EARLY_RETURN
+          expression: "finnAktivtKorrigertVedtakPåBehandling(behandling.id)?.apply"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt:32
+        outcome: NO_OP
+      - id: previous-payment-present
+        sourceCondition:
+          kind: PREDICATE
+          expression: "finnAktivtKorrigeringPåBehandling(behandling.id)?.let"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt:24
+        outcome: SUCCESS
+      - id: previous-payment-absent
+        sourceCondition:
+          kind: EARLY_RETURN
+          expression: "finnAktivtKorrigeringPåBehandling(behandling.id)?.apply"
+          sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt:35
+        outcome: NO_OP
+    effects:
+      - id: corrected-decision.previous.deactivate
+        kind: MUTATION
+        aggregateRef: KorrigertVedtak
+        instanceRef: previousActiveCorrectedDecision
+        stateDimension: active
+        stateBefore: true
+        stateAfter: false
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#settKorrigertVedtakPåBehandlingTilInaktiv
+      - id: corrected-decision.new.persist-active
+        kind: MUTATION
+        aggregateRef: KorrigertVedtak
+        instanceRef: newCorrectedDecision
+        stateDimension: activeLifecycle
+        stateBefore: NON_EXISTENT
+        stateAfter: ACTIVE
+        mechanism: CONSTRUCTOR_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt#opprettKorrigertVedtakPåBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#lagreKorrigertVedtak
+      - id: corrected-payment.previous.deactivate
+        kind: MUTATION
+        aggregateRef: KorrigertEtterbetaling
+        instanceRef: previousActiveCorrectedPayment
+        stateDimension: active
+        stateBefore: true
+        stateAfter: false
+        mechanism: FIELD_ASSIGNMENT_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#settKorrigeringPåBehandlingTilInaktiv
+      - id: corrected-payment.new.persist-active
+        kind: MUTATION
+        aggregateRef: KorrigertEtterbetaling
+        instanceRef: newCorrectedPayment
+        stateDimension: activeLifecycle
+        stateBefore: NON_EXISTENT
+        stateAfter: ACTIVE
+        mechanism: CONSTRUCTOR_AND_SAVE
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt#opprettKorrigertEtterbetalingPåBehandling
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#lagreKorrigertEtterbetaling
+      - id: corrected-record.absent-return-null
+        kind: RETURN
+        evidence:
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt#settKorrigertVedtakPåBehandlingTilInaktiv
+          - src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt#settKorrigeringPåBehandlingTilInaktiv
+    sequence:
+      - order: 1
+        effectRef: corrected-decision.previous.deactivate
+        when: previous-decision-present
+      - order: 2
+        effectRef: corrected-decision.new.persist-active
+        when: save corrected decision
+      - order: 3
+        effectRef: corrected-payment.previous.deactivate
+        when: previous-payment-present
+      - order: 4
+        effectRef: corrected-payment.new.persist-active
+        when: save corrected payment
+    assembly:
+      behaviorTargets:
+        save-corrected-decision: [save-decision-with-previous, save-decision-without-previous]
+        deactivate-corrected-decision: [deactivate-decision-present, deactivate-decision-absent]
+        save-corrected-back-payment: [save-payment-with-previous, save-payment-without-previous]
+        deactivate-corrected-back-payment: [deactivate-payment-present, deactivate-payment-absent]
+      requiredScenarioPartitions:
+        - id: save-decision-with-previous
+          outcome: SUCCESS
+          branchRefs: [previous-decision-present]
+          effectRefs: [corrected-decision.previous.deactivate, corrected-decision.new.persist-active]
+        - id: save-decision-without-previous
+          outcome: SUCCESS
+          branchRefs: [previous-decision-absent]
+          effectRefs: [corrected-decision.new.persist-active]
+        - id: deactivate-decision-present
+          outcome: SUCCESS
+          branchRefs: [previous-decision-present]
+          effectRefs: [corrected-decision.previous.deactivate]
+        - id: deactivate-decision-absent
+          outcome: NO_OP
+          branchRefs: [previous-decision-absent]
+          effectRefs: [corrected-record.absent-return-null]
+        - id: save-payment-with-previous
+          outcome: SUCCESS
+          branchRefs: [previous-payment-present]
+          effectRefs: [corrected-payment.previous.deactivate, corrected-payment.new.persist-active]
+        - id: save-payment-without-previous
+          outcome: SUCCESS
+          branchRefs: [previous-payment-absent]
+          effectRefs: [corrected-payment.new.persist-active]
+        - id: deactivate-payment-present
+          outcome: SUCCESS
+          branchRefs: [previous-payment-present]
+          effectRefs: [corrected-payment.previous.deactivate]
+        - id: deactivate-payment-absent
+          outcome: NO_OP
+          branchRefs: [previous-payment-absent]
+          effectRefs: [corrected-record.absent-return-null]
+    unresolved: []
+
+reviewFindingsNotAcceptedAsWritten:
+  - finding: Journal letter processing creates a distribution task immediately after journaling each recipient.
+    sourceVerdict: CONTRADICTED
+    sourceFacts:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:74-87 completes the journal loop and builds a map.
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/JournalførVedtaksbrev.kt:89 invokes a second method that loops over the completed map and persists tasks.
+    correctedFact: All recipient journals are attempted in the first loop; distribution tasks are created in a later second loop.
+  - finding: No-payment-period Oppdrag path is a complete behavior no-op.
+    sourceVerdict: REFINED
+    sourceFacts:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiService.kt:80-85 skips only the remote Oppdrag call.
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/IverksettMotOppdrag.kt:66-79 can still persist an Infotrygd task and returns the next step.
+    correctedFact: It is an Oppdrag-interaction no-op, not necessarily a local-state/task no-op.
+  - finding: Treatment-hold update has reachable deadline-only, reason-only, both-changed, and neither-changed paths.
+    sourceVerdict: CONTRADICTED_BY_CURRENT_DOMAIN
+    sourceFacts:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVent.kt:47-49 declares only AVVENTER_DOKUMENTASJON.
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:67-81 rejects equal deadline/reason and then assigns both request values.
+    correctedFact: With the current singleton reason domain, success requires a changed deadline; reason-only and both-changed partitions are unreachable from valid current source states.

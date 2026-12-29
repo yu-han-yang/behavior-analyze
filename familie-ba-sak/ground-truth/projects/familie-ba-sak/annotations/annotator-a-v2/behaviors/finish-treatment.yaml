@@ -1,0 +1,211 @@
+{
+  "schemaVersion": "2.0",
+  "behavior": {
+    "id": "gt.familie-ba-sak.finish-treatment",
+    "projectRef": "familie-ba-sak",
+    "name": "Finish treatment",
+    "goal": "Update case running status from entitlement and persist the treatment as AVSLUTTET.",
+    "trigger": {
+      "operationRef": "op.task-handler.ferdigstill-behandling-task.do-task",
+      "evidence": [
+        "src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#FerdigstillBehandlingTask.doTask"
+      ]
+    },
+    "scenarios": [
+      {
+        "id": "continuing-entitlement",
+        "kind": "MAIN",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "caseState": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "currentCase",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "treatment": "IVERKSETTER_VEDTAK",
+          "caseState": "OPPRETTET"
+        },
+        "steps": [
+          {
+            "id": "update-case-status",
+            "kind": "TRANSITION",
+            "stateRef": "caseState",
+            "stateMutationRef": "sm-fagsak-finish-to-lopende",
+            "from": "OPPRETTET",
+            "to": "LØPENDE",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus"
+            ]
+          },
+          {
+            "id": "publish-final-statistics",
+            "kind": "PUBLISH_EVENT",
+            "interactionRef": "oi-finish-treatment-stat-event",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "finish-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-finish-status",
+            "from": "IVERKSETTER_VEDTAK",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "AVSLUTTET",
+          "caseState": "LØPENDE"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "no-continuing-entitlement-new-case",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "caseState": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "currentCase",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "treatment": "IVERKSETTER_VEDTAK",
+          "caseState": "OPPRETTET"
+        },
+        "steps": [
+          {
+            "id": "update-case-status",
+            "kind": "TRANSITION",
+            "stateRef": "caseState",
+            "stateMutationRef": "sm-fagsak-finish-opprettet-to-avsluttet",
+            "from": "OPPRETTET",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus"
+            ]
+          },
+          {
+            "id": "publish-final-statistics",
+            "kind": "PUBLISH_EVENT",
+            "interactionRef": "oi-finish-treatment-stat-event",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "finish-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-finish-status",
+            "from": "IVERKSETTER_VEDTAK",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "AVSLUTTET",
+          "caseState": "AVSLUTTET"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+        ]
+      },
+      {
+        "id": "no-continuing-entitlement-running-case",
+        "kind": "ALTERNATIVE",
+        "stateBindings": {
+          "treatment": {
+            "aggregateRef": "Behandling",
+            "instanceRef": "currentTreatment",
+            "stateDimension": "status"
+          },
+          "caseState": {
+            "aggregateRef": "Fagsak",
+            "instanceRef": "currentCase",
+            "stateDimension": "status"
+          }
+        },
+        "initialState": {
+          "treatment": "IVERKSETTER_VEDTAK",
+          "caseState": "LØPENDE"
+        },
+        "steps": [
+          {
+            "id": "update-case-status",
+            "kind": "TRANSITION",
+            "stateRef": "caseState",
+            "stateMutationRef": "sm-fagsak-finish-lopende-to-avsluttet",
+            "from": "LØPENDE",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#oppdaterFagsakStatus"
+            ]
+          },
+          {
+            "id": "publish-final-statistics",
+            "kind": "PUBLISH_EVENT",
+            "interactionRef": "oi-finish-treatment-stat-event",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+            ]
+          },
+          {
+            "id": "finish-treatment",
+            "kind": "TRANSITION",
+            "stateRef": "treatment",
+            "stateMutationRef": "sm-behandling-finish-status",
+            "from": "IVERKSETTER_VEDTAK",
+            "to": "AVSLUTTET",
+            "evidence": [
+              "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+            ]
+          }
+        ],
+        "finalState": {
+          "treatment": "AVSLUTTET",
+          "caseState": "AVSLUTTET"
+        },
+        "outcome": {
+          "kind": "SUCCESS"
+        },
+        "evidence": [
+          "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/FerdigstillBehandling.kt#utførStegOgAngiNeste"
+        ]
+      }
+    ],
+    "evidence": [
+      "src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillBehandlingTask.kt#FerdigstillBehandlingTask.doTask"
+    ],
+    "review": {
+      "status": "VERIFIED",
+      "contaminationStatus": "CLEAN"
+    }
+  }
+}
+

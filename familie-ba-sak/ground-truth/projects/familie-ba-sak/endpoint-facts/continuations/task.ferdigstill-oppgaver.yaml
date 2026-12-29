@@ -1,0 +1,592 @@
+dslVersion: 0.2.2
+kind: Continuation
+id: task.ferdigstill-oppgaver
+purpose: Finish local outstanding tasks of one treatment and requested task type, reconciling terminal remote statuses
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillOppgaver.kt
+  handler: FerdigstillOppgaver
+  lines: &id001
+    start: 22
+    end: 28
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+trigger:
+  mechanism: Persisted Task -> AsyncTaskStep.doTask
+  activation: External engine actual commit/dispatch; source annotation alone not full retry algorithm
+  correlation: Task identity + invocation/attempt + actual serialized payload
+  constructor:
+    method: opprettTask(behandlingId,oppgavetype)
+    type: ferdigstillOppgaveTask
+    payload: JSON FerdigstillOppgaveDTO
+    properties: No explicit properties in constructor
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillOppgaver.kt
+      handler: FerdigstillOppgaver
+      lines:
+        start: 33
+        end: 43
+executionBoundary:
+  root: One worker invocation
+  http: Independent of scheduling HTTP
+  transaction: No worker annotation unless explicitly modeled; engine ambient UNKNOWN
+inputs:
+- id: task
+  location: BODY
+  name: task
+  pointer: ''
+  type: External Task(payload,metadata)
+  required: true
+  nullable: false
+  default:
+    kind: NONE
+  validation:
+  - rule: Source binding, no additional Bean Validation constraint declared
+    evidence: &id002
+    - path: src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillOppgaver.kt
+      handler: FerdigstillOppgaver
+      lines: *id001
+  semantics: Actual persisted task input
+  evidence: *id002
+outputs: &id005 []
+flow:
+- id: decode
+  kind: ACTION
+  action: COMPUTE
+  target: Decode FerdigstillOppgaveDTO(behandlingIdLong,oppgavetype); malformed payload propagates
+  with:
+    task:
+      ref: $continuation.inputs.task
+  evidence: *id002
+  result:
+    dto:
+      type: FerdigstillOppgaveDTO
+      nullable: false
+  onFailure:
+  - when: Actual exception from decode before the tasks collection is entered
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: NOT_EVALUATED
+        code: null
+        meaning: No task row visited
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: decode
+        exception: Actual source/library exception
+        reason: Payload decode or required treatment/query failed before loop
+        propagation: No worker source catch
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+- id: localTasks
+  kind: ACTION
+  action: READ
+  target: Require treatment by dto.behandlingId; query local tasks where erFerdigstilt=false AND treatment=this
+    AND type=dto.oppgavetype; no explicit caller-person/row remote-owner check
+  with:
+    dto:
+      ref: $steps.decode.result.dto
+  evidence: &id003
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+    handler: OppgaveService
+    lines:
+      start: 225
+      end: 252
+  result:
+    tasks:
+      type: List<DbOppgave>
+      nullable: false
+  sourceEvidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/domene/OppgaveRepository.kt
+    handler: OppgaveRepository
+    lines:
+      start: 15
+      end: 16
+  onFailure:
+  - when: Required BehandlingHentOgPersisterService.hent throws source Feil because behandlingId has no record
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: BUSINESS_FAILURE
+        code: null
+        meaning: Required treatment does not exist; no task row visited
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: localTasks
+        exception: Feil
+        reason: Required treatment missing before task query
+        propagation: No worker source catch
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+  - when: Repository query throws after required treatment read succeeded
+    handling: PROPAGATE
+    handlerEvidence: []
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: NOT_EVALUATED
+        code: null
+        meaning: No task row visited
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: TECHNICAL
+        step: localTasks
+        exception: Actual source/library exception
+        reason: Actual repository query failure before task loop
+        propagation: No worker source catch
+      effectDisposition: []
+    control:
+      kind: PROPAGATE_FAILURE
+- id: tasks
+  kind: LOOP
+  over:
+    ref: $steps.localTasks.result.tasks
+  item: dbTask
+  index: index
+  mode: SEQUENTIAL
+  body:
+  - id: readRemote
+    kind: ACTION
+    action: SYNC_CALL
+    target: Parse db.gsakId.toLong then IntegrasjonClient.finnOppgaveMedId GET /oppgave/{id}; kallEksternTjenesteRessurs
+      getDataOrThrow; no retry annotation
+    with: &id004
+      db:
+        ref: $loop.tasks.item
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+      handler: IntegrasjonClient
+      lines:
+        start: 315
+        end: 326
+    result:
+      remote:
+        type: Oppgave
+        nullable: false
+    externalEffects:
+    - id: getRemote
+      target: familie-integrasjoner /oppgave/{id}
+      action: GET
+      when: Each selected local task row
+      evidence: *id003
+  - id: alreadyTerminal
+    kind: DECISION
+    condition:
+      predicate: remote.status FERDIGSTILT || FEILREGISTRERT
+      args:
+      - ref: $steps.readRemote.result.remote
+      evidence: *id003
+    then:
+    - id: markTerminal
+      kind: ACTION
+      action: WRITE
+      target: 'Set selected DbOppgave.erFerdigstilt=true; OppgaveRepository.saveAndFlush; no own service transaction
+        annotation, repository transaction may join engine ambient; DbOppgave @PreUpdate registers RollestyringMotDatabase.kontrollerSkrivetilgang:
+        highest role must be >= SAKSBEHANDLER; rejection is RolleTilgangskontrollFeil. Actual callback/proxy activation
+        remains DEPENDENCY_RUNTIME.'
+      with: *id004
+      evidence: *id003
+      localEffects:
+      - id: markTerminalEffect
+        target: OPPGAVE
+        action: UPDATE_FINISHED_TRUE
+        when: Selected branch reached after prior remote query/update
+        evidence: *id003
+        phase: FLUSHED_NOT_PROOF_OF_ENCLOSING_COMMIT
+      sourceEvidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+        handler: kontrollerSkrivetilgang / harSkrivetilgang
+        lines:
+          start: 19
+          end: 34
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/domene/DbOppgave.kt
+        handler: DbOppgave
+        lines:
+          start: 20
+          end: 45
+    else:
+    - id: remoteThenLocalTry
+      kind: ACTION
+      action: SYNC_CALL
+      target: Source try only remote PATCH plus local mark/saveAndFlush; GET+toLong before try
+      with: {}
+      evidence: *id003
+      flow:
+      - id: patchRemote
+        kind: ACTION
+        action: SYNC_CALL
+        target: IntegrasjonClient.ferdigstillOppgave -> PATCH /oppgave/{id}/ferdigstill body empty via kallEksternTjenesteUtenRespons;
+          response discarded
+        with: *id004
+        evidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+          handler: IntegrasjonClient
+          lines:
+            start: 181
+            end: 191
+        externalEffects:
+        - id: patchEffect
+          target: familie-integrasjoner /oppgave/{id}/ferdigstill
+          action: PATCH
+          when: Remote status neither FERDIGSTILT nor FEILREGISTRERT
+          evidence: *id003
+          confirmation: 'Source kallEksternTjenesteUtenRespons does not call getDataOrThrow: normal PATCH return
+            establishes only transport return, not remote business completion; timeout may still have applied.'
+      - id: markAfterRemote
+        kind: ACTION
+        action: WRITE
+        target: 'Set selected DbOppgave.erFerdigstilt=true; OppgaveRepository.saveAndFlush; no own service transaction
+          annotation, repository transaction may join engine ambient; DbOppgave @PreUpdate registers RollestyringMotDatabase.kontrollerSkrivetilgang:
+          highest role must be >= SAKSBEHANDLER; rejection is RolleTilgangskontrollFeil. Actual callback/proxy activation
+          remains DEPENDENCY_RUNTIME.'
+        with: *id004
+        evidence: *id003
+        localEffects:
+        - id: markAfterRemoteEffect
+          target: OPPGAVE
+          action: UPDATE_FINISHED_TRUE
+          when: Selected branch reached after prior remote query/update
+          evidence: *id003
+          phase: FLUSHED_NOT_PROOF_OF_ENCLOSING_COMMIT
+        sourceEvidence:
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/RollestyringMotDatabase.kt
+          handler: kontrollerSkrivetilgang / harSkrivetilgang
+          lines:
+            start: 19
+            end: 34
+        - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/domene/DbOppgave.kt
+          handler: DbOppgave
+          lines:
+            start: 20
+            end: 45
+      onFailure:
+      - when: Exception from PATCH or local saveAndFlush
+        handling: SOURCE_CATCH
+        handlerEvidence: *id003
+        result:
+          http: &id013
+            status: NOT_APPLICABLE
+            bodyPresent: NOT_APPLICABLE
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: New Feil(cause=original) propagates; earlier row effects depend actual scopes, remote may remain
+          background:
+            status: FAILED
+            continuationRefs: *id005
+          failures:
+          - kind: BUSINESS
+            reason: Current local save write-role guard rejected; actual source Feil retains this exception as cause
+            step: remoteThenLocalTry
+            exception: Feil wrapping Exception
+            propagation: PROPAGATE
+            evidence:
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+              handler: OppgaveService
+              lines:
+                start: 225
+                end: 252
+            when: Caught exception is RolleTilgangskontrollFeil
+          - kind: TECHNICAL
+            reason: Actual current PATCH or local saveAndFlush exception is retained as Feil.cause; no second independent
+              failure is fabricated.
+            step: remoteThenLocalTry
+            exception: Feil wrapping Exception
+            propagation: PROPAGATE
+            evidence: *id003
+            when: Caught exception is not RolleTilgangskontrollFeil
+          effectDisposition: &id012
+          - effectRef: &id006
+              definitionRef: task.ferdigstill-oppgaver
+              effectId: getRemote
+              iterations: &id008
+              - loopId: tasks
+                index:
+                  ref: $quantifiers.i0
+              executionId: UNKNOWN
+            sourceStep: readRemote
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: &id007
+              forEach:
+              - variable: i0
+                loopId: tasks
+                domain: REACHED_ITERATIONS
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: NOT_EXECUTED
+            when:
+              predicate: Within this execution and selected iteration, producing step readRemote; original producing
+                condition remains authoritative; effect-producing operation was not reached/issued
+              args: *id005
+              evidence: *id003
+            reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+          - effectRef: *id006
+            sourceStep: readRemote
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: RETAINED
+            when:
+              predicate: Within this execution and selected iteration, producing step readRemote; original producing
+                condition remains authoritative; actual described remote effect acknowledged according to this source
+                client; mere HTTP transport success does not establish a different business effect
+              args: *id005
+              evidence: *id003
+            reason: Local transaction exit does not reverse confirmed remote operation
+          - effectRef: *id006
+            sourceStep: readRemote
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: UNKNOWN
+            when:
+              predicate: Within this execution and selected iteration, producing step readRemote; original producing
+                condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+                including timeout/current failure
+              args: *id005
+              evidence: *id003
+            reason: Do not infer remote nonapplication or compensation
+          - effectRef: &id009
+              definitionRef: task.ferdigstill-oppgaver
+              effectId: markTerminalEffect
+              iterations: *id008
+              executionId: UNKNOWN
+            sourceStep: markTerminal
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: NOT_EXECUTED
+            when:
+              predicate: Within this execution and selected iteration, producing step markTerminal; original producing
+                condition remains authoritative; effect-producing operation was not reached/issued
+              args: *id005
+              evidence: *id003
+            reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+          - effectRef: *id009
+            sourceStep: markTerminal
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: UNKNOWN
+            when:
+              predicate: Within this execution and selected iteration, producing step markTerminal; original producing
+                condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                in force
+              args: *id005
+              evidence: *id003
+            reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+              UNKNOWN is bounded to actual persistence context, not unread call chain.
+          - effectRef: &id010
+              definitionRef: task.ferdigstill-oppgaver
+              effectId: patchEffect
+              iterations: *id008
+              executionId: UNKNOWN
+            sourceStep: patchRemote
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: NOT_EXECUTED
+            when:
+              predicate: Within this execution and selected iteration, producing step patchRemote; original producing
+                condition remains authoritative; effect-producing operation was not reached/issued
+              args: *id005
+              evidence: *id003
+            reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+          - effectRef: *id010
+            sourceStep: patchRemote
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: RETAINED
+            when:
+              predicate: Within this execution and selected iteration, producing step patchRemote; original producing
+                condition remains authoritative; actual described remote effect acknowledged according to this source
+                client; mere HTTP transport success does not establish a different business effect
+              args: *id005
+              evidence: *id003
+            reason: Local transaction exit does not reverse confirmed remote operation
+          - effectRef: *id010
+            sourceStep: patchRemote
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: UNKNOWN
+            when:
+              predicate: Within this execution and selected iteration, producing step patchRemote; original producing
+                condition remains authoritative; request may have been issued but its described effect is unconfirmed,
+                including timeout/current failure
+              args: *id005
+              evidence: *id003
+            reason: Do not infer remote nonapplication or compensation
+          - effectRef: &id011
+              definitionRef: task.ferdigstill-oppgaver
+              effectId: markAfterRemoteEffect
+              iterations: *id008
+              executionId: UNKNOWN
+            sourceStep: markAfterRemote
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: NOT_EXECUTED
+            when:
+              predicate: Within this execution and selected iteration, producing step markAfterRemote; original
+                producing condition remains authoritative; effect-producing operation was not reached/issued
+              args: *id005
+              evidence: *id003
+            reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+          - effectRef: *id011
+            sourceStep: markAfterRemote
+            evidence: *id003
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing
+              transaction.
+            quantification: *id007
+            executionUnresolved: EFFECT_EXECUTION_ID
+            state: UNKNOWN
+            when:
+              predicate: Within this execution and selected iteration, producing step markAfterRemote; original
+                producing condition remains authoritative; local/Task effect was reached but its actual owning commit/rollback,
+                flush or engine persistence is not confirmed; source-specific transaction exit rules above remain
+                in force
+              args: *id005
+              evidence: *id003
+            reason: Source pending writes and task save are not observed commit; no synthetic rollback/compensation/retry.
+              UNKNOWN is bounded to actual persistence context, not unread call chain.
+        control:
+          kind: PROPAGATE_FAILURE
+    merge: Next sibling on normal branch completion
+  onEmpty:
+    flow: *id005
+    meaning: 'Empty input: no item effects'
+  exit:
+    normal: Exhaust collection then continue next sibling
+    early: Only explicitly modeled source control
+  onItemFailure:
+    handling: PROPAGATE
+    completed: Prior committed local/remote effects retained according actual scope
+    remaining: Not executed
+    result:
+      http:
+        status: NOT_APPLICABLE
+        bodyPresent: NOT_APPLICABLE
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: This invocation aborts at the current row; earlier remote effects and actual independently committed
+          rows are retained.
+      background:
+        status: FAILED
+        continuationRefs: []
+      failures:
+      - kind: BUSINESS
+        step: tasks
+        exception: RolleTilgangskontrollFeil directly or retained as source Feil.cause
+        reason: Registered DbOppgave write-role guard rejected current save; retain earlier effects
+        propagation: No outer source catch; stop forEach and propagate to independent task engine
+        when: Actual propagated exception or source Feil.cause is RolleTilgangskontrollFeil
+      - kind: TECHNICAL
+        step: tasks
+        exception: Actual propagated exception (NumberFormatException, remote exception, persistence callback/error,
+          or source Feil with original cause)
+        reason: Current row failed; GET and terminal-row save occur outside source try; only nonterminal PATCH/save
+          Exception is wrapped. Error is never matched by catch(Exception).
+        propagation: No outer source catch; stop forEach and propagate to independent task engine
+        when: Actual propagated exception/cause is not RolleTilgangskontrollFeil
+      effectDisposition: *id012
+  evidence: *id003
+  evaluation: Repository result materialized once before sequential forEach; source query has no ORDER BY, so no
+    stable business ordering is asserted.
+- id: done
+  kind: END
+  result:
+    http: *id013
+    business:
+      status: SUCCESS
+      code: null
+      meaning: Requested rows visited; no outstanding rows means no remote call or local write
+    background:
+      status: NOT_APPLICABLE
+      continuationRefs: *id005
+    failures: *id005
+    effectDisposition: *id012
+continuations: *id005
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-1-BADMIN-following-small-workers.yaml
+  effectInstanceEvidence: reviews/stage-1-effect-integration-repair.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-BADMIN-final.yaml
+    scope: Source batch extraction and root integration checked; runtime/wire limitations retained, no external
+      clearance
+unresolved:
+- id: DEPENDENCY_RUNTIME
+  question: Pinned dependency/framework proxy, serializer and task engine lifecycle unavailable
+  evidenceBoundary: All listed application source traced; build metadata absent in baseline
+  blocking: false
+  scope: Runtime semantics only, not unread application source
+  next: Resolve pinned runtime metadata
+  status: OPEN
+- id: EFFECT_EXECUTION_ID
+  question: Actual worker/poll attempt execution identity is not supplied in this source-only baseline
+  evidenceBoundary: Task/outbox logical IDs and source dispatch only; task engine runtime unavailable
+  blocking: false
+  scope: Current-execution selectors preserved; must bind real execution identity before comparing multiple worker
+    attempts. UNKNOWN does not merge retries.
+  next: Provide pinned task engine/runtime execution correlation
+  status: OPEN
+retry:
+  sourceMaxAntallFeil: 3
+  engineRetry: UNKNOWN

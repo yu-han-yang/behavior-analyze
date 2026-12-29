@@ -1,0 +1,124 @@
+schemaVersion: '2.3'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.planlegg-oppdatering-av-fagsakstatus
+  projectRef: familie-ba-sak
+  name: Planlegg oppdatering av fagsakstatus
+  goal: Persistere statusoppgave på leder eller i dev; ellers ikke endre tilstand.
+  triggers:
+  - operationRef: op.scheduled-job.fagsak-status-scheduler.oppdater-fagsak-statuser
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+  scenarios:
+  - id: leader-task
+    kind: MAIN
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: caseStatusUpdateTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: PERSISTED
+    steps:
+    - id: check-leader
+      kind: INTERACTION
+      interactionRef: oi-160
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+    - id: persist-task
+      kind: CREATE_TASK
+      interactionRef: oi-161
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+    - id: task-persisted
+      kind: TRANSITION
+      stateRef: task
+      stateMutationRef: sm-task-oppdater-fagsakstatus
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+  - id: not-leader
+    kind: ALTERNATIVE
+    stateBindings:
+      task:
+        aggregateRef: PersistentTask
+        instanceRef: caseStatusUpdateTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      task: NON_EXISTENT
+    finalState:
+      task: NON_EXISTENT
+    steps:
+    - id: check-leader
+      kind: INTERACTION
+      interactionRef: oi-160
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+    - id: skip-task
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+    outcome:
+      kind: SUCCESS
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+  branchCoverage:
+  - id: leader
+    condition: Poden har lederansvar eller tillatt lokalmiljø.
+    sourceCondition:
+      kind: PREDICATE
+      expression: LeaderClient.isLeader() == true || envService.erDev()
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt:25
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm-task-oppdater-fagsakstatus
+      interactionRefs:
+      - oi-160
+      - oi-161
+    disposition: SCENARIO
+    scenarioRefs:
+    - leader-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+  - id: not-leader
+    condition: Poden mangler lederansvar.
+    sourceCondition:
+      kind: ELSE
+      expression: false ->
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt:31
+    expectedInitialState:
+      task: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs:
+      - oi-160
+    disposition: SCENARIO
+    scenarioRefs:
+    - not-leader
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#FagsakStatusScheduler.oppdaterFagsakStatuser
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakStatusScheduler.kt#oppdaterFagsakStatuser
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN
+    reviewedBy: []
+    reviewEvidence: []

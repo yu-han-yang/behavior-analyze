@@ -1,0 +1,332 @@
+treeSha256: c24e3919cb6b7da297648d3abc8db9b249ba48e9b36c73c3818cbb9cb7a610fa
+order: operations 为 flow 深度优先的静态 CALL 清单，含互斥分支，实际执行以 scenarios 为准。
+candidates:
+  - id: access
+    goal: 登录并验证管理端访问权
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.login
+      - op.http.scheduler
+    reason: 使用本次表单登录返回的 accessToken 生成授权头，只用该头读取目标调度器。
+    evidence:
+      - formTest
+      - loginTest
+      - token
+      - bearer
+      - chain
+      - auth
+      - emLogin
+      - scheduler
+    support: HTTP_PATTERN
+  - id: start
+    goal: 首次启动并核对调度器
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.scheduler
+      - op.http.run
+      - op.http.scheduler
+    reason: 隔离的新调度器从未启动且未关闭。命令后核对同一 name 和 instanceId 已进入 RUNNING。
+    evidence:
+      - factory
+      - properties
+      - state
+      - run
+      - control
+      - controlTest
+      - activeTest
+      - httpRunTest
+    support: SERVICE_SEQUENCE
+  - id: maintenance
+    goal: 暂停并恢复调度
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.scheduler
+      - op.http.pause
+      - op.http.scheduler
+      - op.http.resume
+      - op.http.run
+      - op.http.scheduler
+    reason: 从 RUNNING 进入 PAUSED，核实同一实例后通过 resume 或等价 run 恢复。中途读回未证实时禁止下一条命令。
+    evidence:
+      - pause
+      - resume
+      - run
+      - control
+      - activeTest
+      - controlTest
+      - httpResumeTest
+      - httpPauseTest
+    support: SERVICE_SEQUENCE
+  - id: shutdown
+    goal: 关闭并确认终态
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.scheduler
+      - op.http.stop
+      - op.http.scheduler
+    reason: 独占且可销毁的运行或待机实例执行 shutdown(true)。读回同一身份，状态为 STOPPED 且 triggerKeys 显式为 null。
+    evidence:
+      - control
+      - stop
+      - state
+      - closedTest
+      - controlTest
+      - httpStopTest
+    support: SERVICE_SEQUENCE
+  - id: create
+    goal: 创建简单触发器并读回绑定
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.jobs
+      - op.http.create
+      - op.http.detail
+      - op.http.create
+      - op.http.detail
+    reason: 从目录选取唯一目标类或使用已验证的既有类名。按返回的默认组名称读回，核对生成的 JobKey、类和调度参数。
+    evidence:
+      - jobs
+      - scan
+      - packages
+      - sample
+      - schedule
+      - realCreate
+      - createTest
+      - getKey
+      - fetch
+      - projection
+      - simpleFields
+      - jobLookup
+    support: COMPOSED
+  - id: revise
+    goal: 调整既有触发器的重复计划
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.create
+      - op.http.detail
+      - op.http.update
+      - op.http.detail
+    reason: 以既有计划或新建夹具为起点，读出原 TriggerKey、JobKey 和类，再以不同的间隔和次数重排，独立读回同一关联和新配置。
+    evidence:
+      - servicePut
+      - putTest
+      - reschedule
+      - build
+      - projection
+      - jobLookup
+      - fetch
+      - simpleFields
+      - getKey
+    support: COMPOSED
+  - id: inspect
+    goal: 从跨组清单定位简单触发器
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.triggers
+      - op.http.detail
+    reason: 从清单中唯一选取 (DEFAULT, name)，仅在夹具已证明类型为 SimpleTrigger 时按名称下钻，核对作业归属与计划。
+    evidence:
+      - keys
+      - keyMap
+      - keysTest
+      - getKey
+      - fetch
+      - serviceRead
+      - projection
+    support: COMPOSED
+  - id: status
+    goal: 查看调度器状态
+    status: ACCEPTED
+    class: SINGLE
+    operations:
+      - op.http.scheduler
+    reason: 按隔离实例身份核对预置阶段和键集合。
+    evidence:
+      - scheduler
+      - state
+      - activeTest
+      - closedTest
+    support: SINGLE
+  - id: catalog
+    goal: 发现作业类
+    status: ACCEPTED
+    class: SINGLE
+    operations:
+      - op.http.jobs
+    reason: 按预置部署核对无序的合格类名清单，允许已知空目录。
+    evidence:
+      - jobs
+      - packages
+      - scan
+      - scanTest
+      - emEmpty
+    support: SINGLE
+  - id: inventory
+    goal: 列举触发器键
+    status: ACCEPTED
+    class: SINGLE
+    operations:
+      - op.http.triggers
+    reason: 按完整名称与组比较无序键集合，允许同名异组。
+    evidence:
+      - triggers
+      - keys
+      - keyMap
+      - keysTest
+    support: SINGLE
+  - id: snapshot
+    goal: 查看已知简单触发器
+    status: ACCEPTED
+    class: SINGLE
+    operations:
+      - op.http.detail
+    reason: 读取受控默认组触发器并检查已知 JobKey、类型和计划。
+    evidence:
+      - getKey
+      - fetch
+      - projection
+      - simpleFields
+      - missingTest
+      - detailTest
+    support: SINGLE
+  - id: restart
+    status: REJECTED
+    operations:
+      - op.http.stop
+      - op.http.run
+    reason: 同一调度器 shutdown 后不能通过 start 重新启动。新应用上下文是另一实例。
+    evidence:
+      - stop
+      - control
+      - controlTest
+      - closedTest
+  - id: assumeStopped
+    status: REJECTED
+    operations:
+      - op.http.scheduler
+      - op.http.run
+    reason: 仅见 STOPPED 无法判断是否已关闭。要求新鲜实例和可读取的键集合。
+    evidence:
+      - state
+      - closedTest
+      - emStopped
+  - id: resumeAsStart
+    status: MERGED
+    operations:
+      - op.http.resume
+      - op.http.scheduler
+    reason: 两入口同调 start，恢复作为 maintenance 的目标，run 作为替代调用。
+    evidence:
+      - run
+      - resume
+      - control
+  - id: knownClass
+    status: MERGED
+    operations:
+      - op.http.create
+      - op.http.detail
+    reason: 允许已知合法类直接提交。清单为空不等于类一定不可加载。
+    evidence:
+      - schedule
+      - scan
+      - emEmpty
+  - id: seedUpdate
+    status: MERGED
+    operations:
+      - op.http.create
+      - op.http.update
+    reason: 创建是可选准备，重排后仍须独立读回。
+    evidence:
+      - schedule
+      - reschedule
+      - putTest
+  - id: anyGroup
+    status: REJECTED
+    operations:
+      - op.http.triggers
+      - op.http.detail
+    reason: 按名称 GET 无 group 参数，不允许从异组键推断同一对象。
+    evidence:
+      - keys
+      - getKey
+  - id: changeClass
+    status: REJECTED
+    operations:
+      - op.http.update
+      - op.http.detail
+    reason: PUT 的 jobClass 须非空但未加载。不能用 PUT 更换原始作业。
+    evidence:
+      - input
+      - reschedule
+      - build
+  - id: guaranteedConflict
+    status: REJECTED
+    operations:
+      - op.http.create
+      - op.http.create
+    reason: 只有 ResourceConflictException 被显式映射 409，测试控制器抛出的异常不能推广到调度路径。
+    evidence:
+      - schedule
+      - conflict
+      - conflictTest
+  - id: forceStart
+    status: REJECTED
+    operations:
+      - op.http.run
+      - op.http.create
+    reason: 未启动即可注册触发器，不将 run 固定为前置步骤。
+    evidence:
+      - schedule
+      - realCreate
+      - factory
+  - id: runCount
+    status: PENDING
+    operations:
+      - op.http.create
+      - op.http.run
+      - op.http.detail
+    reason: 需要有界时钟、触发器保留期和实际 worker 观测。不能以提交成功或一次查询替代执行证明。
+    evidence:
+      - fire
+      - notify
+      - schedule
+      - simpleFields
+  - id: missingUpdate
+    status: PENDING
+    operations:
+      - op.http.update
+      - op.http.detail
+    reason: 未命中时忽略 null，不能假定返回 404、创建成功或必然为 500。
+    evidence:
+      - reschedule
+      - projection
+      - notFound
+  - id: hiddenWho
+    status: OUT_OF_SCOPE
+    operations:
+      - op.http.login
+      - op.http.who
+      - op.http.logout
+    reason: 管理 OpenAPI 未列出 whoami 和登出，单列入口。无撤销旧令牌的断言。
+    evidence:
+      - who
+      - logout
+      - out
+  - id: demo
+    status: OUT_OF_SCOPE
+    operations:
+      - op.http.health
+      - op.http.invalidate
+      - op.http.refresh
+    reason: 演示辅助操作与管理接口分组不同。
+    evidence:
+      - health
+      - invalidate
+      - refresh
+      - apiGroup

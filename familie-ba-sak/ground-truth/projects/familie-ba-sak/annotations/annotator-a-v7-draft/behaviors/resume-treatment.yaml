@@ -1,0 +1,81 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: IN_PROGRESS
+releaseStatus: ANNOTATOR_A_V7_DRAFT_PENDING_INDEPENDENT_REVIEW
+behavior:
+  id: gt.familie-ba-sak.resume-treatment
+  projectRef: familie-ba-sak
+  name: Gjenoppta behandling
+  goal: Deaktivere venteregistreringen og flytte behandlingen tilbake til UTREDES.
+  effectScope: LOCAL_STATE
+  triggers:
+  - operationRef: op.http.sett-pa-vent-controller.gjenoppta-behandling
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#gjenopptaBehandling
+  scenarios:
+  - id: source-proven-main
+    kind: MAIN
+    stateBindings:
+      state1:
+        aggregateRef: SettPåVent
+        instanceRef: currentHold
+        stateDimension: activeStatus
+      state2:
+        aggregateRef: Behandling
+        instanceRef: currentTreatment
+        stateDimension: status
+    initialState: &id001
+      state1: ACTIVE
+      state2: SATT_PÅ_VENT
+    steps:
+    - id: transition-1
+      kind: TRANSITION
+      stateRef: state1
+      stateMutationRef: sm-hold-deactivated
+      from: ACTIVE
+      to: INACTIVE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+    - id: transition-2
+      kind: TRANSITION
+      stateRef: state2
+      stateMutationRef: sm-treatment-resumed
+      from: SATT_PÅ_VENT
+      to: UTREDES
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+    finalState:
+      state1: INACTIVE
+      state2: UTREDES
+    outcome:
+      kind: SUCCESS
+      commitDisposition: COMMITTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  branchCoverage:
+  - id: source-proven-main
+    condition: Kildebevist hovedgren
+    sourceCondition:
+      kind: UNCONDITIONAL
+      expression: aktivSettPåVent.aktiv = false
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt:107
+    expectedInitialState: *id001
+    effectRefs:
+      stateMutationRefs:
+      - sm-hold-deactivated
+      - sm-treatment-resumed
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - source-proven-main
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt#gjenopptaBehandling
+  - src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt#gjenopptaBehandling
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

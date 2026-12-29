@@ -1,0 +1,1259 @@
+kind: SourceAudit
+id: stage-2-response-transaction-audit
+stage: 2
+date: '2026-10-24'
+timezone: Asia/Shanghai
+status: FINDINGS_RECORDED
+externalReview: {status: NOT_REQUESTED, evidence: null}
+scope:
+  sharedResponseAuditRef: reviews/stage-2-shared-response-audit.yaml
+  authorizationRef: reviews/stage-2-authorization.md
+  editedFiles: [reviews/stage-2-response-transaction-audit.yaml]
+  staticSourceOnly: true
+  businessExecution: false
+  originalAuditDefinitionsBatchProgressEdited: false
+  purpose: All HTTP response call sites plus transaction-entry and self-call evidence for partition owners.
+  limitation: Auxiliary source audit, not complete Endpoint extraction or a stage/definition approval.
+baseline:
+  gitRevision: 07df01fce9192507bb9114e052e086fd794a44dc
+  sourceTreeDigestAlgorithm: SHA256 of newline-joined sorted relative-path=SHA256(file-bytes), no trailing newline
+  sourceFiles: 1532
+  sourceTreeSha256: 67a92c5eab5ee764d8d0f0ae7605e6f38bc9e97691f130bec93d8b03283b2986
+  protectedSharedAuditSha256AtRead: 6bbbb2aa44c9904b9d77564ce2c0431df60a2183f7f432a28a02d2168d07b498
+coverage:
+  searchRoot: src/main/kotlin
+  directHttpControllerGroups: 20
+  directResponseCallSites: 48
+  additionalIndirectHttpControllerGroups: 1
+  additionalIndirectHttpCallSites: 1
+  indirectSourceBridgeCallSites: 1
+  explicitRequiresNewDeclarations: 13
+  explicitPropagationRequiredTokenMatches: 0
+  requiredClassification: Default of the actually imported Spring or Jakarta Transactional annotation, not an explicit propagation argument in these entry methods.
+  notCoveredByCompletionClaim: Full deeper callback/repository/provider implementations, runtime manager selection, actual SQL commit, and owners' complete DSL.
+findings:
+- id: NO_DECLARED_CONTROLLER_TRANSACTION
+  fact: All 20 directly calling Controller files have zero Transactional annotations, including class and HTTP methods. Response is called through an injected service field after earlier calls return.
+  implication: No source-declared controller transaction groups mutation and response. This does not prove that an ambient transaction or runtime interceptor is absent.
+  ownerAction: Keep separately reached service boundaries; do not wrap the whole HTTP flow in an invented transaction or claim unconditional prior commits.
+  evidence: Grouped directHttpCalls source ranges and complete-file annotation scans below.
+- id: INJECTED_ENTRY_AND_SELF_CALL_DIFFER
+  fact: HTTP Controller -> injected annotated service is a candidate proxy entry. Same instance unqualified calls inside service bodies are self-calls, not additional proxy entries in Spring proxy mode.
+  implication: A method annotation alone does not create another transaction for a self-call; self-call execution participates in the active entry transaction when there is one.
+  ownerAction: Preserve actual injected boundary, then use nested ACTION.flow for self-call internals. Do not add independent commit points for every annotated method encountered.
+  runtimeUnknown: Proxy activation, interception mode, manager, ambient transaction and flush outcome remain unobserved.
+- id: REQUIRED_NORMAL_BODY_RETURN_IS_NOT_ALWAYS_COMMIT
+  fact: Default REQUIRED entry joins an ambient transaction or starts one if none exists. Source save/saveAndFlush/managed mutation is not a commit observation.
+  implication: A target-method body may return and proxy commit may still fail. When an active proxy starts its own transaction and returns successfully to Controller after transaction completion, its successful commit is independent of a later response exception.
+  ownerAction: Describe the conditional independently committed case and UNKNOWN runtime case separately; preserve earlier remote acknowledgements independently of local rollback.
+- id: UNANNOTATED_SCHEMA_WRAPPERS
+  fact: Valutakurs update/delete and UtenlandskPeriodebeløp update/delete are unannotated methods; their schema helper is instantiated with a constructor and has no transaction annotation. Competence update/delete are annotated.
+  implication: Cannot assign all four unannotated mutation flows a single service transaction or infer that they committed as one unit. Repository calls and subscriber entries may have their own boundaries or participate in ambient scope.
+  ownerAction: Expand deleteAll, saveAll and conditional subscriber loop and record repository transaction semantics as runtime/dependency boundary where not confirmed.
+- id: MUTATIONS_WITHOUT_EXPLICIT_SAVE
+  fact: Correction-deactivation methods mutate managed aktiv and create log entries; manual death registration mutates person.dødsfall; adding small-child supplement mutates the benefit share collection.
+  implication: Lack of an explicit entity save does not establish no effect. Dirty checking/cascade/flush/transaction state determines persistence.
+  ownerAction: Attach local mutations at their actual statements with owning transaction and PENDING_COMMIT/UNKNOWN; do not infer COMMITTED from method names.
+- id: RESPONSE_READS_HAVE_THEIR_OWN_ENTRIES
+  fact: Changed-payment read is default REQUIRED at response lines 95-96; later share-oriented read is default REQUIRED called through VedtaksperiodeService at constructor argument line 125. Response service itself has no transaction annotation.
+  implication: Without ambient transaction these are two distinct proxy transactions, not one shared transaction. With ambient transaction both may participate. Later payment detail mapping occurs after the share-read call returns.
+  ownerAction: Keep the two method entries distinct and locate propagation before constructor/detail failure advice.
+- id: CATCH_DOES_NOT_RESET_FAILURE_OR_EFFECTS
+  fact: Two response validation wrappers catch only FunksjonellFeil, return copy(andeler=[]), and continue. Technical exception in the second wrapper or a later item escapes.
+  implication: In-memory link clearing is not a relationship write, rollback, compensation or commit marker. Earlier caught failures and earlier independent/remote effects survive in the audit ledger even if full DTO fails.
+  ownerAction: Two sibling ACTION.flow try scopes with SOURCE_CATCH/NEXT, explicit result fallback and accumulated failures. Let unmatched exception exit actual transaction before advice.
+- id: EXPLICIT_REQUIRES_NEW_MUST_BE_ACTUALLY_REACHED
+  fact: There are 13 explicit REQUIRES_NEW declarations in five source files. None is the response service or any listed direct pre-response mutation entry.
+  implication: Do not label all tasks, statistics or writes REQUIRES_NEW. A deeper call is independent only if its implementation is selected, its call is reached and it crosses an active proxy with matching manager semantics.
+  ownerAction: Use the declaration inventory as navigation; prove concrete call chains/bean selection rather than assigning those declarations to every owner.
+- id: STATISTICS_SCHEDULER_SELF_CALL_AND_LATER_ROOT
+  fact: Event publication leads to an ApplicationListener which may save statistics buffer rows; scheduler invokes annotated sendSaksstatistikk by self-call, then injected KafkaProducer methods carry explicit REQUIRES_NEW.
+  implication: Scheduler annotation is not an extra proxy entry for its self-call in proxy mode. Kafka sender has its own candidate injected entry and selected default/mock implementation. This is a later scheduled execution, not synchronous response generation.
+  ownerAction: Keep outbox save, eligible scheduling and actual sender execution separate; response failure cannot prove sender never ran or that message was undone.
+transactionSemantics:
+  annotationFamilies:
+    SPRING: org.springframework.transaction.annotation.Transactional; default REQUIRED, readOnly false, default rollback for RuntimeException/Error under standard Spring rules.
+    JAKARTA: jakarta.transaction.Transactional; default TxType.REQUIRED and runtime-exception rollback under standard adapter rules.
+  noRuntimeProof: Annotation scan and Kotlin source alone do not establish active transaction proxies, overrides, manager selection or successful commit.
+  states:
+    COMMITTED: Only on a condition establishing successful completion of an independently started transaction, not merely target-body return or flush.
+    RETAINED: Previously confirmed remote/cache effect or confirmed independently committed transaction remains after unrelated later failure.
+    ROLLED_BACK: Only effects participating in the failed transaction with confirmed actual rollback.
+    UNKNOWN: Reached local write/managed mutation with unobserved actual transaction completion; sent remote request without acknowledgement.
+    NOT_EXECUTED: Source effect/call not reached because earlier guard/exception/loop failure stopped flow.
+  failureOrdering: Callback catch -> unmatched propagation -> transaction proxy exit/commit-or-rollback failure -> outer propagation -> actual advice. Keep accumulated failures when another failure occurs.
+  mapperLimit: Usual source generic Exception advice maps to HTTP 500; escaping plain FunksjonellFeil defaults to HTTP 200 functional-error resource. Neither proves persistence disposition.
+sourceEvidence:
+  responseReadCall:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt", handler: "UtvidetBehandlingService.lagRestUtvidetBehandling", lines: {start: 95, end: 103}}
+  responseLaterPeriodCall:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt", handler: "UtvidetBehandlingService.lagRestUtvidetBehandling", lines: {start: 119, end: 129}}
+  responseServiceScope:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingService.kt", handler: "UtvidetBehandlingService declaration and lagRestUtvidetBehandling", lines: {start: 43, end: 148}}
+  readEntryAnnotations:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt", handler: "Both public read entry annotations and callbacks", lines: {start: 21, end: 45}}
+  typedLinkCatch:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt", handler: "utenAndelerVedValideringsfeil", lines: {start: 161, end: 168}}
+  sourceDetailFailure:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt", handler: "lagUtbetalingsperiodeDetaljer", lines: {start: 107, end: 123}}
+  responsePeriodGuardAndEntry:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt", handler: "hentUtbetalingsperioder(behandling,basis)", lines: {start: 505, end: 515}}
+  genericAdvice:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt", handler: "handleException", lines: {start: 48, end: 53}}
+  functionalAdvice:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt", handler: "handleFunksjonellFeil", lines: {start: 101, end: 104}}
+  schemaPlainObjectAndMutations:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/PeriodeOgBarnSkjemaService.kt", handler: "PeriodeOgBarnSkjemaService declaration and mutation methods", lines: {start: 8, end: 73}}
+  schemaRepositoryDependency:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/PeriodeOgBarnSkjemaRepository.kt", handler: "PeriodeOgBarnSkjemaRepository extends JpaRepository", lines: {start: 3, end: 12}}
+  currencyPlainHelper:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/ValutakursService.kt", handler: "ValutakursService constructor and unannotated mutation methods", lines: {start: 10, end: 29}}
+  foreignAmountPlainHelper:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløpService.kt", handler: "UtenlandskPeriodebeløpService constructor and unannotated mutation methods", lines: {start: 10, end: 27}}
+  personBasisSaveAndPostActions:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt", handler: "hentOgLagreSøkerOgBarnINyttGrunnlag", lines: {start: 251, end: 258}}
+  stageCallbackAndProgression:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterSteg", lines: {start: 487, end: 509}}
+  stageRethrow:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterSteg catch", lines: {start: 510, end: 533}}
+  eventPublisher:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventPublisher.kt", handler: "publiserBehandlingsstatistikk / publiserSaksstatistikk", lines: {start: 14, end: 20}}
+  eventListenerBufferSave:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkEventListener.kt", handler: "onApplicationEvent", lines: {start: 19, end: 45}}
+  scheduledSelfCallAndSender:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/saksstatistikk/SaksstatistikkScheduler.kt", handler: "sendKafkameldinger / sendSaksstatistikk", lines: {start: 19, end: 45}}
+  senderImplementationSelection:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt", handler: "DefaultKafkaProducer conditions/profile", lines: {start: 48, end: 57}}
+  senderConfirmedThenLocalSave:
+    {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt", handler: "DefaultKafkaProducer.sendMessageForTopicBehandling", lines: {start: 79, end: 92}}
+selfCallEvidence:
+- id: NEW_TREATMENT
+  entry: StegService.håndterNyBehandlingOgSendInfotrygdFeed
+  selfCall: håndterNyBehandling at 74; its håndterPersongrunnlag at 116
+  evidence:
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterNyBehandlingOgSendInfotrygdFeed", lines: {start: 72, end: 81}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterNyBehandling", lines: {start: 83, end: 124}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterPersongrunnlag", lines: {start: 230, end: 241}}
+  disposition: Nested execution in actual entry scope; no independent commit implied by inner annotations.
+- id: AUTO_ELIGIBILITY_RESULT
+  entry: StegService.håndterVilkårsvurdering
+  selfCall: håndterBehandlingsresultat at 266; result method may self-call håndterVurderTilbakekreving at 284
+  evidence:
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterVilkårsvurdering", lines: {start: 256, end: 270}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterBehandlingsresultat", lines: {start: 272, end: 290}}
+  disposition: Same active entry transaction in proxy mode; inner return does not independently commit.
+- id: AUTO_DECISION
+  entry: StegService.håndterSendTilBeslutter
+  selfCall: håndterBeslutningForVedtak at 314
+  evidence: [{path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterSendTilBeslutter and håndterBeslutningForVedtak", lines: {start: 305, end: 333}}]
+  disposition: Automatic-decision branch nests in entry transaction; direct Controller decision call is a different proxy entry.
+- id: DISMISSAL_FINISH
+  entry: StegService.håndterHenleggBehandling
+  selfCall: håndterFerdigstillBehandling at 351
+  evidence: [{path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "håndterHenleggBehandling", lines: {start: 335, end: 354}}]
+  disposition: Completion self-call is not another commit boundary; owner must track stage-specific external/tasks separately.
+- id: PERSON_BASIS
+  entry: PersongrunnlagService.oppdaterRegisteropplysninger / leggTilBarnIPersonopplysningsgrunnlag
+  selfCall: hentOgLagreSøkerOgBarnINyttGrunnlag at 112 / 141, annotated at 200
+  evidence:
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt", handler: "oppdaterRegisteropplysninger and leggTilBarnIPersonopplysningsgrunnlag", lines: {start: 105, end: 153}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt", handler: "hentOgLagreSøkerOgBarnINyttGrunnlag", lines: {start: 200, end: 208}}
+  disposition: Same active entry transaction in proxy mode; basis-save/post-action sequence does not gain another transaction from self-call annotation.
+- id: DECISION_PERIOD_REGENERATION
+  entry: VedtaksperiodeService.oppdaterEndringstidspunktOgGenererVedtaksperioderPåNytt
+  selfCall: private lagreNedOverstyrtEndringstidspunkt at 332 then annotated oppdaterVedtakMedVedtaksperioder at 336
+  evidence:
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt", handler: "oppdaterEndringstidspunktOgGenererVedtaksperioderPåNytt / lagreNedOverstyrtEndringstidspunkt", lines: {start: 326, end: 343}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt", handler: "oppdaterVedtakMedVedtaksperioder", lines: {start: 290, end: 296}}
+  disposition: Override save and period deletion/regeneration belong to same actual entry transaction; generation failure does not prove override was independently committed.
+- id: CORRECTION_LOCAL_LOOKUP
+  entry: KorrigertVedtakService / KorrigertEtterbetalingService mutation entries
+  selfCall: Unannotated active-record lookup called inside annotated mutation.
+  evidence:
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt", handler: "mutation methods and active lookup", lines: {start: 14, end: 35}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt", handler: "mutation methods and active lookup", lines: {start: 14, end: 38}}
+  disposition: Lookup has no additional proxy entry; inactivation and subsequent save/log share active mutation transaction.
+- id: RESPONSE_HELPER_PRIVATE_COMBINATION
+  entry: Public annotated share/change read methods
+  selfCall: private lagKombinator at 23 / 31 followed by plain combinator methods
+  evidence: [{path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt", handler: "public reads and private lagKombinator", lines: {start: 21, end: 51}}]
+  disposition: Only injected public read entry supplies candidate transaction; combinator and callback wrappers do not create transactions.
+representativeCounterexamples:
+- id: INDEPENDENT_ENTRY_THEN_RESPONSE_FAILURE
+  classification: SOURCE_CALL_ORDER_WITH_CONDITIONAL_RUNTIME_TRANSACTION
+  actualCallSite: VilkårController.endreVilkår mutation at 56, reset at 61, response at 62
+  sourceEvidence:
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt", handler: "endreVilkår", lines: {start: 44, end: 62}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt", handler: "endreVilkår annotation and update", lines: {start: 48, end: 81}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt", handler: "resettStegVedEndringPåVilkår", lines: {start: 84, end: 99}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/Utbetalingsperiode.kt", handler: "lagUtbetalingsperiodeDetaljer missing-person throw", lines: {start: 107, end: 123}}
+  condition: Both mutation proxies start their own transactions without ambient scope and successfully complete transaction exit before response; later nonempty payment-period share actor has no matching person.
+  expected: Response throws and full DTO is absent; earlier independently committed mutation/reset effects remain. Actual SQL commit is not observed by this static audit, so unconditional COMMITTED is prohibited.
+  dslPlan: Ordered injected mutation ACTIONs each with their own REQUIRED TRANSACTION, followed by response ACTION.flow; failure envelope retains prior known business results and conditionally committed/UNKNOWN effects.
+  wrongModel: One TRANSACTION around entire handler, with all earlier writes rolled back on response error.
+- id: SAME_OUTER_TRANSACTION_RESPONSE_FAILURE
+  classification: CONDITIONAL_AMBIENT_COUNTEREXAMPLE_NOT_DECLARED_CONTROLLER_TRANSACTION
+  actualSourceHooks: The same injected REQUIRED entries and response read entries can join an already active compatible transaction.
+  condition: Runtime outer transaction encloses mutation and response; REQUIRED entries participate; unmatched response RuntimeException reaches that outer transaction and rollback rules apply.
+  expected: Target body returns do not commit participant writes. After actual outer rollback, only participating local writes are rolled back; previous independent REQUIRES_NEW commits and acknowledged remote effects remain.
+  staticBoundary: No directly calling HTTP Controller declares this outer transaction. Do not introduce it as a source fact; record ambient manager/scope UNKNOWN and this path as a conditional counterexample.
+  dslPlan: Under proven outer transaction condition, mutation/response ACTION.flow inside one actual TRANSACTION; participant entries do not create independent COMMITTED results. Otherwise use source entry boundaries.
+  wrongModel: Default REQUIRED mutation method returning proves an independent commit regardless of ambient scope.
+- id: ACTUAL_SELF_CALL_SAME_TRANSACTION_FAILURE
+  classification: ACTUAL_SOURCE_NESTING_WITH_CONDITIONAL_ROLLBACK
+  actualCallSite: Controller period-regeneration at 120; service saves override via private helper at 332 then self-calls annotated regeneration at 336.
+  sourceEvidence:
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeMedBegrunnelserController.kt", handler: "genererVedtaksperioderTilOgMedFørsteEndringstidspunkt", lines: {start: 110, end: 127}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt", handler: "override save then self-called regeneration", lines: {start: 326, end: 343}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt", handler: "delete then generate/save periods", lines: {start: 290, end: 310}}
+  condition: Active default entry proxy; regeneration fails after override save and/or old-period delete, before outer service returns.
+  expected: These reached participating writes are pending the same actual transaction; source save does not establish retention. Actual rollback/commit disposition remains UNKNOWN without runtime exit evidence. Controller response call is not reached.
+  dslPlan: One actual entry TRANSACTION with nested ordered ACTION.flow for save/delete/generate; failure propagation exits this boundary.
+  wrongModel: Override save and self-called annotated period method each independently commit.
+- id: CAUGHT_LINK_VALIDATION_THEN_TECHNICAL_FAILURE
+  classification: ACTUAL_SOURCE_TRY_AND_PROPAGATION
+  actualCallSite: First catch clears wrapper links; second callback queries eligibility at 41 and validates reason.
+  sourceEvidence:
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt", handler: "finnEndreteUtbetalingerMedAndelerTilkjentYtelse", lines: {start: 26, end: 45}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/beregning/domene/AndelerTilkjentYtelseOgEndreteUtbetalingerService.kt", handler: "typed catch", lines: {start: 161, end: 168}}
+  - {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelValidering.kt", handler: "finnDeltBostedPerioder non-applicant single", lines: {start: 307, end: 347}}
+  condition: First period validation throws FunksjonellFeil and is caught; second eligibility read fails technically, or DELT_BOSTED non-applicant has zero/multiple matching person results.
+  expected: Second failure escapes; first captured failure remains in ledger, no partial DTO. Copy clearing affects only wrapper output. Earlier owner commit/remote effects follow their own boundaries, not this read transaction.
+  dslPlan: Sequential item LOOP; two sibling try ACTION.flow nodes with typed SOURCE_CATCH/NEXT and fallback result binding; append first business failure, then technical failure, propagate through actual transaction and advice.
+  wrongModel: Clearing links resets failures/effects, or makes any later exception continue with success.
+- id: UNANNOTATED_WRAPPER_PARTIAL_REPOSITORY_EFFECTS
+  classification: SOURCE_REPOSITORY_ORDER_WITH_UNKNOWN_TRANSACTION_SCOPE
+  actualSourceHooks: ValutakursService / UtenlandskPeriodebeløpService plain schema helper calls deleteAll then saveAll then subscribers.
+  sourceEvidence: [{path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/felles/PeriodeOgBarnSkjemaService.kt", handler: "lagreDifferanseOgVarsleAbonnenter", lines: {start: 58, end: 73}}]
+  condition: No service-declared outer transaction; repository operations have active independently completing boundaries, then save/subscriber/later response fails.
+  expected: Do not assume prior delete/save was rolled back as one service unit. If independently committed it remains; source-only dependency/ambient uncertainty requires UNKNOWN rather than unconditional commit.
+  dslPlan: Distinct repository ACTIONs, actual proven repository boundaries only, then sequential subscriber LOOP and response; retain prior effects by actual transaction instance.
+  wrongModel: Name ending Service or import of Transactional proves all unannotated methods have a transaction.
+- id: REQUIRES_NEW_ACKNOWLEDGED_REMOTE_THEN_LOCAL_FAILURE
+  classification: ACTUAL_DECLARATION_ON_SEPARATE_SCHEDULED_PATH
+  actualSourceHooks: DefaultKafkaProducer sends message and waits for acknowledgement, then mutates/saves statistics row.
+  sourceEvidence: [{path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt", handler: "sendMessageForTopicBehandling", lines: {start: 79, end: 92}}]
+  condition: Selected default producer, reached injected REQUIRES_NEW entry, acknowledged send, then local save/commit fails.
+  expected: Confirmed remote Kafka acknowledgement remains despite local rollback. REQUIRES_NEW annotation does not turn external send into local rollback. This is not a synchronous response call.
+  dslPlan: Actual independent transaction with external effect at send acknowledgement, local row update pending commit, cumulative technical failure and distinct external RETAINED/local UNKNOWN-or-ROLLED_BACK.
+  wrongModel: REQUIRES_NEW makes local and remote effects atomic or implies scheduled worker completion at HTTP response time.
+ownerChecklist:
+- Match each grouped call site below to the owner's current source handler and exact response position.
+- Bind response treatment id from the actual path/body/read result; treat Fagsak bridge as sequential per-treatment mapping.
+- Expand front-write entry with the registry annotation family, exact call site and self-call notes; retain guards/no-op paths.
+- Keep every reached write instance and actual transaction membership; never replace save/flush with an unconditional commit.
+- Carry prior business/technical failures and remote/local/task dispositions through response failure; unmatched exceptions skip later response work.
+- Explicitly distinguish ambient REQUIRED participation, independently started REQUIRED and actually reached REQUIRES_NEW.
+- Do not mark owner extraction/semantics/stage complete from this auxiliary inventory.
+directHttpCalls:
+- controller: "ArbeidsfordelingController"
+  path: &controllerPath1 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingController.kt"
+  completeFileScan: {start: 1, end: 64}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "ArbeidsfordelingController.endreBehandlendeEnhet"
+    handlerLines: {start: 33, end: 58}
+    sourceEvidence: {path: *controllerPath1, handler: "ArbeidsfordelingController.endreBehandlendeEnhet", lines: {start: 57, end: 57}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "ArbeidsfordelingService.manueltOppdaterBehandlendeEnhet", callLine: 52, entryEvidenceRef: "ArbeidsfordelingService.manueltOppdaterBehandlendeEnhet"}
+- controller: "BehandlingController"
+  path: &controllerPath2 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingController.kt"
+  completeFileScan: {start: 1, end: 195}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "BehandlingController.opprettBehandling"
+    handlerLines: {start: 50, end: 70}
+    sourceEvidence: {path: *controllerPath2, handler: "BehandlingController.opprettBehandling", lines: {start: 67, end: 67}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "StegService.håndterNyBehandlingOgSendInfotrygdFeed", callLine: 60, entryEvidenceRef: "StegService.håndterNyBehandlingOgSendInfotrygdFeed"}
+  - handler: "BehandlingController.endreBehandlingstema"
+    handlerLines: {start: 92, end: 117}
+    sourceEvidence: {path: *controllerPath2, handler: "BehandlingController.endreBehandlingstema", lines: {start: 114, end: 114}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "BehandlingstemaService.oppdaterBehandlingstema", callLine: 104, entryEvidenceRef: "BehandlingstemaService.oppdaterBehandlingstema"}
+- controller: "BehandlingStegController"
+  path: &controllerPath3 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/BehandlingStegController.kt"
+  completeFileScan: {start: 1, end: 235}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "BehandlingStegController.registrereSøknadOgHentPersongrunnlag"
+    handlerLines: {start: 52, end: 65}
+    sourceEvidence: {path: *controllerPath3, handler: "BehandlingStegController.registrereSøknadOgHentPersongrunnlag", lines: {start: 64, end: 64}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "StegService.håndterSøknad", callLine: 63, entryEvidenceRef: "StegService.håndterSøknad"}
+  - handler: "BehandlingStegController.validerVilkårsvurdering"
+    handlerLines: {start: 68, end: 78}
+    sourceEvidence: {path: *controllerPath3, handler: "BehandlingStegController.validerVilkårsvurdering", lines: {start: 77, end: 77}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "StegService.håndterVilkårsvurdering", callLine: 75, entryEvidenceRef: "StegService.håndterVilkårsvurdering"}
+  - handler: "BehandlingStegController.utledBehandlingsresultat"
+    handlerLines: {start: 104, end: 114}
+    sourceEvidence: {path: *controllerPath3, handler: "BehandlingStegController.utledBehandlingsresultat", lines: {start: 113, end: 113}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "StegService.håndterBehandlingsresultat", callLine: 111, entryEvidenceRef: "StegService.håndterBehandlingsresultat"}
+  - handler: "BehandlingStegController.lagreTilbakekrevingOgGåVidereTilNesteSteg"
+    handlerLines: {start: 117, end: 130}
+    sourceEvidence: {path: *controllerPath3, handler: "BehandlingStegController.lagreTilbakekrevingOgGåVidereTilNesteSteg", lines: {start: 129, end: 129}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "StegService.håndterVurderTilbakekreving", callLine: 127, entryEvidenceRef: "StegService.håndterVurderTilbakekreving"}
+  - handler: "BehandlingStegController.sendTilBeslutter"
+    handlerLines: {start: 133, end: 146}
+    sourceEvidence: {path: *controllerPath3, handler: "BehandlingStegController.sendTilBeslutter", lines: {start: 145, end: 145}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "StegService.håndterSendTilBeslutter", callLine: 144, entryEvidenceRef: "StegService.håndterSendTilBeslutter"}
+  - handler: "BehandlingStegController.iverksettVedtak"
+    handlerLines: {start: 149, end: 162}
+    sourceEvidence: {path: *controllerPath3, handler: "BehandlingStegController.iverksettVedtak", lines: {start: 161, end: 161}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "StegService.håndterBeslutningForVedtak", callLine: 160, entryEvidenceRef: "StegService.håndterBeslutningForVedtak"}
+  - handler: "BehandlingStegController.henleggBehandlingOgSendBrev"
+    handlerLines: {start: 165, end: 191}
+    sourceEvidence: {path: *controllerPath3, handler: "BehandlingStegController.henleggBehandlingOgSendBrev", lines: {start: 190, end: 190}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "FeatureToggleService.isEnabled", callLine: 178, entryEvidenceRef: "CONFIG_GATE"}
+    - {target: "FeatureToggleService.isEnabled", callLine: 184, entryEvidenceRef: "CONFIG_GATE"}
+    - {target: "StegService.håndterHenleggBehandling", callLine: 189, entryEvidenceRef: "StegService.håndterHenleggBehandling"}
+  - handler: "BehandlingStegController.registerInstitusjonOgVerge"
+    handlerLines: {start: 203, end: 214}
+    sourceEvidence: {path: *controllerPath3, handler: "BehandlingStegController.registerInstitusjonOgVerge", lines: {start: 213, end: 213}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "StegService.håndterRegistrerVerge", callLine: 212, entryEvidenceRef: "StegService.håndterRegistrerVerge"}
+- controller: "UtvidetBehandlingController"
+  path: &controllerPath4 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/UtvidetBehandlingController.kt"
+  completeFileScan: {start: 1, end: 34}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "UtvidetBehandlingController.hentUtvidetBehandling"
+    handlerLines: {start: 25, end: 33}
+    sourceEvidence: {path: *controllerPath4, handler: "UtvidetBehandlingController.hentUtvidetBehandling", lines: {start: 32, end: 32}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls: []
+    preWriteBoundary: No explicit front mutation in this HTTP body; permission/provider effects are separate.
+- controller: "SettPåVentController"
+  path: &controllerPath5 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentController.kt"
+  completeFileScan: {start: 1, end: 68}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "SettPåVentController.settBehandlingPåVent"
+    handlerLines: {start: 28, end: 40}
+    sourceEvidence: {path: *controllerPath5, handler: "SettPåVentController.settBehandlingPåVent", lines: {start: 39, end: 39}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "SettPåVentService.settBehandlingPåVent", callLine: 37, entryEvidenceRef: "SettPåVentService.settBehandlingPåVent"}
+  - handler: "SettPåVentController.oppdaterSettBehandlingPåVent"
+    handlerLines: {start: 43, end: 55}
+    sourceEvidence: {path: *controllerPath5, handler: "SettPåVentController.oppdaterSettBehandlingPåVent", lines: {start: 54, end: 54}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "SettPåVentService.oppdaterSettBehandlingPåVent", callLine: 52, entryEvidenceRef: "SettPåVentService.oppdaterSettBehandlingPåVent"}
+  - handler: "SettPåVentController.gjenopptaBehandling"
+    handlerLines: {start: 58, end: 67}
+    sourceEvidence: {path: *controllerPath5, handler: "SettPåVentController.gjenopptaBehandling", lines: {start: 66, end: 66}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "SettPåVentService.gjenopptaBehandling", callLine: 64, entryEvidenceRef: "SettPåVentService.gjenopptaBehandling"}
+- controller: "DokumentController"
+  path: &controllerPath6 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentController.kt"
+  completeFileScan: {start: 1, end: 179}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "DokumentController.sendBrev"
+    handlerLines: {start: 107, end: 135}
+    sourceEvidence: {path: *controllerPath6, handler: "DokumentController.sendBrev", lines: {start: 132, end: 132}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "DokumentService.sendManueltBrev", callLine: 120, entryEvidenceRef: "DokumentService.sendManueltBrev"}
+- controller: "BrevmottakerController"
+  path: &controllerPath7 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerController.kt"
+  completeFileScan: {start: 1, end: 72}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "BrevmottakerController.leggTilBrevmottaker"
+    handlerLines: {start: 32, end: 45}
+    sourceEvidence: {path: *controllerPath7, handler: "BrevmottakerController.leggTilBrevmottaker", lines: {start: 44, end: 44}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "BrevmottakerService.leggTilBrevmottaker", callLine: 42, entryEvidenceRef: "BrevmottakerService.leggTilBrevmottaker"}
+  - handler: "BrevmottakerController.fjernBrevmottaker"
+    handlerLines: {start: 48, end: 61}
+    sourceEvidence: {path: *controllerPath7, handler: "BrevmottakerController.fjernBrevmottaker", lines: {start: 60, end: 60}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "BrevmottakerService.fjernBrevmottaker", callLine: 58, entryEvidenceRef: "BrevmottakerService.fjernBrevmottaker"}
+- controller: "EndretUtbetalingAndelController"
+  path: &controllerPath8 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelController.kt"
+  completeFileScan: {start: 1, end: 141}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "EndretUtbetalingAndelController.oppdaterEndretUtbetalingAndelOgOppdaterTilkjentYtelse"
+    handlerLines: {start: 37, end: 66}
+    sourceEvidence: {path: *controllerPath8, handler: "EndretUtbetalingAndelController.oppdaterEndretUtbetalingAndelOgOppdaterTilkjentYtelse", lines: {start: 63, end: 63}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "EndretUtbetalingAndelService.oppdaterEndretUtbetalingAndelOgOppdaterTilkjentYtelse", callLine: 51, entryEvidenceRef: "EndretUtbetalingAndelService.oppdaterEndretUtbetalingAndelOgOppdaterTilkjentYtelse"}
+    - {target: "TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat", callLine: 57, entryEvidenceRef: "TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat"}
+  - handler: "EndretUtbetalingAndelController.fjernEndretUtbetalingAndelOgOppdaterTilkjentYtelse"
+    handlerLines: {start: 69, end: 95}
+    sourceEvidence: {path: *controllerPath8, handler: "EndretUtbetalingAndelController.fjernEndretUtbetalingAndelOgOppdaterTilkjentYtelse", lines: {start: 92, end: 92}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "EndretUtbetalingAndelService.fjernEndretUtbetalingAndelOgOppdaterTilkjentYtelse", callLine: 82, entryEvidenceRef: "EndretUtbetalingAndelService.fjernEndretUtbetalingAndelOgOppdaterTilkjentYtelse"}
+    - {target: "TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat", callLine: 87, entryEvidenceRef: "TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat"}
+  - handler: "EndretUtbetalingAndelController.lagreEndretUtbetalingAndelOgOppdaterTilkjentYtelse"
+    handlerLines: {start: 98, end: 120}
+    sourceEvidence: {path: *controllerPath8, handler: "EndretUtbetalingAndelController.lagreEndretUtbetalingAndelOgOppdaterTilkjentYtelse", lines: {start: 117, end: 117}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "EndretUtbetalingAndelService.opprettTomEndretUtbetalingAndelOgOppdaterTilkjentYtelse", callLine: 109, entryEvidenceRef: "EndretUtbetalingAndelService.opprettTomEndretUtbetalingAndelOgOppdaterTilkjentYtelse"}
+    - {target: "TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat", callLine: 111, entryEvidenceRef: "TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat"}
+- controller: "KompetanseController"
+  path: &controllerPath9 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseController.kt"
+  completeFileScan: {start: 1, end: 106}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "KompetanseController.oppdaterKompetanse"
+    handlerLines: {start: 39, end: 58}
+    sourceEvidence: {path: *controllerPath9, handler: "KompetanseController.oppdaterKompetanse", lines: {start: 57, end: 57}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "PersonidentService.hentAktør", callLine: 50, entryEvidenceRef: "PersonidentService.hentAktør"}
+    - {target: "KompetanseService.oppdaterKompetanse", callLine: 55, entryEvidenceRef: "KompetanseService.oppdaterKompetanse"}
+  - handler: "KompetanseController.slettKompetanse"
+    handlerLines: {start: 61, end: 74}
+    sourceEvidence: {path: *controllerPath9, handler: "KompetanseController.slettKompetanse", lines: {start: 73, end: 73}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "KompetanseService.slettKompetanse", callLine: 72, entryEvidenceRef: "KompetanseService.slettKompetanse"}
+- controller: "UtenlandskPeriodebeløpController"
+  path: &controllerPath10 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløpController.kt"
+  completeFileScan: {start: 1, end: 78}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "UtenlandskPeriodebeløpController.oppdaterUtenlandskPeriodebeløp"
+    handlerLines: {start: 37, end: 60}
+    sourceEvidence: {path: *controllerPath10, handler: "UtenlandskPeriodebeløpController.oppdaterUtenlandskPeriodebeløp", lines: {start: 59, end: 59}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "PersonidentService.hentAktør", callLine: 49, entryEvidenceRef: "PersonidentService.hentAktør"}
+    - {target: "UtenlandskPeriodebeløpService.oppdaterUtenlandskPeriodebeløp", callLine: 56, entryEvidenceRef: "UtenlandskPeriodebeløpService.oppdaterUtenlandskPeriodebeløp"}
+  - handler: "UtenlandskPeriodebeløpController.slettUtenlandskPeriodebeløp"
+    handlerLines: {start: 63, end: 77}
+    sourceEvidence: {path: *controllerPath10, handler: "UtenlandskPeriodebeløpController.slettUtenlandskPeriodebeløp", lines: {start: 76, end: 76}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "UtenlandskPeriodebeløpService.slettUtenlandskPeriodebeløp", callLine: 74, entryEvidenceRef: "UtenlandskPeriodebeløpService.slettUtenlandskPeriodebeløp"}
+- controller: "ValutakursController"
+  path: &controllerPath11 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/ValutakursController.kt"
+  completeFileScan: {start: 1, end: 106}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "ValutakursController.oppdaterValutakurs"
+    handlerLines: {start: 38, end: 60}
+    sourceEvidence: {path: *controllerPath11, handler: "ValutakursController.oppdaterValutakurs", lines: {start: 59, end: 59}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "PersonidentService.hentAktør", callLine: 49, entryEvidenceRef: "PersonidentService.hentAktør"}
+    - {target: "ValutakursService.oppdaterValutakurs", callLine: 57, entryEvidenceRef: "ValutakursService.oppdaterValutakurs"}
+  - handler: "ValutakursController.slettValutakurs"
+    handlerLines: {start: 63, end: 77}
+    sourceEvidence: {path: *controllerPath11, handler: "ValutakursController.slettValutakurs", lines: {start: 76, end: 76}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "ValutakursService.slettValutakurs", callLine: 74, entryEvidenceRef: "ValutakursService.slettValutakurs"}
+- controller: "PersonController"
+  path: &controllerPath12 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersonController.kt"
+  completeFileScan: {start: 1, end: 110}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "PersonController.hentOgOppdaterRegisteropplysninger"
+    handlerLines: {start: 77, end: 87}
+    sourceEvidence: {path: *controllerPath12, handler: "PersonController.hentOgOppdaterRegisteropplysninger", lines: {start: 84, end: 84}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "PersongrunnlagService.oppdaterRegisteropplysninger", callLine: 80, entryEvidenceRef: "PersongrunnlagService.oppdaterRegisteropplysninger"}
+  - handler: "PersonController.registrerManuellDødsfallPåPerson"
+    handlerLines: {start: 90, end: 109}
+    sourceEvidence: {path: *controllerPath12, handler: "PersonController.registrerManuellDødsfallPåPerson", lines: {start: 106, end: 106}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "PersongrunnlagService.registrerManuellDødsfallPåPerson", callLine: 96, entryEvidenceRef: "PersongrunnlagService.registrerManuellDødsfallPåPerson"}
+- controller: "GrunnlagController"
+  path: &controllerPath13 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/søknad/GrunnlagController.kt"
+  completeFileScan: {start: 1, end: 61}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "GrunnlagController.leggTilBarnIPersonopplysningsgrunnlag"
+    handlerLines: {start: 33, end: 58}
+    sourceEvidence: {path: *controllerPath13, handler: "GrunnlagController.leggTilBarnIPersonopplysningsgrunnlag", lines: {start: 55, end: 55}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "PersongrunnlagService.leggTilBarnIPersonopplysningsgrunnlag", callLine: 47, entryEvidenceRef: "PersongrunnlagService.leggTilBarnIPersonopplysningsgrunnlag"}
+    - {target: "TilbakestillBehandlingService.initierOgSettBehandlingTilVilkårsvurdering", callLine: 51, entryEvidenceRef: "TilbakestillBehandlingService.initierOgSettBehandlingTilVilkårsvurdering"}
+- controller: "KorrigertEtterbetalingController"
+  path: &controllerPath14 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingController.kt"
+  completeFileScan: {start: 1, end: 87}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "KorrigertEtterbetalingController.opprettKorrigertEtterbetalingPåBehandling"
+    handlerLines: {start: 36, end: 53}
+    sourceEvidence: {path: *controllerPath14, handler: "KorrigertEtterbetalingController.opprettKorrigertEtterbetalingPåBehandling", lines: {start: 52, end: 52}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "KorrigertEtterbetalingService.lagreKorrigertEtterbetaling", callLine: 50, entryEvidenceRef: "KorrigertEtterbetalingService.lagreKorrigertEtterbetaling"}
+  - handler: "KorrigertEtterbetalingController.settKorrigertEtterbetalingTilInaktivPåBehandling"
+    handlerLines: {start: 72, end: 86}
+    sourceEvidence: {path: *controllerPath14, handler: "KorrigertEtterbetalingController.settKorrigertEtterbetalingTilInaktivPåBehandling", lines: {start: 85, end: 85}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "KorrigertEtterbetalingService.settKorrigeringPåBehandlingTilInaktiv", callLine: 83, entryEvidenceRef: "KorrigertEtterbetalingService.settKorrigeringPåBehandlingTilInaktiv"}
+- controller: "KorrigertVedtakController"
+  path: &controllerPath15 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakController.kt"
+  completeFileScan: {start: 1, end: 71}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "KorrigertVedtakController.opprettKorrigertVedtakPåBehandling"
+    handlerLines: {start: 34, end: 52}
+    sourceEvidence: {path: *controllerPath15, handler: "KorrigertVedtakController.opprettKorrigertVedtakPåBehandling", lines: {start: 51, end: 51}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "KorrigertVedtakService.lagreKorrigertVedtak", callLine: 49, entryEvidenceRef: "KorrigertVedtakService.lagreKorrigertVedtak"}
+  - handler: "KorrigertVedtakController.settKorrigertVedtakTilInaktivPåBehandling"
+    handlerLines: {start: 55, end: 70}
+    sourceEvidence: {path: *controllerPath15, handler: "KorrigertVedtakController.settKorrigertVedtakTilInaktivPåBehandling", lines: {start: 69, end: 69}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "KorrigertVedtakService.settKorrigertVedtakPåBehandlingTilInaktiv", callLine: 67, entryEvidenceRef: "KorrigertVedtakService.settKorrigertVedtakPåBehandlingTilInaktiv"}
+- controller: "SmåbarnstilleggKorrigeringController"
+  path: &controllerPath16 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/småbarnstilleggkorrigering/SmåbarnstilleggKorrigeringController.kt"
+  completeFileScan: {start: 1, end: 76}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "SmåbarnstilleggKorrigeringController.leggTilSmåBarnstilleggPåBehandling"
+    handlerLines: {start: 35, end: 50}
+    sourceEvidence: {path: *controllerPath16, handler: "SmåbarnstilleggKorrigeringController.leggTilSmåBarnstilleggPåBehandling", lines: {start: 49, end: 49}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "SmåbarnstilleggKorrigeringService.leggTilSmåbarnstilleggPåBehandling", callLine: 47, entryEvidenceRef: "SmåbarnstilleggKorrigeringService.leggTilSmåbarnstilleggPåBehandling"}
+  - handler: "SmåbarnstilleggKorrigeringController.fjernSmåbarnstilleggFraMåned"
+    handlerLines: {start: 53, end: 68}
+    sourceEvidence: {path: *controllerPath16, handler: "SmåbarnstilleggKorrigeringController.fjernSmåbarnstilleggFraMåned", lines: {start: 67, end: 67}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "SmåbarnstilleggKorrigeringService.fjernSmåbarnstilleggPåBehandling", callLine: 65, entryEvidenceRef: "SmåbarnstilleggKorrigeringService.fjernSmåbarnstilleggPåBehandling"}
+- controller: "FeilutbetaltValutaController"
+  path: &controllerPath17 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/feilutbetaltValuta/FeilutbetaltValutaController.kt"
+  completeFileScan: {start: 1, end: 100}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "FeilutbetaltValutaController.leggTilFeilutbetaltValutaPeriode"
+    handlerLines: {start: 37, end: 53}
+    sourceEvidence: {path: *controllerPath17, handler: "FeilutbetaltValutaController.leggTilFeilutbetaltValutaPeriode", lines: {start: 52, end: 52}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "FeilutbetaltValutaService.leggTilFeilutbetaltValutaPeriode", callLine: 47, entryEvidenceRef: "FeilutbetaltValutaService.leggTilFeilutbetaltValutaPeriode"}
+  - handler: "FeilutbetaltValutaController.oppdaterFeilutbetaltValutaPeriode"
+    handlerLines: {start: 60, end: 74}
+    sourceEvidence: {path: *controllerPath17, handler: "FeilutbetaltValutaController.oppdaterFeilutbetaltValutaPeriode", lines: {start: 73, end: 73}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "FeilutbetaltValutaService.oppdatertFeilutbetaltValutaPeriode", callLine: 71, entryEvidenceRef: "FeilutbetaltValutaService.oppdatertFeilutbetaltValutaPeriode"}
+  - handler: "FeilutbetaltValutaController.fjernFeilutbetaltValutaPeriode"
+    handlerLines: {start: 77, end: 89}
+    sourceEvidence: {path: *controllerPath17, handler: "FeilutbetaltValutaController.fjernFeilutbetaltValutaPeriode", lines: {start: 88, end: 88}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "FeilutbetaltValutaService.fjernFeilutbetaltValutaPeriode", callLine: 86, entryEvidenceRef: "FeilutbetaltValutaService.fjernFeilutbetaltValutaPeriode"}
+- controller: "RefusjonEøsController"
+  path: &controllerPath18 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/refusjonEøs/RefusjonEøsController.kt"
+  completeFileScan: {start: 1, end: 100}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "RefusjonEøsController.leggTilRefusjonEøsPeriode"
+    handlerLines: {start: 36, end: 52}
+    sourceEvidence: {path: *controllerPath18, handler: "RefusjonEøsController.leggTilRefusjonEøsPeriode", lines: {start: 51, end: 51}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "RefusjonEøsService.leggTilRefusjonEøsPeriode", callLine: 46, entryEvidenceRef: "RefusjonEøsService.leggTilRefusjonEøsPeriode"}
+  - handler: "RefusjonEøsController.oppdaterRefusjonEøsPeriode"
+    handlerLines: {start: 59, end: 74}
+    sourceEvidence: {path: *controllerPath18, handler: "RefusjonEøsController.oppdaterRefusjonEøsPeriode", lines: {start: 73, end: 73}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "RefusjonEøsService.oppdaterRefusjonEøsPeriode", callLine: 71, entryEvidenceRef: "RefusjonEøsService.oppdaterRefusjonEøsPeriode"}
+  - handler: "RefusjonEøsController.fjernRefusjonEøsPeriode"
+    handlerLines: {start: 77, end: 90}
+    sourceEvidence: {path: *controllerPath18, handler: "RefusjonEøsController.fjernRefusjonEøsPeriode", lines: {start: 89, end: 89}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "RefusjonEøsService.fjernRefusjonEøsPeriode", callLine: 87, entryEvidenceRef: "RefusjonEøsService.fjernRefusjonEøsPeriode"}
+- controller: "VedtaksperiodeMedBegrunnelserController"
+  path: &controllerPath19 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeMedBegrunnelserController.kt"
+  completeFileScan: {start: 1, end: 162}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "VedtaksperiodeMedBegrunnelserController.genererVedtaksperioderTilOgMedFørsteEndringstidspunkt"
+    handlerLines: {start: 110, end: 127}
+    sourceEvidence: {path: *controllerPath19, handler: "VedtaksperiodeMedBegrunnelserController.genererVedtaksperioderTilOgMedFørsteEndringstidspunkt", lines: {start: 124, end: 124}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "VedtaksperiodeService.oppdaterEndringstidspunktOgGenererVedtaksperioderPåNytt", callLine: 120, entryEvidenceRef: "VedtaksperiodeService.oppdaterEndringstidspunktOgGenererVedtaksperioderPåNytt"}
+- controller: "VilkårController"
+  path: &controllerPath20 "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårController.kt"
+  completeFileScan: {start: 1, end: 154}
+  declaredTransactionAnnotations: []
+  responseReceiver: Injected UtvidetBehandlingService field; not a Controller self-call.
+  calls:
+  - handler: "VilkårController.endreVilkår"
+    handlerLines: {start: 44, end: 63}
+    sourceEvidence: {path: *controllerPath20, handler: "VilkårController.endreVilkår", lines: {start: 62, end: 62}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "VilkårService.endreVilkår", callLine: 56, entryEvidenceRef: "VilkårService.endreVilkår"}
+    - {target: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår", callLine: 61, entryEvidenceRef: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår"}
+  - handler: "VilkårController.endreAnnenVurdering"
+    handlerLines: {start: 66, end: 85}
+    sourceEvidence: {path: *controllerPath20, handler: "VilkårController.endreAnnenVurdering", lines: {start: 84, end: 84}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "AnnenVurderingService.endreAnnenVurdering", callLine: 78, entryEvidenceRef: "AnnenVurderingService.endreAnnenVurdering"}
+  - handler: "VilkårController.slettVilkårsperiode"
+    handlerLines: {start: 88, end: 110}
+    sourceEvidence: {path: *controllerPath20, handler: "VilkårController.slettVilkårsperiode", lines: {start: 109, end: 109}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "PersonidentService.hentAktør", callLine: 100, entryEvidenceRef: "PersonidentService.hentAktør"}
+    - {target: "VilkårService.deleteVilkårsperiode", callLine: 102, entryEvidenceRef: "VilkårService.deleteVilkårsperiode"}
+    - {target: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår", callLine: 108, entryEvidenceRef: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår"}
+  - handler: "VilkårController.slettVilkår"
+    handlerLines: {start: 113, end: 128}
+    sourceEvidence: {path: *controllerPath20, handler: "VilkårController.slettVilkår", lines: {start: 127, end: 127}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "VilkårService.deleteVilkår", callLine: 124, entryEvidenceRef: "VilkårService.deleteVilkår"}
+    - {target: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår", callLine: 126, entryEvidenceRef: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår"}
+  - handler: "VilkårController.nyttVilkår"
+    handlerLines: {start: 131, end: 148}
+    sourceEvidence: {path: *controllerPath20, handler: "VilkårController.nyttVilkår", lines: {start: 145, end: 145}}
+    controllerTransaction: NOT_DECLARED
+    preResponseServiceCalls:
+    - {target: "VilkårService.postVilkår", callLine: 139, entryEvidenceRef: "VilkårService.postVilkår"}
+    - {target: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår", callLine: 141, entryEvidenceRef: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår"}
+indirectHttpCalls:
+- controller: FagsakController
+  sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakController.kt", handler: "hentRestFagsak", lines: {start: 63, end: 68}}
+  declaredControllerTransaction: NOT_DECLARED
+  callLine: 67
+  entry: FagsakService.hentRestFagsak
+  entryEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt", handler: "hentRestFagsak", lines: {start: 180, end: 180}}
+  selfCall: private lagRestFagsak, no method transaction annotation
+  bridgeEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/fagsak/FagsakService.kt", handler: "lagRestFagsak sequential treatment map", lines: {start: 207, end: 216}}
+  responseBridgeCallLine: 214
+  preWriteBoundary: No explicit mutation in this handler or projection bridge; permission/provider effects require their own scope.
+  loopBoundary: Sequential collection map; empty treatment list makes zero response calls; one response failure prevents full case DTO; do not infer rollback of earlier independent reads/provider effects.
+nonMutationEntryEvidence:
+- id: CONFIG_GATE
+  sourceEvidence: {path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/FeatureToggleConfig.kt, handler: FeatureToggleService.isEnabled, lines: {start: 33, end: 39}}
+  meaning: Controller pre-response feature-toggle query; interface declares no transaction or write. Actual implementation/provider effects are outside this mutation-entry inventory.
+serviceEntryEvidence:
+- service: "ArbeidsfordelingService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt"
+  transactionAnnotationImport: {line: 22, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Save work allocation at 47; same-service postFastsattBehandlendeEnhet then statistics event at 62. Provider/task effects and final transaction result require their actual implementation evidence."
+  methods:
+  - id: "ArbeidsfordelingService.manueltOppdaterBehandlendeEnhet"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/arbeidsfordeling/ArbeidsfordelingService.kt", handler: "ArbeidsfordelingService.manueltOppdaterBehandlendeEnhet", lines: {start: 36, end: 63}}
+    methodLines: {start: 37, end: 63}
+    annotationLines: [36]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "StegService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt"
+  transactionAnnotationImport: {line: 48, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Stage-specific callback and validation then progression service call at 487-502; catch logs/metrics then rethrows at 510-532. Self-called stages are not separate proxy entries; stage-specific effects remain owner follow-up."
+  methods:
+  - id: "StegService.håndterNyBehandlingOgSendInfotrygdFeed"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterNyBehandlingOgSendInfotrygdFeed", lines: {start: 72, end: 81}}
+    methodLines: {start: 73, end: 81}
+    annotationLines: [72]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "StegService.håndterSøknad"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterSøknad", lines: {start: 204, end: 209}}
+    methodLines: {start: 205, end: 209}
+    annotationLines: [204]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "StegService.håndterVilkårsvurdering"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterVilkårsvurdering", lines: {start: 256, end: 270}}
+    methodLines: {start: 257, end: 270}
+    annotationLines: [256]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "StegService.håndterBehandlingsresultat"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterBehandlingsresultat", lines: {start: 272, end: 290}}
+    methodLines: {start: 273, end: 290}
+    annotationLines: [272]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "StegService.håndterVurderTilbakekreving"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterVurderTilbakekreving", lines: {start: 292, end: 303}}
+    methodLines: {start: 293, end: 303}
+    annotationLines: [292]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "StegService.håndterSendTilBeslutter"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterSendTilBeslutter", lines: {start: 305, end: 320}}
+    methodLines: {start: 306, end: 320}
+    annotationLines: [305]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "StegService.håndterBeslutningForVedtak"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterBeslutningForVedtak", lines: {start: 322, end: 333}}
+    methodLines: {start: 323, end: 333}
+    annotationLines: [322]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "StegService.håndterHenleggBehandling"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterHenleggBehandling", lines: {start: 335, end: 354}}
+    methodLines: {start: 336, end: 354}
+    annotationLines: [335]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "StegService.håndterRegistrerVerge"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/StegService.kt", handler: "StegService.håndterRegistrerVerge", lines: {start: 425, end: 433}}
+    methodLines: {start: 426, end: 433}
+    annotationLines: [425]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "BehandlingstemaService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt"
+  transactionAnnotationImport: {line: 3, qualifiedName: "jakarta.transaction.Transactional"}
+  effectBoundary: "Guard/no-op for automatic treatment or unchanged category; otherwise managed category changes, save at 66, task patch at 67 and optional log. Annotation is Jakarta, not inferred from class name."
+  methods:
+  - id: "BehandlingstemaService.oppdaterBehandlingstema"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/behandlingstema/BehandlingstemaService.kt", handler: "BehandlingstemaService.oppdaterBehandlingstema", lines: {start: 30, end: 95}}
+    methodLines: {start: 31, end: 95}
+    annotationLines: [30]
+    annotationFamily: JAKARTA
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "SettPåVentService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt"
+  transactionAnnotationImport: {line: 13, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Save hold state and log, mutate treatment status for set/resume, flush, patch external task deadlines. Private lagreEllerOppdater publishes statistics event then save; source flush is not commit."
+  methods:
+  - id: "SettPåVentService.settBehandlingPåVent"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt", handler: "SettPåVentService.settBehandlingPåVent", lines: {start: 41, end: 60}}
+    methodLines: {start: 42, end: 60}
+    annotationLines: [41]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "SettPåVentService.oppdaterSettBehandlingPåVent"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt", handler: "SettPåVentService.oppdaterSettBehandlingPåVent", lines: {start: 62, end: 90}}
+    methodLines: {start: 63, end: 90}
+    annotationLines: [62]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "SettPåVentService.gjenopptaBehandling"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandling/settpåvent/SettPåVentService.kt", handler: "SettPåVentService.gjenopptaBehandling", lines: {start: 92, end: 119}}
+    methodLines: {start: 93, end: 119}
+    annotationLines: [92]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "DokumentService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt"
+  transactionAnnotationImport: {line: 40, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Generate/journal outgoing letters, save journal rows at 110, create distribution tasks via call at 120, optional hold service at 123. Remote acknowledged effects survive unrelated local rollback."
+  methods:
+  - id: "DokumentService.sendManueltBrev"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentService.kt", handler: "DokumentService.sendManueltBrev", lines: {start: 73, end: 135}}
+    methodLines: {start: 74, end: 135}
+    annotationLines: [73]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "BrevmottakerService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt"
+  transactionAnnotationImport: {line: 18, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Create log then save recipient at 40 or delete at 53, within actual entry transaction."
+  methods:
+  - id: "BrevmottakerService.leggTilBrevmottaker"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt", handler: "BrevmottakerService.leggTilBrevmottaker", lines: {start: 29, end: 41}}
+    methodLines: {start: 30, end: 41}
+    annotationLines: [29]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "BrevmottakerService.fjernBrevmottaker"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/mottaker/BrevmottakerService.kt", handler: "BrevmottakerService.fjernBrevmottaker", lines: {start: 43, end: 54}}
+    methodLines: {start: 44, end: 54}
+    annotationLines: [43]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "EndretUtbetalingAndelService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelService.kt"
+  transactionAnnotationImport: {line: 18, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Update mutates and saveAndFlush at 86 then injected recalculation/subscribers; delete at 107 then recalculation/subscribers; empty create only repository.save at 127, no recalculation despite method name."
+  methods:
+  - id: "EndretUtbetalingAndelService.oppdaterEndretUtbetalingAndelOgOppdaterTilkjentYtelse"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelService.kt", handler: "EndretUtbetalingAndelService.oppdaterEndretUtbetalingAndelOgOppdaterTilkjentYtelse", lines: {start: 32, end: 100}}
+    methodLines: {start: 33, end: 100}
+    annotationLines: [32]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "EndretUtbetalingAndelService.fjernEndretUtbetalingAndelOgOppdaterTilkjentYtelse"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelService.kt", handler: "EndretUtbetalingAndelService.fjernEndretUtbetalingAndelOgOppdaterTilkjentYtelse", lines: {start: 102, end: 121}}
+    methodLines: {start: 103, end: 121}
+    annotationLines: [102]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "EndretUtbetalingAndelService.opprettTomEndretUtbetalingAndelOgOppdaterTilkjentYtelse"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/endretutbetaling/EndretUtbetalingAndelService.kt", handler: "EndretUtbetalingAndelService.opprettTomEndretUtbetalingAndelOgOppdaterTilkjentYtelse", lines: {start: 123, end: 131}}
+    methodLines: {start: 124, end: 131}
+    annotationLines: [123]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "TilbakestillBehandlingTilBehandlingsresultatService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingTilBehandlingsresultatService.kt"
+  transactionAnnotationImport: {line: 10, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Guarded no-op at 27; otherwise period/recovery deletion and progression update at 31-40."
+  methods:
+  - id: "TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingTilBehandlingsresultatService.kt", handler: "TilbakestillBehandlingTilBehandlingsresultatService.tilbakestillBehandlingTilBehandlingsresultat", lines: {start: 23, end: 41}}
+    methodLines: {start: 24, end: 41}
+    annotationLines: [23]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "PersonidentService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt"
+  transactionAnnotationImport: {line: 11, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "hentAktør self-calls hentOgLagreAktør(lagre=false) at 77; may read provider/cache or manage identity state. Not annotated here; no unconditional persistence/commit assertion."
+  methods:
+  - id: "PersonidentService.hentAktør"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/personident/PersonidentService.kt", handler: "PersonidentService.hentAktør", lines: {start: 76, end: 85}}
+    methodLines: {start: 76, end: 85}
+    annotationLines: []
+    annotationFamily: NOT_APPLICABLE
+    declaredEntryPropagation: NOT_DECLARED
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "KompetanseService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseService.kt"
+  transactionAnnotationImport: {line: 9, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Annotated wrapper delegates to manually constructed schema helper; deleteAll/saveAll/subscribers execute in actual wrapper transaction when proxy active."
+  methods:
+  - id: "KompetanseService.oppdaterKompetanse"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseService.kt", handler: "KompetanseService.oppdaterKompetanse", lines: {start: 27, end: 29}}
+    methodLines: {start: 28, end: 29}
+    annotationLines: [27]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "KompetanseService.slettKompetanse"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/kompetanse/KompetanseService.kt", handler: "KompetanseService.slettKompetanse", lines: {start: 31, end: 33}}
+    methodLines: {start: 32, end: 33}
+    annotationLines: [31]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "UtenlandskPeriodebeløpService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløpService.kt"
+  transactionAnnotationImport: {line: 8, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Update/delete have no method annotation; manually constructed schema helper has no transaction annotation. Different copy method is annotated."
+  methods:
+  - id: "UtenlandskPeriodebeløpService.oppdaterUtenlandskPeriodebeløp"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløpService.kt", handler: "UtenlandskPeriodebeløpService.oppdaterUtenlandskPeriodebeløp", lines: {start: 23, end: 24}}
+    methodLines: {start: 23, end: 24}
+    annotationLines: []
+    annotationFamily: NOT_APPLICABLE
+    declaredEntryPropagation: NOT_DECLARED
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "UtenlandskPeriodebeløpService.slettUtenlandskPeriodebeløp"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/utenlandskperiodebeløp/UtenlandskPeriodebeløpService.kt", handler: "UtenlandskPeriodebeløpService.slettUtenlandskPeriodebeløp", lines: {start: 26, end: 27}}
+    methodLines: {start: 26, end: 27}
+    annotationLines: []
+    annotationFamily: NOT_APPLICABLE
+    declaredEntryPropagation: NOT_DECLARED
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "ValutakursService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/ValutakursService.kt"
+  transactionAnnotationImport: {line: 8, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Update/delete have no method annotation; manually constructed schema helper has no transaction annotation. Import of Transactional belongs to different copy method, not these entries."
+  methods:
+  - id: "ValutakursService.oppdaterValutakurs"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/ValutakursService.kt", handler: "ValutakursService.oppdaterValutakurs", lines: {start: 25, end: 26}}
+    methodLines: {start: 25, end: 26}
+    annotationLines: []
+    annotationFamily: NOT_APPLICABLE
+    declaredEntryPropagation: NOT_DECLARED
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "ValutakursService.slettValutakurs"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/eøs/valutakurs/ValutakursService.kt", handler: "ValutakursService.slettValutakurs", lines: {start: 28, end: 29}}
+    methodLines: {start: 28, end: 29}
+    annotationLines: []
+    annotationFamily: NOT_APPLICABLE
+    declaredEntryPropagation: NOT_DECLARED
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "PersongrunnlagService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt"
+  transactionAnnotationImport: {line: 36, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Refresh/add-child self-call annotated basis builder which saves/deactivates basis and posts work allocation/statistics; manual death mutates managed person at 355 then eligibility/log calls. Inner annotation does not independently commit."
+  methods:
+  - id: "PersongrunnlagService.oppdaterRegisteropplysninger"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt", handler: "PersongrunnlagService.oppdaterRegisteropplysninger", lines: {start: 105, end: 118}}
+    methodLines: {start: 106, end: 118}
+    annotationLines: [105]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "PersongrunnlagService.registrerManuellDødsfallPåPerson"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt", handler: "PersongrunnlagService.registrerManuellDødsfallPåPerson", lines: {start: 338, end: 358}}
+    methodLines: {start: 339, end: 358}
+    annotationLines: [338]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "PersongrunnlagService.leggTilBarnIPersonopplysningsgrunnlag"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/grunnlag/personopplysninger/PersongrunnlagService.kt", handler: "PersongrunnlagService.leggTilBarnIPersonopplysningsgrunnlag", lines: {start: 123, end: 153}}
+    methodLines: {start: 124, end: 153}
+    annotationLines: [123]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "TilbakestillBehandlingService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt"
+  transactionAnnotationImport: {line: 15, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Initialization resets eligibility, deletes benefit/period/recovery and progression with vedtak saveAndFlush; resettStegVedEndringPåVilkår deletes periods/recovery and saves result/progression. Each injected entry is distinct, subject to ambient participation."
+  methods:
+  - id: "TilbakestillBehandlingService.initierOgSettBehandlingTilVilkårsvurdering"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt", handler: "TilbakestillBehandlingService.initierOgSettBehandlingTilVilkårsvurdering", lines: {start: 28, end: 53}}
+    methodLines: {start: 29, end: 53}
+    annotationLines: [28]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/steg/TilbakestillBehandlingService.kt", handler: "TilbakestillBehandlingService.resettStegVedEndringPåVilkår", lines: {start: 84, end: 99}}
+    methodLines: {start: 85, end: 99}
+    annotationLines: [84]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "KorrigertEtterbetalingService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt"
+  transactionAnnotationImport: {line: 3, qualifiedName: "jakarta.transaction.Transactional"}
+  effectBoundary: "Create deactivates old row with saveAndFlush then log/new save; deactivate only managed aktiv=false plus log, no explicit entity save. Default Jakarta REQUIRED."
+  methods:
+  - id: "KorrigertEtterbetalingService.lagreKorrigertEtterbetaling"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt", handler: "KorrigertEtterbetalingService.lagreKorrigertEtterbetaling", lines: {start: 20, end: 31}}
+    methodLines: {start: 21, end: 31}
+    annotationLines: [20]
+    annotationFamily: JAKARTA
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "KorrigertEtterbetalingService.settKorrigeringPåBehandlingTilInaktiv"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertetterbetaling/KorrigertEtterbetalingService.kt", handler: "KorrigertEtterbetalingService.settKorrigeringPåBehandlingTilInaktiv", lines: {start: 33, end: 38}}
+    methodLines: {start: 34, end: 38}
+    annotationLines: [33]
+    annotationFamily: JAKARTA
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "KorrigertVedtakService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt"
+  transactionAnnotationImport: {line: 6, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Create deactivates old row with saveAndFlush then log/new save; deactivate only managed aktiv=false plus log, no explicit entity save. Default Spring REQUIRED."
+  methods:
+  - id: "KorrigertVedtakService.lagreKorrigertVedtak"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt", handler: "KorrigertVedtakService.lagreKorrigertVedtak", lines: {start: 17, end: 28}}
+    methodLines: {start: 18, end: 28}
+    annotationLines: [17]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "KorrigertVedtakService.settKorrigertVedtakPåBehandlingTilInaktiv"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/korrigertvedtak/KorrigertVedtakService.kt", handler: "KorrigertVedtakService.settKorrigertVedtakPåBehandlingTilInaktiv", lines: {start: 30, end: 35}}
+    methodLines: {start: 31, end: 35}
+    annotationLines: [30]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "SmåbarnstilleggKorrigeringService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/småbarnstilleggkorrigering/SmåbarnstilleggKorrigeringService.kt"
+  transactionAnnotationImport: {line: 3, qualifiedName: "jakarta.transaction.Transactional"}
+  effectBoundary: "Add mutates share collection addAll at 54 and logs; remove recalculates and repository update at 85 then log. Default Jakarta REQUIRED; lack of explicit save on add is not proof of no persistence."
+  methods:
+  - id: "SmåbarnstilleggKorrigeringService.leggTilSmåbarnstilleggPåBehandling"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/småbarnstilleggkorrigering/SmåbarnstilleggKorrigeringService.kt", handler: "SmåbarnstilleggKorrigeringService.leggTilSmåbarnstilleggPåBehandling", lines: {start: 31, end: 59}}
+    methodLines: {start: 32, end: 59}
+    annotationLines: [31]
+    annotationFamily: JAKARTA
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "SmåbarnstilleggKorrigeringService.fjernSmåbarnstilleggPåBehandling"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/småbarnstilleggkorrigering/SmåbarnstilleggKorrigeringService.kt", handler: "SmåbarnstilleggKorrigeringService.fjernSmåbarnstilleggPåBehandling", lines: {start: 61, end: 90}}
+    methodLines: {start: 62, end: 90}
+    annotationLines: [61]
+    annotationFamily: JAKARTA
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "FeilutbetaltValutaService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/feilutbetaltValuta/FeilutbetaltValutaService.kt"
+  transactionAnnotationImport: {line: 10, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Add saves and logs; remove logs and deletes; update mutates managed period fields without explicit entity save."
+  methods:
+  - id: "FeilutbetaltValutaService.leggTilFeilutbetaltValutaPeriode"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/feilutbetaltValuta/FeilutbetaltValutaService.kt", handler: "FeilutbetaltValutaService.leggTilFeilutbetaltValutaPeriode", lines: {start: 29, end: 42}}
+    methodLines: {start: 30, end: 42}
+    annotationLines: [29]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "FeilutbetaltValutaService.oppdatertFeilutbetaltValutaPeriode"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/feilutbetaltValuta/FeilutbetaltValutaService.kt", handler: "FeilutbetaltValutaService.oppdatertFeilutbetaltValutaPeriode", lines: {start: 65, end: 73}}
+    methodLines: {start: 66, end: 73}
+    annotationLines: [65]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "FeilutbetaltValutaService.fjernFeilutbetaltValutaPeriode"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/feilutbetaltValuta/FeilutbetaltValutaService.kt", handler: "FeilutbetaltValutaService.fjernFeilutbetaltValutaPeriode", lines: {start: 44, end: 51}}
+    methodLines: {start: 45, end: 51}
+    annotationLines: [44]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "RefusjonEøsService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/refusjonEøs/RefusjonEøsService.kt"
+  transactionAnnotationImport: {line: 8, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Add saves and logs; remove logs and deletes; update mutates managed refund fields without explicit entity save."
+  methods:
+  - id: "RefusjonEøsService.leggTilRefusjonEøsPeriode"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/refusjonEøs/RefusjonEøsService.kt", handler: "RefusjonEøsService.leggTilRefusjonEøsPeriode", lines: {start: 24, end: 38}}
+    methodLines: {start: 25, end: 38}
+    annotationLines: [24]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "RefusjonEøsService.oppdaterRefusjonEøsPeriode"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/refusjonEøs/RefusjonEøsService.kt", handler: "RefusjonEøsService.oppdaterRefusjonEøsPeriode", lines: {start: 62, end: 71}}
+    methodLines: {start: 63, end: 71}
+    annotationLines: [62]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "RefusjonEøsService.fjernRefusjonEøsPeriode"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/refusjonEøs/RefusjonEøsService.kt", handler: "RefusjonEøsService.fjernRefusjonEøsPeriode", lines: {start: 40, end: 46}}
+    methodLines: {start: 41, end: 46}
+    annotationLines: [40]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "VedtaksperiodeService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt"
+  transactionAnnotationImport: {line: 67, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Save override via private helper then self-call delete/regenerate/save periods, all inside actual entry transaction in proxy mode."
+  methods:
+  - id: "VedtaksperiodeService.oppdaterEndringstidspunktOgGenererVedtaksperioderPåNytt"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vedtak/vedtaksperiode/VedtaksperiodeService.kt", handler: "VedtaksperiodeService.oppdaterEndringstidspunktOgGenererVedtaksperioderPåNytt", lines: {start: 326, end: 337}}
+    methodLines: {start: 327, end: 337}
+    annotationLines: [326]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "VilkårService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt"
+  transactionAnnotationImport: {line: 26, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Mutate condition collections/results then injected eligibility update; delete/post may call injected Jakarta REQUIRED theme service which participates if entry scope active."
+  methods:
+  - id: "VilkårService.endreVilkår"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt", handler: "VilkårService.endreVilkår", lines: {start: 48, end: 82}}
+    methodLines: {start: 49, end: 82}
+    annotationLines: [48]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "VilkårService.deleteVilkårsperiode"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt", handler: "VilkårService.deleteVilkårsperiode", lines: {start: 84, end: 94}}
+    methodLines: {start: 85, end: 94}
+    annotationLines: [84]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "VilkårService.deleteVilkår"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt", handler: "VilkårService.deleteVilkår", lines: {start: 96, end: 125}}
+    methodLines: {start: 97, end: 125}
+    annotationLines: [96]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+  - id: "VilkårService.postVilkår"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårService.kt", handler: "VilkårService.postVilkår", lines: {start: 127, end: 148}}
+    methodLines: {start: 128, end: 148}
+    annotationLines: [127]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+- service: "AnnenVurderingService"
+  path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/AnnenVurderingService.kt"
+  transactionAnnotationImport: {line: 10, qualifiedName: "org.springframework.transaction.annotation.Transactional"}
+  effectBoundary: "Validate treatment ownership then mutate and repository.save at 39-45."
+  methods:
+  - id: "AnnenVurderingService.endreAnnenVurdering"
+    sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/AnnenVurderingService.kt", handler: "AnnenVurderingService.endreAnnenVurdering", lines: {start: 26, end: 46}}
+    methodLines: {start: 27, end: 46}
+    annotationLines: [26]
+    annotationFamily: SPRING
+    declaredEntryPropagation: REQUIRED_DEFAULT
+    callBoundary: INJECTED_FIELD_CANDIDATE_PROXY
+    observedCommit: UNKNOWN
+requiresNewDeclarationInventory:
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt", handler: "AvstemmingService.opprettKonsistensavstemmingAvsluttTask", lines: {start: 97, end: 98}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/AvstemmingService.kt", handler: "AvstemmingService.opprettKonsistensavstemmingFinnPerioderForRelevanteBehandlingerTask", lines: {start: 115, end: 116}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt", handler: "ForvalterService.kopierEndretUtbetalingFraForrigeBehandling", lines: {start: 105, end: 106}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt", handler: "ForvalterService.kjørForenkletSatsendringFor", lines: {start: 116, end: 117}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt", handler: "ForvalterService.lagKorrigertUtbetalingsoppdragOgIverksettMotØkonomi", lines: {start: 210, end: 211}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt", handler: "ForvalterService.oppdaterStønadFomTomForBehandling", lines: {start: 405, end: 406}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/AutovedtakStegService.kt", handler: "AutovedtakStegService.kjørBehandlingFødselshendelse", lines: {start: 79, end: 80}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt", handler: "DefaultKafkaProducer.sendMessageForTopicBehandling", lines: {start: 79, end: 80}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt", handler: "DefaultKafkaProducer.sendMessageForTopicSak", lines: {start: 94, end: 95}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt", handler: "DefaultKafkaProducer.sendFagsystemsbehandlingResponsForTopicTilbakekreving", lines: {start: 109, end: 110}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt", handler: "MockKafkaProducer.sendMessageForTopicBehandling", lines: {start: 197, end: 198}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/statistikk/producer/KafkaProducer.kt", handler: "MockKafkaProducer.sendMessageForTopicSak", lines: {start: 207, end: 208}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+- sourceEvidence: {path: "src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt", handler: "OpprettTaskService.opprettSatsendringTask", lines: {start: 117, end: 118}}
+  annotation: "@Transactional(propagation = Propagation.REQUIRES_NEW)"
+  invocationRequirement: Selected implementation, actually reached injected proxy call, active transaction interception; self-call annotation alone is insufficient.
+requiresNewReachabilityLimits:
+  responseSubtree: No such annotation in UtvidetBehandlingService, public share/change readers or period/DTO mapping.
+  preResponseEntryRegistry: Listed annotated mutator entries declare default REQUIRED; deeper dependencies may require additional entry tracking.
+  statisticsSender: Concrete source navigation is eventPublisher -> buffer listener, then a separate scheduler -> injected KafkaProducer; default/mock conditional selection must be retained.
+  otherDeclarations: AvstemmingService, ForvalterService, AutovedtakStegService and OpprettTaskService declarations are navigation evidence, not proof of execution on these 48 HTTP paths. Owner must prove actual call reachability before assigning independent effects.
+verification:
+  status: STATIC_CHECKS_COMPLETED
+  results: YAML parsed; 20 Controller groups and 48 direct call sites exactly matched source; 1 indirect HTTP call and bridge recorded; all 13 explicit REQUIRES_NEW declarations matched; 51 service entries and annotation locations resolved; 1532-file src digest and original shared audit hash unchanged.
+  businessTests: NOT_RUN_STATIC_AUDIT_ONLY
+  expectedDirectInventory: 20 groups / 48 unique source path plus response-call line pairs
+  expectedIndirectInventory: 1 HTTP entry / 1 source bridge
+  expectedExplicitRequiresNew: 13 distinct declaration path plus annotation line pairs
+  protectedFiles: Original shared audit hash and current src tree digest checked again before completion; no owner definitions, batch or progress edits made by this audit.
+

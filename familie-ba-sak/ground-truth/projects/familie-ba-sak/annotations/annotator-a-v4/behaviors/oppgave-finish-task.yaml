@@ -1,0 +1,119 @@
+schemaVersion: '2.2'
+behavior:
+  id: gt.familie-ba-sak.oppgave-finish-task
+  projectRef: familie-ba-sak
+  name: Finish Oppgave task
+  goal: Complete open remote Oppgave records and persist the corresponding local completion flag.
+  triggers:
+  - operationRef: op.task-handler.ferdigstill-oppgaver.do-task
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillOppgaver.kt#doTask
+  scenarios:
+  - id: complete-remote-and-local-task
+    kind: MAIN
+    stateBindings:
+      oppgave:
+        aggregateRef: DbOppgave
+        instanceRef: selectedLocalOppgave
+        stateDimension: completion
+    initialState: &id002
+      oppgave: OPEN_LOCAL
+    steps:
+    - id: finish-remote-oppgave
+      kind: INTERACTION
+      interactionRef: oi.local-client-call.src-main-kotlin-no-nav-familie-ba-sak-integrasjoner-oppgave-oppgaveservice.241.ferdigstilloppgave
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#ferdigstillOppgaver
+    - id: transition-1-oppgave
+      kind: TRANSITION
+      stateRef: oppgave
+      stateMutationRef: sm.oppgave.mark-local-finished-after-command
+      from: OPEN_LOCAL
+      to: FINISHED_LOCAL
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#ferdigstillOppgaver
+    finalState:
+      oppgave: FINISHED_LOCAL
+    outcome:
+      kind: SUCCESS
+    evidence: &id003
+    - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillOppgaver.kt#doTask
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#ferdigstillOppgaver
+  - id: mirror-already-closed-remote-task
+    kind: ALTERNATIVE
+    stateBindings:
+      oppgave:
+        aggregateRef: DbOppgave
+        instanceRef: selectedLocalOppgave
+        stateDimension: completion
+    initialState: &id004
+      oppgave: OPEN_LOCAL
+    steps:
+    - id: transition-1-oppgave
+      kind: TRANSITION
+      stateRef: oppgave
+      stateMutationRef: sm.oppgave.mark-local-finished-from-remote-state
+      from: OPEN_LOCAL
+      to: FINISHED_LOCAL
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#ferdigstillOppgaver
+    finalState:
+      oppgave: FINISHED_LOCAL
+    outcome:
+      kind: SUCCESS
+    evidence: &id005
+    - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillOppgaver.kt#doTask
+    - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#ferdigstillOppgaver
+  - id: remote-completion-fails
+    kind: FAILURE
+    stateBindings:
+      oppgave:
+        aggregateRef: DbOppgave
+        instanceRef: selectedLocalOppgave
+        stateDimension: completion
+    initialState: &id006
+      oppgave: OPEN_LOCAL
+    steps:
+    - id: source-guard
+      kind: VALIDATE
+      description: An exception from ferdigstillOppgave is wrapped in Feil before the local assignment.
+      evidence: &id001
+      - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillOppgaver.kt#doTask
+      - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#ferdigstillOppgaver
+    finalState:
+      oppgave: OPEN_LOCAL
+    outcome:
+      kind: BUSINESS_FAILURE
+    evidence: *id001
+  branchCoverage:
+  - id: branch-1-complete-remote-and-local-task
+    condition: Source path for complete-remote-and-local-task
+    sourceCondition: scenario arm complete-remote-and-local-task
+    expectedInitialState: *id002
+    disposition: SCENARIO
+    scenarioRefs:
+    - complete-remote-and-local-task
+    evidence: *id003
+  - id: branch-2-mirror-already-closed-remote-task
+    condition: Source path for mirror-already-closed-remote-task
+    sourceCondition: scenario arm mirror-already-closed-remote-task
+    expectedInitialState: *id004
+    disposition: SCENARIO
+    scenarioRefs:
+    - mirror-already-closed-remote-task
+    evidence: *id005
+  - id: branch-3-remote-completion-fails
+    condition: Source path for remote-completion-fails
+    sourceCondition: scenario arm remote-completion-fails
+    expectedInitialState: *id006
+    disposition: SCENARIO
+    scenarioRefs:
+    - remote-completion-fails
+    evidence: *id001
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/task/FerdigstillOppgaver.kt#doTask
+  - src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt#ferdigstillOppgaver
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

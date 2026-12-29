@@ -1,0 +1,88 @@
+behavior:
+  id: B05
+  name: 提交决定给审批人
+  goal: 在业务资料完整时建立双人控制，并将调查中的处理移交给独立审批人。
+  trigger: op.behandling.submit-decision
+  services: [svc.familie-ba-sak, svc.oppgave]
+  aggregates: [agg.behandling, agg.approval]
+  initialState: {agg.behandling: UTREDES}
+
+  chain:
+    - id: validate-decision-basis
+      require:
+        condition: 收件人、资格评估、派生结果、步骤顺序与步骤完成状态全部有效。
+        aggregate: agg.behandling
+        invariant: inv.behandling.editable
+      evidence: [ev.submit.service]
+    - id: propose-approval
+      transition:
+        ref: tr.approval.propose
+        aggregate: agg.approval
+        from: ABSENT
+        to: PROPOSED
+        operation: op.behandling.submit-decision
+        effect: 保存提案处理人和待审批双人控制记录。
+      evidence: [ev.submit.service, ev.approval.service]
+    - id: submit-treatment
+      transition:
+        ref: tr.behandling.submit
+        aggregate: agg.behandling
+        from: UTREDES
+        to: FATTER_VEDTAK
+        operation: op.behandling.submit-decision
+        effect: 锁定普通编辑并进入决定审批阶段。
+      evidence: [ev.submit.service, ev.behandling.service]
+    - createTask:
+        operation: op.external.oppgave.create
+        interaction: ix.ba-to-oppgave.create
+        purpose: 对非自动分支创建 GodkjenneVedtak 人工审批任务。
+      evidence: [ev.submit.service, ev.work-item.service]
+    - humanTask:
+        task: human-task.approve-decision
+      evidence: [ev.submit.service, ev.security]
+    - return: outcome.submit.awaiting-approval
+      evidence: [ev.submit.service]
+
+  alternatives:
+    - id: invalid-decision-basis
+      name: 决定基础资料不完整
+      when: 任一收件人、评估、结果或步骤校验失败。
+      chain:
+        - id: validate-decision-basis-failure
+          require:
+            condition: 所有决定基础校验均须通过。
+            aggregate: agg.behandling
+          evidence: [ev.submit.service]
+        - return: outcome.submit.rejected
+          evidence: [ev.submit.service, ev.error.mapping]
+
+  outcomes:
+    - id: outcome.submit.awaiting-approval
+      kind: ACCEPTED
+      paths: [main]
+      result: 处理已提交，等待独立审批人作出决定。
+      observable: 处理状态为 FATTER_VEDTAK，并存在 PROPOSED 双人控制记录和审批任务。
+      finalState: {agg.behandling: FATTER_VEDTAK, agg.approval: PROPOSED}
+      evidence: [ev.submit.service, ev.approval.service]
+    - id: outcome.submit.rejected
+      kind: BUSINESS_FAILURE
+      paths: [invalid-decision-basis]
+      result: 未建立审批记录，处理继续调查。
+      observable: 调用方收到具体业务校验错误。
+      finalState: {agg.behandling: UTREDES}
+      failure:
+        failingStep: validate-decision-basis-failure
+        discriminator: SendTilBeslutter validation of recipient assessments result or step state
+        condition: 决定基础未达到可提交条件。
+        violatedRule: 只有完整、一致且已处理的决定基础可以提交审批。
+      evidence: [ev.submit.service, ev.error.mapping]
+
+  bindings:
+    - id: binding.approval-treatment
+      from: trigger.path.behandlingId
+      to: propose-approval.aggregate.behandlingId
+      meaning: 双人控制、审批任务和处理状态指向同一 behandlingId。
+      evidence: [ev.submit.service]
+  invariants: [inv.behandling.editable, inv.behandling.separate-approver]
+  evidence: [ev.submit.service, ev.behandling.service, ev.approval.service]
+  confidence: HIGH

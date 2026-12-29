@@ -1,0 +1,120 @@
+behavior:
+  id: B02
+  name: 创建或重置案件处理
+  goal: 在专业案件上建立可调查的活动处理，或复用尚未进入决定阶段的活动处理。
+  trigger: op.behandling.create
+  services: [svc.familie-ba-sak, svc.oppgave]
+  aggregates: [agg.fagsak, agg.behandling, agg.vedtak]
+  initialState: {}
+
+  chain:
+    - observe:
+        operation: op.fagsak.get
+        purpose: 加载目标案件及其活动处理。
+      evidence: [ev.behandling.service]
+    - require:
+        condition: 目标案件存在且没有阻止新建的后期活动处理。
+        aggregate: agg.behandling
+        invariant: inv.behandling.one-active
+      evidence: [ev.behandling.service]
+    - id: create-treatment
+      transition:
+        ref: tr.behandling.create
+        aggregate: agg.behandling
+        from: ABSENT
+        to: UTREDES
+        operation: op.behandling.create
+        effect: 创建活动处理并初始化第一处理步骤。
+      evidence: [ev.behandling.entity, ev.behandling.service]
+    - id: create-decision-draft
+      transition:
+        ref: tr.vedtak.create-draft
+        aggregate: agg.vedtak
+        from: ABSENT
+        to: DRAFT
+        operation: op.behandling.create
+        effect: 创建该处理的活动决定草稿。
+      evidence: [ev.behandling.service, ev.vedtak.entity]
+    - createTask:
+        operation: op.external.oppgave.create
+        interaction: ix.ba-to-oppgave.create
+        purpose: 对非全自动分支创建处理工作任务。
+      evidence: [ev.behandling.service, ev.work-item.service]
+    - return: outcome.treatment.created
+      evidence: [ev.behandling.controller]
+
+  alternatives:
+    - id: reset-early-active
+      name: 重置较早阶段的活动处理
+      when: 已有活动处理尚未到 BESLUTTE_VEDTAK，允许返回第一步骤继续调查。
+      chain:
+        - observe:
+            operation: op.fagsak.get
+            purpose: 加载活动处理及当前步骤顺序。
+          evidence: [ev.behandling.service]
+        - id: reset-treatment
+          transition:
+            ref: tr.behandling.reset-active
+            aggregate: agg.behandling
+            from: ANY
+            to: UTREDES
+            operation: op.behandling.create
+            effect: 将活动处理重置到第一步骤并恢复调查状态。
+          evidence: [ev.behandling.service]
+        - return: outcome.treatment.reset
+          evidence: [ev.behandling.controller, ev.behandling.service]
+
+    - id: advanced-active-conflict
+      name: 后期活动处理阻止创建
+      when: 活动处理已经进入决定或后续阶段。
+      chain:
+        - observe:
+            operation: op.fagsak.get
+            purpose: 发现已进入决定阶段的活动处理。
+          evidence: [ev.behandling.service]
+        - id: check-active-treatment
+          require:
+            condition: 不得并行创建另一个活动处理。
+            aggregate: agg.behandling
+            invariant: inv.behandling.one-active
+          evidence: [ev.behandling.service]
+        - return: outcome.treatment.conflict
+          evidence: [ev.behandling.service, ev.error.mapping]
+
+  outcomes:
+    - id: outcome.treatment.created
+      kind: SUCCESS
+      paths: [main]
+      result: 新活动处理与决定草稿已建立。
+      observable: 返回新 behandlingId，状态为 UTREDES。
+      finalState: {agg.behandling: UTREDES, agg.vedtak: DRAFT}
+      evidence: [ev.behandling.controller, ev.behandling.service]
+    - id: outcome.treatment.reset
+      kind: SUCCESS
+      paths: [reset-early-active]
+      result: 复用活动处理并回到调查状态。
+      observable: 返回已有 behandlingId，当前步骤为第一步骤。
+      finalState: {agg.behandling: UTREDES}
+      evidence: [ev.behandling.service]
+    - id: outcome.treatment.conflict
+      kind: BUSINESS_FAILURE
+      paths: [advanced-active-conflict]
+      result: 未创建新处理，已有后期活动处理保持不变。
+      observable: API 返回映射后的 FunksjonellFeil。
+      finalState: {}
+      failure:
+        failingStep: check-active-treatment
+        discriminator: BehandlingService active treatment has reached BESLUTTE_VEDTAK or later
+        condition: 案件上存在不可重置的活动处理。
+        violatedRule: 同一案件不得并存两个活动处理。
+      evidence: [ev.behandling.service, ev.error.mapping]
+
+  bindings:
+    - id: binding.treatment-case
+      from: trigger.request.fagsakId
+      to: create-treatment.aggregate.fagsakId
+      meaning: 新处理、决定草稿和工作任务共享同一案件与处理标识。
+      evidence: [ev.behandling.controller, ev.behandling.service]
+  invariants: [inv.behandling.one-active]
+  evidence: [ev.behandling.controller, ev.behandling.service, ev.behandling.entity]
+  confidence: HIGH

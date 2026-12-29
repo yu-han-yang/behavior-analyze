@@ -1,0 +1,68 @@
+contractVersion: 0.2.6
+date: 2026-10-29
+status: PARTIALLY_APPLIED
+priorVersionsRemainValid: true
+priorVersions: [0.2.0, 0.2.1, 0.2.2, 0.2.3, 0.2.4, 0.2.5]
+reason: >-
+  The fixed letter continuation dispatches two concrete special-letter data producers and one ordinary letter-data
+  producer, then passes the selected common Brev value to a single PDF client. The existing SWITCH cases had no
+  explicit typed merge, so a downstream consumer could not safely bind the selected branch value without reading an
+  unselected or out-of-scope result.
+newSemantics:
+- Optional SWITCH.result fields declare type, nullability, one result source per case in the same selector order,
+  and one default-branch result source.
+- A merge reads only the value from the selected normally completed branch. Values from unselected, failed, or
+  incomplete branches are unavailable.
+- A downstream consumer binds the SWITCH result, not an individual branch-local result.
+compatibility: >-
+  Existing 0.2.0-0.2.5 definitions that do not use SWITCH.result retain their former meaning and need no version
+  edit. Only this continuation is upgraded to 0.2.6 for its new SWITCH.result field.
+definitions:
+  status: ONE_MIGRATED_WITH_REVIEW_GAPS
+  affected:
+  - id: task.send-autobrev-opphor-smabarn
+    definitionRef: endpoint-facts/continuations/task.send-autobrev-opphor-smabarn.yaml
+    migrationStatus: MIGRATED_TO_0.2.6
+    reviewStatus: IN_PROGRESS
+    switchId: autoDecisionNestedautoLetterCause
+    resultField:
+      name: letter
+      type: Brev
+      nullable: false
+      cases:
+      - when: DØDSFALL_BRUKER
+        source: autoDecisionNestedautoLetterDeath.result.letter
+        sourceType: Dødsfall
+      - when: KORREKSJON_VEDTAKSBREV
+        source: autoDecisionNestedautoLetterCorrection.result.letter
+        sourceType: KorreksjonVedtaksbrev
+      default:
+        source: autoDecisionNestedautoLetterSpecific.result.letter
+        sourceType: Vedtaksbrev
+    consumer: autoDecisionNestedautoLetterPdf.with.brev references autoDecisionNestedautoLetterCause.result.letter
+    sourceEvidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/DokumentGenereringService.kt
+      handler: genererBrevForVedtak cause-to-data selection and common client call
+      lines: {start: 33, end: 40}
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/BrevKlient.kt
+      handler: genererBrev accepts common Brev
+      lines: {start: 22, end: 28}
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Brev.kt
+      handler: Brev interface
+      lines: {start: 12, end: 16}
+    - path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/brev/domene/maler/Vedtaksbrev.kt
+      handler: Vedtaksbrev extends Brev
+      lines: {start: 5, end: 9}
+    verification:
+      contractChecker: PASS; 209 definitions; zero errors/warnings; bounded shape/evidence/reference check only
+      directOrderChecker: PASS; 209 definitions; direct order only
+      inMemoryCounterexamples: PASS; current binding accepted, cross-branch case/default references and reversed case order rejected
+      sourceComparison: PASS for producer order, common Brev input and selected-branch binding
+    remaining: >-
+      This migration does not complete the owning continuation. Its identity PDL disposition, source-origin failure
+      envelopes, typed child failure-prefix/effect accumulation and other source scopes remain IN_PROGRESS.
+      No runtime PDF call was made; no external review or stage approval is inferred.
+limits:
+- The bounded checker does not prove general type compatibility or path dominance for arbitrary DSL expressions.
+- No deployment/runtime schema or external PDF behavior is inferred.
+- This optional contract supplement does not authorize Stage3 or change Stage1/Stage2 external-review status.

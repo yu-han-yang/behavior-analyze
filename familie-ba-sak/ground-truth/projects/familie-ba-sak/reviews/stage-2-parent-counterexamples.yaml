@@ -1,0 +1,93 @@
+artifactKind: STAGE_2_PARENT_SOURCE_COUNTEREXAMPLES
+date: '2026-10-24'
+status: IN_PROGRESS
+scope: Finite source/DSL boundary comparisons; these do not complete the entire owning definition or establish runtime commits.
+entries:
+- definition: task.konsistensavstem-find-periods
+  method: SOURCE_AND_DSL_PATH_COMPARISON
+  case:
+    id: FINDER_ALREADY_SENT_LOG_FAILURE
+    premise: Sent guard is true and logger.info at worker40 throws.
+    expected: Early return41 is not reached; no period query or new Task save; report actual alreadySentLog failure in the current worker execution.
+    sourceEvidence:
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragFinnPerioderForRelevanteBehandlingerTask.kt, handler: doTask already-sent branch, lines: {start: 35, end: 42}}
+    comparedSteps: [alreadySent, alreadySentLog, skip]
+    result: CORRECTED_SOURCE_PATH_COMPARISON
+    limitations: Source possibility and control boundary only; no logging provider fault or task engine executed.
+- definition: task.konsistensavstem-find-periods
+  method: SOURCE_AND_DSL_PATH_COMPARISON
+  case:
+    id: FINDER_COUNT_LOG_FAILURE_BEFORE_TASK
+    premise: All period queries finish and the total-count logger.info at worker50 throws.
+    expected: Completed in-memory periods exist but constructDataTask and saveDataTask are not reached; current failure originates at periodCountLog.
+    sourceEvidence:
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/task/KonsistensavstemMotOppdragFinnPerioderForRelevanteBehandlingerTask.kt, handler: doTask count log before constructor, lines: {start: 44, end: 67}}
+    comparedSteps: [readChunks, periodCountLog, constructDataTask, saveDataTask]
+    result: CORRECTED_SOURCE_PATH_COMPARISON
+    limitations: Full period derivation source-origin review remains pending; no runtime fault or persistence invoked.
+- definition: op.http.feature-toggle-controller.hent-toggles
+  method: SOURCE_AND_DSL_PATH_COMPARISON
+  case:
+    id: FEATURE_EMAIL_SUCCESS_CALLBACK_FAILURE
+    premise: SDK actually selects byAnsvarligSaksbehandler, its parameter exists, context acquisition succeeds, but getClaims/get/toString in fold.onSuccess throws.
+    expected: hentSaksbehandlerEpost does not return VL through onFailure; its callback failure escapes to its SDK caller, whose own handling remains FT_SDK.
+    sourceEvidence:
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/config/featureToggle/ByAnsvarligSaksbehandler.kt, handler: isEnabled, lines: {start: 8, end: 12}}
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt, handler: hentSaksbehandlerEpost, lines: {start: 33, end: 39}}
+    result: CORRECTED_SOURCE_BOUNDARY_DESCRIPTION
+    limitations: Actual SDK dispatch and its handling are a premise/unknown, not an unconditional HTTP step or tested runtime result.
+- definition: op.http.forvalter-controller.send-korrigert-utbetalingsoppdrag-for-behandlinger
+  method: SOURCE_AND_DSL_PATH_COMPARISON
+  case:
+    id: RESEND_EARLIER_SUCCESS_LATER_EXCEPTION
+    premise: First treatment's remote operation is acknowledged and its independently advised REQUIRES_NEW transaction is confirmed committed; second treatment throws Exception before its POST. Controller catch logging and failure-set add complete normally.
+    expected: First iteration remote/local effects retained; second failure appended to harFeil; remaining iterations continue. Final HTTP200 does not erase the caught failure or imply all items succeeded.
+    sourceEvidence:
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt, handler: sendKorrigertUtbetalingsoppdragForBehandlinger, lines: {start: 149, end: 168}}
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt, handler: lagKorrigertUtbetalingsoppdragOgIverksettMotØkonomi, lines: {start: 210, end: 229}}
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/økonomi/ØkonomiKlient.kt, handler: iverksettOppdragPåNytt, lines: {start: 41, end: 50}}
+    comparedSteps: [resendEach, itemTransaction, postCorrected, saveCorrected, success]
+    actual: Per-item catch/NEXT and REACHED_ITERATIONS effect selectors are present, but success.result.failures is empty despite caught item failures.
+    result: FAIL_PENDING_CORRECTION
+    ownerPartition: 0
+    todo: Retain each actual caught failure through loop exhaustion and final END, including per-attempt identity for duplicate input IDs; do not mechanically add an unconditional failure to all-success paths.
+    limitations: Confirmed first commit is a premise, not an observation from this source-only environment. Current local transaction disposition remains bounded by actual proxy and commit evidence.
+- definition: op.http.forvalter-controller.send-korrigert-utbetalingsoppdrag-for-behandlinger
+  method: SOURCE_AND_DSL_PATH_COMPARISON
+  case:
+    id: RESEND_INDEPENDENT_COMMIT_THEN_OUTER_FAILURE
+    premise: A cross-bean ForvalterService invocation has actually committed its REQUIRES_NEW transaction, followed by a later controller response-construction failure.
+    expected: Later controller failure cannot roll back the earlier independent transaction or confirmed remote request; no outer controller transaction is declared.
+    sourceEvidence:
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterService.kt, handler: lagKorrigertUtbetalingsoppdragOgIverksettMotØkonomi, lines: {start: 210, end: 229}}
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/internal/ForvalterController.kt, handler: sendKorrigertUtbetalingsoppdragForBehandlinger, lines: {start: 149, end: 168}}
+    comparedSteps: [itemTransaction, success]
+    actual: The observed REQUIRES_NEW commit-text contradiction has been corrected in both bulk and single definitions; an active proxy completes a new transaction and suspends/resumes any caller transaction. Full accumulated-failure and prior-effect path review remains pending.
+    result: DECLARATION_CORRECTED_FULL_PATH_REVIEW_PENDING
+    ownerPartition: 0
+    todo: Correct the transaction-exit description and ensure prior independently committed instances are retained on later root failure; keep inactive-proxy and observed commit unknowns separate.
+    limitations: No runtime fault or database transaction was executed. Actual proxy activation and confirmed commit require additional evidence.
+- definition: task.autobrev
+  method: SOURCE_AND_DSL_PATH_COMPARISON
+  case:
+    id: AUTOBREV_ZERO_INNER_ITEMS
+    premise: Both age queries return an empty Fagsak set and all queries/logging complete normally.
+    expected: Outer ages 6 and 18 are still evaluated in source order, with no age task saves. Processing continues into the small-child phase; zero inner items create no nonexistent effect instances.
+    sourceEvidence:
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevTask.kt, handler: doTask and opprettTaskerForReduksjonPgaAlder, lines: {start: 29, end: 46}}
+    comparedSteps: [ages, birthdayCases, ageCases, saveAge, implemented]
+    result: PASS_FOR_DECLARED_BOUNDARY
+    limitations: The outer ages list is fixed and nonempty. This comparison does not certify the later small-child query or engine completion.
+- definition: task.autobrev
+  method: SOURCE_AND_DSL_PATH_COMPARISON
+  case:
+    id: AUTOBREV_MIDDLE_INNER_FAILURE
+    premise: An age has three selected cases; constructing/serializing/saving the second case task fails outward from the helper.
+    expected: Second case does not complete normally, third case and subsequent ages/small-child phase are skipped. Prior reached task-save instances require both outer ages and inner ageCases selectors, with durability decided by their actual owning persistence context.
+    sourceEvidence:
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/autovedtak/omregning/AutobrevTask.kt, handler: doTask and opprettTaskerForReduksjonPgaAlder, lines: {start: 29, end: 46}}
+    - {path: src/main/kotlin/no/nav/familie/ba/sak/task/OpprettTaskService.kt, handler: opprettAutovedtakFor6Og18ÅrBarn, lines: {start: 83, end: 100}}
+    comparedSteps: [ages, ageCases, ageTask, saveAge]
+    result: PASS_FOR_DECLARED_CONTROL_AND_SELECTOR_BOUNDARY
+    inMemoryMutantRef: reviews/stage-2-counterexample-check.py; nested_age_task_effect_loses_outer_iteration was actually rejected.
+    limitations: save failure may leave uncertain persistence effects; prior save is not automatically a confirmed commit. Task engine attempt and final state remain unresolved.

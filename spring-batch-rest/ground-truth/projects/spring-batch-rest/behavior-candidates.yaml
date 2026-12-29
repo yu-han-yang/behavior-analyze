@@ -1,0 +1,253 @@
+treeSha256: 2fc0cf5619736cbf9462312f5824ea401d3f6d0a17e2a3093135778d4b82689a
+candidates:
+  - id: discover
+    goal: 从注册表中选择目标并同步执行
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.jobList
+      - op.http.launch
+    reason: 从非空清单唯一选择与输入相同的名称，绑定 /name 并核对返回的 jobName。注册不保证后续启动一定成功。
+    evidence:
+      - catalog
+      - jobWire
+      - register
+      - person
+      - starter
+      - writerTest
+      - jobTest
+      - emJobs
+    support: COMPOSED
+  - id: track
+    goal: 按新执行 ID 核实终态
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.launch
+      - op.http.execGet
+    reason: POST 的 id 经资源 self 指向详情。按 id 读回并核对 jobId、jobName。仅异步且执行中可有限重读。
+    evidence:
+      - launch
+      - wire
+      - projection
+      - explore
+      - execTest
+      - asyncTest
+      - emAsync
+      - emZero
+      - ids
+    support: COMPOSED
+  - id: history
+    goal: 在按退出码筛选的历史中确认本次执行
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.launch
+      - op.http.execList
+    reason: 同步执行成功后按 jobName 的安全字面子集和实际 exitCode 查询，匹配唯一 (id,jobId,jobName) 和执行结果。
+    evidence:
+      - httpRepeat
+      - httpCode
+      - lookup
+      - accept
+      - aspect
+      - history
+      - projection
+      - listTest
+      - fallback
+      - emHistory
+    support: HTTP_PATTERN_STRONGER_ORACLE
+  - id: inspect
+    goal: 从失败历史定位一条失败执行并核对详情
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.execList
+      - op.http.execGet
+    reason: 用指定作业的唯一失败窗口项取得 id，检查详情归属及 FAILED；测试夹具证明相同 jobId 可有两个 id。
+    evidence:
+      - filterTest
+      - ids
+      - seed
+      - projection
+      - wire
+      - explore
+      - execTest
+      - listTest
+    support: COMPOSED
+  - id: contrast
+    goal: 同一人员作业分批使用不同参数，验证结果隔离
+    status: ACCEPTED
+    class: MULTI
+    operations:
+      - op.http.launch
+      - op.http.launch
+    reason: 两个不同执行 ID，单线程独占 writer。第一批 D 大写，第二批 To 小写，读取每次新增行并核对前缀。
+    evidence:
+      - writerTest
+      - writer
+      - csv
+      - filter
+      - person
+      - httpRepeat
+      - request
+      - params
+      - executors
+    support: HTTP_PATTERN_STRONGER_ORACLE
+  - id: catalog
+    goal: 查看注册作业清单
+    status: ACCEPTED
+    class: SINGLE
+    operations:
+      - op.http.jobList
+    reason: 查询时点的注册名集合与隔离夹具一致。
+    evidence:
+      - catalog
+      - jobTest
+      - emJobs
+      - person
+    support: SINGLE
+  - id: submit
+    goal: 启动已知人员作业
+    status: ACCEPTED
+    class: SINGLE
+    operations:
+      - op.http.launch
+    reason: 仅判定启动请求是否产生可识别的执行快照，不据此宣告异步完成。
+    evidence:
+      - launch
+      - starter
+      - writerTest
+      - emAsync
+    support: SINGLE
+  - id: snapshot
+    goal: 查看已知执行的当前状态
+    status: ACCEPTED
+    class: SINGLE
+    operations:
+      - op.http.execGet
+    reason: 按已知执行主键核对作业、实例与被查询状态。
+    evidence:
+      - explore
+      - execTest
+      - ids
+    support: SINGLE
+  - id: filter
+    goal: 按作业、退出码和每作业上限查看执行记录
+    status: ACCEPTED
+    class: SINGLE
+    operations:
+      - op.http.execList
+    reason: 在无时间并列的已知夹具中核对有序 ID 和退出码。
+    evidence:
+      - listTest
+      - filterTest
+      - lookup
+      - fallback
+      - order
+      - ids
+    support: SINGLE
+  - id: echo
+    status: REJECTED
+    operations:
+      - op.http.jobGet
+    reason: 原样返回路径名与链接，缺乏独立注册事实。保留 Endpoint。
+    evidence:
+      - echo
+      - emEcho
+  - id: validate
+    status: REJECTED
+    operations:
+      - op.http.jobGet
+      - op.http.launch
+    reason: 不能把任意名称回显当作注册校验。
+    evidence:
+      - echo
+      - starter
+      - emNoJob
+  - id: browse
+    status: REJECTED
+    operations:
+      - op.http.jobList
+      - op.http.jobGet
+    reason: 清单后读同名详情无新增业务事实。
+    evidence:
+      - catalog
+      - echo
+  - id: launchByInstance
+    status: REJECTED
+    operations:
+      - op.http.launch
+      - op.http.execGet
+    reason: jobId 与执行主键语义不同。
+    evidence:
+      - ids
+      - explore
+  - id: pollCache
+    status: REJECTED
+    operations:
+      - op.http.launch
+      - op.http.execList
+    reason: 默认缓存只接受非运行中事件，空结果不能证明执行已停止。
+    evidence:
+      - accept
+      - lookup
+      - aspect
+  - id: splitAsync
+    status: MERGED
+    operations:
+      - op.http.launch
+      - op.http.execGet
+    reason: 同步和异步归入 track，分支和轮询次数不增加目标数。
+    evidence:
+      - executors
+      - starter
+  - id: splitFilters
+    status: MERGED
+    operations:
+      - op.http.launch
+      - op.http.execList
+    reason: 不同过滤条件和窗口复用 history。
+    evidence:
+      - lookup
+      - fallback
+  - id: duplicate
+    status: PENDING
+    operations:
+      - op.http.launch
+      - op.http.launch
+    reason: 默认注入 UUID；禁用后的同参冲突需要固定作业重启策略与仓储状态。
+    evidence:
+      - starter
+      - executors
+      - errorTest
+  - id: diagnose
+    status: PENDING
+    operations:
+      - op.http.launch
+      - op.http.execList
+    reason: 原生失败测试用 ServerTest-job 主动抛错，Core 示例未注册这个作业，不能移植成默认可重复触发的流程。
+    evidence:
+      - httpFail
+      - testJob
+      - person
+  - id: jobsHistory
+    status: REJECTED
+    operations:
+      - op.http.jobList
+      - op.http.execList
+    reason: 注册名不能证明存在历史。仅从目录选取名称的筛选并入独立查询，不新增目标。
+    evidence:
+      - catalog
+      - history
+      - lookup
+  - id: quartz
+    status: OUT_OF_SCOPE
+    operations:
+      - op.http.quartzList
+      - op.http.quartzGet
+    reason: 仅适用于扩展示例，Core 不加载此模块。
+    evidence:
+      - corePom
+      - quartzPom
+      - quartzScan

@@ -1,0 +1,4618 @@
+dslVersion: 0.2.3
+kind: Endpoint
+id: op.http.oppgave-controller.ferdigstill-oppgave
+method: GET
+routes:
+- /api/oppgave/{oppgaveId}/ferdigstill
+purpose: Source Oppgave operation ferdigstill-oppgave
+source:
+  path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt
+  handler: OppgaveController.ferdigstillOppgave
+  lines: &id001
+    start: 130
+    end: 140
+  baselineRef: source-manifest.yaml
+  treeSha256: 3ac3aa95c947378a5ee3623610307950b465e60bab97c5fcfcc8e46b3f9fa4a7
+availability:
+  sourceSet: MAIN
+  conditions:
+  - Spring controller with azuread protection
+  unresolved:
+  - WIRE
+  - RUNTIME
+inputs:
+- id: oppgaveId
+  location: PATH
+  name: oppgaveId
+  type: Long
+  required: true
+  nullable: false
+  default: &id003
+    kind: NONE
+  validation:
+  - rule: Required path binding; source guards below
+    evidence: &id002
+    - &id004
+      path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt
+      handler: OppgaveController
+      lines: *id001
+  semantics: Path identity oppgaveId
+  evidence: *id002
+- id: authorization
+  location: HEADER
+  name: Authorization
+  type: azuread security context; exact transport version-dependent
+  required: UNKNOWN
+  nullable: UNKNOWN
+  default: *id003
+  validation:
+  - rule: ProtectedWithClaims azuread; source interceptor VEILEDER or SYSTEM
+    evidence:
+    - *id004
+    - path: src/main/kotlin/no/nav/familie/ba/sak/config/WebConfig.kt
+      handler: WebConfig
+      lines: &id022
+        start: 17
+        end: 25
+    - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+      handler: RolletilgangInterceptor
+      lines:
+        start: 19
+        end: 31
+  semantics: Identity/role context; no token value
+  evidence: *id002
+outputs:
+- id: httpStatus
+  location: HTTP_STATUS
+  type: integer
+  nullable: false
+  availableWhen: Normal handler response
+  semantics: 200; matching advice may also use200 for failures
+  evidence: *id002
+- id: message
+  location: RESPONSE_BODY
+  pointer: UNKNOWN
+  type: String
+  nullable: false
+  availableWhen: Normal response and serialization
+  semantics: Constant Oppgaven lukket; no task ID semanticoutput
+  evidence: *id002
+  binding:
+    wrapper: Ressurs
+    wrapperPointer: UNKNOWN
+    relativePointer: ''
+flow:
+- id: stage2Request
+  kind: ACTION
+  action: SYNC_CALL
+  target: Actual intercepted handler synchronous source execution; collector creates no extra runtime call/catch/transaction/thread
+  with:
+    oppgaveId: &id110
+      ref: $endpoint.inputs.oppgaveId
+    authorization:
+      ref: $endpoint.inputs.authorization
+  flow:
+  - id: boundary
+    kind: ACTION
+    action: READ
+    target: ProtectedWithClaims/binding remain library-dependent; explicit source global role interceptor decision before
+      handler
+    with: &id005 {}
+    evidence: &id195
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt
+      handler: OppgaveController.ferdigstillOppgave
+      lines: *id001
+    sourceTraceRef: reviews/stage-1-shared-access.yaml
+    runtime: Authentication/binding/interceptor relative order UNKNOWN
+    flow:
+    - id: boundary_principal
+      kind: ACTION
+      action: COMPUTE
+      target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+      with: *id005
+      result:
+        value:
+          type: String
+          bindings:
+          - when: &id023
+              predicate: Acquisition failure branch completed
+              args: &id006 []
+            from:
+              ref: $steps.boundary_principalFallback.result.value
+          - when: &id024
+              predicate: Acquisition success and projected null
+              args: *id006
+            from:
+              ref: $steps.boundary_principalNullValue.result.value
+          - when: &id025
+              predicate: Acquisition success and projected non-null
+              args: *id006
+            from:
+              ref: $steps.boundary_principalValue.result.value
+      evidence: &id007
+      - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+        handler: hentSaksbehandler
+        lines:
+          start: 25
+          end: 31
+      flow:
+      - id: boundary_principalAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching ONLY holder construction and tokenValidationContext access
+        with: *id005
+        result:
+          succeeded:
+            type: Boolean
+            bindings:
+            - &id026
+              when:
+                predicate: Acquisition body completed normally
+                args: *id006
+              literal: true
+            - when: &id027
+                predicate: Acquisition catch completed
+                args: *id006
+              from:
+                ref: $steps.boundary_principalCaught.result.succeeded
+          context:
+            type: TokenValidationContext
+            availableWhen: Acquisition succeeded only
+            from:
+              ref: $steps.boundary_principalRead.result.context
+        evidence: *id007
+        flow:
+        - id: boundary_principalRead
+          kind: ACTION
+          action: READ
+          target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+          with: *id005
+          result:
+            context:
+              type: TokenValidationContext
+              from:
+                ref: $steps.boundary_principalReadContext.result.context
+          evidence: *id007
+          onFailure: &id048
+          - when:
+              predicate: Holder construction or tokenValidationContext access raises Throwable inside acquisition only
+              args: *id006
+              evidence: *id007
+            handling: PROPAGATE
+            handlerEvidence: *id007
+            result: &id014
+              http: &id008
+                status: UNKNOWN
+                bodyPresent: UNKNOWN
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Acquisition Throwable caught only here; diagnostic retained, helper fallback continues
+              background: &id015
+                status: NOT_APPLICABLE
+                continuationRefs: *id006
+              failures: *id006
+              effectDisposition: *id006
+              failureCollections: &id009
+              - ref: $steps.stage2Request.result.sourceFailures
+            control: &id010
+              kind: PROPAGATE_FAILURE
+          flow:
+          - id: boundary_principalReadHolder
+            kind: ACTION
+            action: COMPUTE
+            target: SpringTokenValidationContextHolder actual constructor
+            with: *id005
+            result: &id029
+              holder:
+                type: SpringTokenValidationContextHolder
+            evidence: *id007
+            onFailure:
+            - when: &id011
+                predicate: This actual source operation throws, not a propagated child error
+                args: *id006
+                evidence: *id007
+              handling: PROPAGATE
+              handlerEvidence: *id007
+              result:
+                http: *id008
+                business: &id012
+                  status: UNKNOWN
+                  code: null
+                  meaning: Actual operation failure propagates with all already-captured source failures; active source catch/transaction/advice
+                    remain in force
+                background: &id013
+                  status: UNKNOWN
+                  continuationRefs: *id006
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual holder constructor acquisition failure
+                  step: boundary_principalReadHolder
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id007
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: boundary_principalReadContext
+            kind: ACTION
+            action: READ
+            target: holder.tokenValidationContext actual property access
+            with:
+              holder:
+                ref: $steps.boundary_principalReadHolder.result.holder
+            result: &id030
+              context:
+                type: TokenValidationContext
+            evidence: *id007
+            onFailure:
+            - when: *id011
+              handling: PROPAGATE
+              handlerEvidence: *id007
+              result:
+                http: *id008
+                business: *id012
+                background: *id013
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual tokenValidationContext access acquisition failure
+                  step: boundary_principalReadContext
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id007
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+        onFailure:
+        - when: &id049
+            predicate: Throwable escapes acquisition block only
+            args: *id006
+            evidence: *id007
+          handling: SOURCE_CATCH
+          handlerEvidence: *id007
+          result: *id014
+          flow:
+          - id: boundary_principalCaught
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onFailure fallback state; no claim projection
+            with: *id005
+            result: &id032
+              succeeded:
+                type: Boolean
+                literal: false
+            evidence: *id007
+          control: &id033
+            kind: NEXT
+      - id: boundary_principalProjected
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.boundary_principalAcquire.result.succeeded
+          - &id034
+            literal: true
+        then:
+        - id: boundary_principalProject
+          kind: ACTION
+          action: COMPUTE
+          target: fold.onSuccess getClaims azuread then get NAVident then nullable toString; preserve blank/non-null values
+          with: &id016
+            context:
+              ref: $steps.boundary_principalAcquire.result.context
+          result:
+            nullable:
+              type: String?
+              bindings:
+              - when: &id050
+                  predicate: Raw claim null branch completed
+                  args: *id006
+                from:
+                  ref: $steps.boundary_principalProjectNullClaim.result.nullable
+              - when: &id051
+                  predicate: Raw claim nonnull and toString returned
+                  args: *id006
+                from:
+                  ref: $steps.boundary_principalProjectText.result.nullable
+          evidence: *id007
+          onFailure: &id052
+          - when:
+              predicate: Claim lookup/toString/cast throws outside runCatching
+              args: *id006
+              evidence: *id007
+            handling: PROPAGATE
+            handlerEvidence: *id007
+            result: &id035
+              http: *id008
+              business:
+                status: UNKNOWN
+                code: null
+                meaning: Projection failure propagates; no acquisition fallback and no helper result
+              background: *id015
+              failures: *id006
+              effectDisposition: *id006
+              failureCollections: *id009
+            control: *id010
+          flow:
+          - id: boundary_principalProjectClaims
+            kind: ACTION
+            action: READ
+            target: context.getClaims azuread outside acquisition runCatching
+            with: *id016
+            result: &id037
+              claims:
+                type: Claims?
+                nullable: true
+            evidence: *id007
+            onFailure:
+            - when: *id011
+              handling: PROPAGATE
+              handlerEvidence: *id007
+              result:
+                http: *id008
+                business: *id012
+                background: *id013
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual getClaims failure outside acquisition capture
+                  step: boundary_principalProjectClaims
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id007
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: boundary_principalProjectRaw
+            kind: ACTION
+            action: COMPUTE
+            target: Source safe-navigation raw claim merge
+            with: *id005
+            flow:
+            - id: boundary_principalProjectClaimsNull
+              kind: DECISION
+              condition:
+                eq:
+                - &id017
+                  ref: $steps.boundary_principalProjectClaims.result.claims
+                - &id018
+                  literal: null
+              then:
+              - id: boundary_principalProjectAbsentClaims
+                kind: ACTION
+                action: COMPUTE
+                target: Safe-navigation null claims yields nullable claim; no getter invoked
+                with: *id005
+                result: &id038
+                  raw:
+                    type: Any?
+                    literal: null
+                evidence: *id007
+              else:
+              - id: boundary_principalProjectClaim
+                kind: ACTION
+                action: READ
+                target: claims.get exact NAVident claim
+                with:
+                  claims: *id017
+                  name: &id055
+                    literal: NAVident
+                result: &id040
+                  raw:
+                    type: Any?
+                    nullable: true
+                evidence: *id007
+                onFailure:
+                - when: *id011
+                  handling: PROPAGATE
+                  handlerEvidence: *id007
+                  result:
+                    http: *id008
+                    business: *id012
+                    background: *id013
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual NAVident claim lookup failure outside acquisition capture
+                      step: boundary_principalProjectClaim
+                      exception: Throwable; exact SDK/library type UNKNOWN
+                      propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                      evidence: *id007
+                    failureCollections: *id009
+                    effectDisposition: *id006
+                  control: *id010
+              evidence: *id007
+            result:
+              raw:
+                type: Any?
+                bindings:
+                - when: &id041
+                    predicate: Claims absent branch completed
+                    args: *id006
+                  from:
+                    ref: $steps.boundary_principalProjectAbsentClaims.result.raw
+                - when: &id042
+                    predicate: Claims present and get completed
+                    args: *id006
+                  from:
+                    ref: $steps.boundary_principalProjectClaim.result.raw
+            evidence: *id007
+          - id: boundary_principalProjectRawNull
+            kind: DECISION
+            condition:
+              eq:
+              - &id019
+                ref: $steps.boundary_principalProjectRaw.result.raw
+              - *id018
+            then:
+            - id: boundary_principalProjectNullClaim
+              kind: ACTION
+              action: COMPUTE
+              target: Safe-navigation null raw claim, no toString call
+              with: *id005
+              result: &id056
+                nullable:
+                  type: String?
+                  literal: null
+              evidence: *id007
+            else:
+            - id: boundary_principalProjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Actual nonnull claim.toString; blank/false text preserved
+              with:
+                raw: *id019
+              result: &id058
+                nullable: &id129
+                  type: String?
+                  nullable: true
+              evidence: *id007
+              onFailure:
+              - when: *id011
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id013
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual claim.toString fails outside acquisition capture
+                    step: boundary_principalProjectText
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id007
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            evidence: *id007
+        - id: boundary_principalNull
+          kind: DECISION
+          condition:
+            eq:
+            - &id020
+              ref: $steps.boundary_principalProject.result.nullable
+            - *id018
+          then:
+          - id: boundary_principalNullValue
+            kind: ACTION
+            action: COMPUTE
+            target: Normal-null Elvis fallback
+            with: *id005
+            result: &id021
+              value:
+                type: String
+                literal: VL
+            evidence: *id007
+          else:
+          - id: boundary_principalValue
+            kind: ACTION
+            action: COMPUTE
+            target: Non-null projected value
+            with: *id005
+            result:
+              value:
+                type: String
+                from: *id020
+            evidence: *id007
+          evidence: *id007
+        else:
+        - id: boundary_principalFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Acquisition failure fold.onFailure literal
+          with: *id005
+          result: *id021
+          evidence: *id007
+        evidence: *id007
+    - id: boundary_system
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.boundary_principal.result.value
+        - &id070
+          literal: VL
+      then:
+      - id: boundary_systemRole
+        kind: ACTION
+        action: COMPUTE
+        target: Bind source selected role
+        with: *id005
+        result:
+          role:
+            type: BehandlerRolle
+            literal: SYSTEM
+        evidence: &id046
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentRolletilgangFraSikkerhetscontext
+          lines:
+            start: 49
+            end: 69
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle
+          lines: *id022
+      else:
+      - id: boundary_groups
+        kind: ACTION
+        action: COMPUTE
+        target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+        with: *id005
+        result:
+          groups:
+            type: List<String>
+            bindings:
+            - when: *id023
+              from:
+                ref: $steps.boundary_groupsFallback.result.value
+            - when: *id024
+              from:
+                ref: $steps.boundary_groupsNullValue.result.value
+            - when: *id025
+              from:
+                ref: $steps.boundary_groupsValue.result.value
+        evidence: &id028
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentGrupper
+          lines:
+            start: 83
+            end: 92
+        flow:
+        - id: boundary_groupsAcquire
+          kind: ACTION
+          action: COMPUTE
+          target: Result.runCatching ONLY holder construction and tokenValidationContext access
+          with: *id005
+          result:
+            succeeded:
+              type: Boolean
+              bindings:
+              - *id026
+              - when: *id027
+                from:
+                  ref: $steps.boundary_groupsCaught.result.succeeded
+            context:
+              type: TokenValidationContext
+              availableWhen: Acquisition succeeded only
+              from:
+                ref: $steps.boundary_groupsRead.result.context
+          evidence: *id028
+          flow:
+          - id: boundary_groupsRead
+            kind: ACTION
+            action: READ
+            target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+            with: *id005
+            result:
+              context:
+                type: TokenValidationContext
+                from:
+                  ref: $steps.boundary_groupsReadContext.result.context
+            evidence: *id028
+            onFailure: &id071
+            - when:
+                predicate: Holder construction or tokenValidationContext access raises Throwable inside acquisition only
+                args: *id006
+                evidence: *id028
+              handling: PROPAGATE
+              handlerEvidence: *id028
+              result: *id014
+              control: *id010
+            flow:
+            - id: boundary_groupsReadHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder actual constructor
+              with: *id005
+              result: *id029
+              evidence: *id028
+              onFailure:
+              - when: &id031
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: *id006
+                  evidence: *id028
+                handling: PROPAGATE
+                handlerEvidence: *id028
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id013
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual holder constructor acquisition failure
+                    step: boundary_groupsReadHolder
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id028
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            - id: boundary_groupsReadContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext actual property access
+              with:
+                holder:
+                  ref: $steps.boundary_groupsReadHolder.result.holder
+              result: *id030
+              evidence: *id028
+              onFailure:
+              - when: *id031
+                handling: PROPAGATE
+                handlerEvidence: *id028
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id013
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual tokenValidationContext access acquisition failure
+                    step: boundary_groupsReadContext
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id028
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+          onFailure:
+          - when: &id072
+              predicate: Throwable escapes acquisition block only
+              args: *id006
+              evidence: *id028
+            handling: SOURCE_CATCH
+            handlerEvidence: *id028
+            result: *id014
+            flow:
+            - id: boundary_groupsCaught
+              kind: ACTION
+              action: COMPUTE
+              target: fold.onFailure fallback state; no claim projection
+              with: *id005
+              result: *id032
+              evidence: *id028
+            control: *id033
+        - id: boundary_groupsProjected
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.boundary_groupsAcquire.result.succeeded
+            - *id034
+          then:
+          - id: boundary_groupsProject
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onSuccess getClaims azuread then get groups; unsafe nullable List<String> cast
+            with: &id036
+              context:
+                ref: $steps.boundary_groupsAcquire.result.context
+            result:
+              nullable:
+                type: List<String>?
+                from:
+                  ref: $steps.boundary_groupsProjectCast.result.nullable
+            evidence: *id028
+            onFailure: &id073
+            - when:
+                predicate: Claim lookup/toString/cast throws outside runCatching
+                args: *id006
+                evidence: *id028
+              handling: PROPAGATE
+              handlerEvidence: *id028
+              result: *id035
+              control: *id010
+            flow:
+            - id: boundary_groupsProjectClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside acquisition runCatching
+              with: *id036
+              result: *id037
+              evidence: *id028
+              onFailure:
+              - when: *id031
+                handling: PROPAGATE
+                handlerEvidence: *id028
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id013
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual getClaims failure outside acquisition capture
+                    step: boundary_groupsProjectClaims
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id028
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            - id: boundary_groupsProjectRaw
+              kind: ACTION
+              action: COMPUTE
+              target: Source safe-navigation raw claim merge
+              with: *id005
+              flow:
+              - id: boundary_groupsProjectClaimsNull
+                kind: DECISION
+                condition:
+                  eq:
+                  - &id039
+                    ref: $steps.boundary_groupsProjectClaims.result.claims
+                  - *id018
+                then:
+                - id: boundary_groupsProjectAbsentClaims
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Safe-navigation null claims yields nullable claim; no getter invoked
+                  with: *id005
+                  result: *id038
+                  evidence: *id028
+                else:
+                - id: boundary_groupsProjectClaim
+                  kind: ACTION
+                  action: READ
+                  target: claims.get exact groups claim
+                  with:
+                    claims: *id039
+                    name: &id076
+                      literal: groups
+                  result: *id040
+                  evidence: *id028
+                  onFailure:
+                  - when: *id031
+                    handling: PROPAGATE
+                    handlerEvidence: *id028
+                    result:
+                      http: *id008
+                      business: *id012
+                      background: *id013
+                      failures:
+                      - kind: TECHNICAL
+                        reason: Actual groups claim lookup failure outside acquisition capture
+                        step: boundary_groupsProjectClaim
+                        exception: Throwable; exact SDK/library type UNKNOWN
+                        propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                        evidence: *id028
+                      failureCollections: *id009
+                      effectDisposition: *id006
+                    control: *id010
+                evidence: *id028
+              result:
+                raw:
+                  type: Any?
+                  bindings:
+                  - when: *id041
+                    from:
+                      ref: $steps.boundary_groupsProjectAbsentClaims.result.raw
+                  - when: *id042
+                    from:
+                      ref: $steps.boundary_groupsProjectClaim.result.raw
+              evidence: *id028
+            - id: boundary_groupsProjectCast
+              kind: ACTION
+              action: COMPUTE
+              target: Actual unchecked nullable List<String> cast, no element type validation
+              with:
+                raw:
+                  ref: $steps.boundary_groupsProjectRaw.result.raw
+              result: &id077
+                nullable:
+                  type: List<String>?
+                  nullable: true
+              evidence: *id028
+              onFailure:
+              - when: *id031
+                handling: PROPAGATE
+                handlerEvidence: *id028
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id013
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual unchecked groups cast fails outside acquisition capture
+                    step: boundary_groupsProjectCast
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id028
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+          - id: boundary_groupsNull
+            kind: DECISION
+            condition:
+              eq:
+              - &id043
+                ref: $steps.boundary_groupsProject.result.nullable
+              - *id018
+            then:
+            - id: boundary_groupsNullValue
+              kind: ACTION
+              action: COMPUTE
+              target: Normal-null Elvis fallback
+              with: *id005
+              result: &id044
+                value:
+                  type: List<String>
+                  literal: *id006
+              evidence: *id028
+            else:
+            - id: boundary_groupsValue
+              kind: ACTION
+              action: COMPUTE
+              target: Non-null projected value
+              with: *id005
+              result:
+                value:
+                  type: List<String>
+                  from: *id043
+              evidence: *id028
+            evidence: *id028
+          else:
+          - id: boundary_groupsFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Acquisition failure fold.onFailure literal
+            with: *id005
+            result: *id044
+            evidence: *id028
+          evidence: *id028
+      - id: boundary_highest
+        kind: SWITCH
+        select: &id045
+          ref: $steps.boundary_groups.result.groups
+        cases:
+        - when:
+            predicate: groups contains configured BESLUTTER_ROLLE
+            args: &id047
+            - *id045
+            evidence: *id046
+          flow:
+          - id: boundary_BESLUTTER
+            kind: ACTION
+            action: COMPUTE
+            target: Bind source selected role
+            with: *id005
+            result:
+              role:
+                type: BehandlerRolle
+                literal: BESLUTTER
+            evidence: *id046
+        - when:
+            predicate: groups contains configured SAKSBEHANDLER_ROLLE
+            args: *id047
+            evidence: *id046
+          flow:
+          - id: boundary_SAKSBEHANDLER
+            kind: ACTION
+            action: COMPUTE
+            target: Bind source selected role
+            with: *id005
+            result:
+              role:
+                type: BehandlerRolle
+                literal: SAKSBEHANDLER
+            evidence: *id046
+        - when:
+            predicate: groups contains configured VEILEDER_ROLLE
+            args: *id047
+            evidence: *id046
+          flow:
+          - id: boundary_VEILEDER
+            kind: ACTION
+            action: COMPUTE
+            target: Bind source selected role
+            with: *id005
+            result:
+              role:
+                type: BehandlerRolle
+                literal: VEILEDER
+            evidence: *id046
+        default:
+          flow:
+          - id: boundary_unknownRole
+            kind: ACTION
+            action: COMPUTE
+            target: Bind source selected role
+            with: *id005
+            result:
+              role:
+                type: BehandlerRolle
+                literal: UKJENT
+            evidence: *id046
+          meaning: No configured role membership
+        evidence: *id046
+      evidence: *id046
+    - id: boundary_selected
+      kind: ACTION
+      action: COMPUTE
+      target: 'Minimum-role merge: SYSTEM on VL; sufficient non-system highest role returns requested VEILEDER; otherwise
+        UKJENT'
+      with: *id005
+      result:
+        role:
+          type: BehandlerRolle
+          bindings:
+          - when:
+              predicate: boundary_system selected then
+              args: *id006
+              evidence: *id046
+            from:
+              ref: $steps.boundary_systemRole.result.role
+          - when:
+              predicate: boundary_highest selected BESLUTTER
+              args: *id006
+              evidence: *id046
+            literal: VEILEDER
+          - when:
+              predicate: boundary_highest selected SAKSBEHANDLER
+              args: *id006
+              evidence: *id046
+            literal: VEILEDER
+          - when:
+              predicate: boundary_highest selected VEILEDER
+              args: *id006
+              evidence: *id046
+            literal: VEILEDER
+          - when:
+              predicate: boundary_highest selected default
+              args: *id006
+              evidence: *id046
+            from:
+              ref: $steps.boundary_unknownRole.result.role
+      evidence: *id046
+    - id: boundary_denied
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.boundary_selected.result.role
+        - &id083
+          literal: UKJENT
+      then:
+      - id: boundary_denialPrincipal
+        kind: ACTION
+        action: COMPUTE
+        target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+        with: *id005
+        result:
+          value:
+            type: String
+            bindings:
+            - when: *id023
+              from:
+                ref: $steps.boundary_denialPrincipalFallback.result.value
+            - when: *id024
+              from:
+                ref: $steps.boundary_denialPrincipalNullValue.result.value
+            - when: *id025
+              from:
+                ref: $steps.boundary_denialPrincipalValue.result.value
+        evidence: *id007
+        flow:
+        - id: boundary_denialPrincipalAcquire
+          kind: ACTION
+          action: COMPUTE
+          target: Result.runCatching ONLY holder construction and tokenValidationContext access
+          with: *id005
+          result:
+            succeeded:
+              type: Boolean
+              bindings:
+              - *id026
+              - when: *id027
+                from:
+                  ref: $steps.boundary_denialPrincipalCaught.result.succeeded
+            context:
+              type: TokenValidationContext
+              availableWhen: Acquisition succeeded only
+              from:
+                ref: $steps.boundary_denialPrincipalRead.result.context
+          evidence: *id007
+          flow:
+          - id: boundary_denialPrincipalRead
+            kind: ACTION
+            action: READ
+            target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+            with: *id005
+            result:
+              context:
+                type: TokenValidationContext
+                from:
+                  ref: $steps.boundary_denialPrincipalReadContext.result.context
+            evidence: *id007
+            onFailure: *id048
+            flow:
+            - id: boundary_denialPrincipalReadHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder actual constructor
+              with: *id005
+              result: *id029
+              evidence: *id007
+              onFailure:
+              - when: *id011
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id013
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual holder constructor acquisition failure
+                    step: boundary_denialPrincipalReadHolder
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id007
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            - id: boundary_denialPrincipalReadContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext actual property access
+              with:
+                holder:
+                  ref: $steps.boundary_denialPrincipalReadHolder.result.holder
+              result: *id030
+              evidence: *id007
+              onFailure:
+              - when: *id011
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id013
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual tokenValidationContext access acquisition failure
+                    step: boundary_denialPrincipalReadContext
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id007
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+          onFailure:
+          - when: *id049
+            handling: SOURCE_CATCH
+            handlerEvidence: *id007
+            result: *id014
+            flow:
+            - id: boundary_denialPrincipalCaught
+              kind: ACTION
+              action: COMPUTE
+              target: fold.onFailure fallback state; no claim projection
+              with: *id005
+              result: *id032
+              evidence: *id007
+            control: *id033
+        - id: boundary_denialPrincipalProjected
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.boundary_denialPrincipalAcquire.result.succeeded
+            - *id034
+          then:
+          - id: boundary_denialPrincipalProject
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onSuccess getClaims azuread then get NAVident then nullable toString; preserve blank/non-null values
+            with: &id053
+              context:
+                ref: $steps.boundary_denialPrincipalAcquire.result.context
+            result:
+              nullable:
+                type: String?
+                bindings:
+                - when: *id050
+                  from:
+                    ref: $steps.boundary_denialPrincipalProjectNullClaim.result.nullable
+                - when: *id051
+                  from:
+                    ref: $steps.boundary_denialPrincipalProjectText.result.nullable
+            evidence: *id007
+            onFailure: *id052
+            flow:
+            - id: boundary_denialPrincipalProjectClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside acquisition runCatching
+              with: *id053
+              result: *id037
+              evidence: *id007
+              onFailure:
+              - when: *id011
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id013
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual getClaims failure outside acquisition capture
+                    step: boundary_denialPrincipalProjectClaims
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id007
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            - id: boundary_denialPrincipalProjectRaw
+              kind: ACTION
+              action: COMPUTE
+              target: Source safe-navigation raw claim merge
+              with: *id005
+              flow:
+              - id: boundary_denialPrincipalProjectClaimsNull
+                kind: DECISION
+                condition:
+                  eq:
+                  - &id054
+                    ref: $steps.boundary_denialPrincipalProjectClaims.result.claims
+                  - *id018
+                then:
+                - id: boundary_denialPrincipalProjectAbsentClaims
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Safe-navigation null claims yields nullable claim; no getter invoked
+                  with: *id005
+                  result: *id038
+                  evidence: *id007
+                else:
+                - id: boundary_denialPrincipalProjectClaim
+                  kind: ACTION
+                  action: READ
+                  target: claims.get exact NAVident claim
+                  with:
+                    claims: *id054
+                    name: *id055
+                  result: *id040
+                  evidence: *id007
+                  onFailure:
+                  - when: *id011
+                    handling: PROPAGATE
+                    handlerEvidence: *id007
+                    result:
+                      http: *id008
+                      business: *id012
+                      background: *id013
+                      failures:
+                      - kind: TECHNICAL
+                        reason: Actual NAVident claim lookup failure outside acquisition capture
+                        step: boundary_denialPrincipalProjectClaim
+                        exception: Throwable; exact SDK/library type UNKNOWN
+                        propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                        evidence: *id007
+                      failureCollections: *id009
+                      effectDisposition: *id006
+                    control: *id010
+                evidence: *id007
+              result:
+                raw:
+                  type: Any?
+                  bindings:
+                  - when: *id041
+                    from:
+                      ref: $steps.boundary_denialPrincipalProjectAbsentClaims.result.raw
+                  - when: *id042
+                    from:
+                      ref: $steps.boundary_denialPrincipalProjectClaim.result.raw
+              evidence: *id007
+            - id: boundary_denialPrincipalProjectRawNull
+              kind: DECISION
+              condition:
+                eq:
+                - &id057
+                  ref: $steps.boundary_denialPrincipalProjectRaw.result.raw
+                - *id018
+              then:
+              - id: boundary_denialPrincipalProjectNullClaim
+                kind: ACTION
+                action: COMPUTE
+                target: Safe-navigation null raw claim, no toString call
+                with: *id005
+                result: *id056
+                evidence: *id007
+              else:
+              - id: boundary_denialPrincipalProjectText
+                kind: ACTION
+                action: COMPUTE
+                target: Actual nonnull claim.toString; blank/false text preserved
+                with:
+                  raw: *id057
+                result: *id058
+                evidence: *id007
+                onFailure:
+                - when: *id011
+                  handling: PROPAGATE
+                  handlerEvidence: *id007
+                  result:
+                    http: *id008
+                    business: *id012
+                    background: *id013
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual claim.toString fails outside acquisition capture
+                      step: boundary_denialPrincipalProjectText
+                      exception: Throwable; exact SDK/library type UNKNOWN
+                      propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                      evidence: *id007
+                    failureCollections: *id009
+                    effectDisposition: *id006
+                  control: *id010
+              evidence: *id007
+          - id: boundary_denialPrincipalNull
+            kind: DECISION
+            condition:
+              eq:
+              - &id059
+                ref: $steps.boundary_denialPrincipalProject.result.nullable
+              - *id018
+            then:
+            - id: boundary_denialPrincipalNullValue
+              kind: ACTION
+              action: COMPUTE
+              target: Normal-null Elvis fallback
+              with: *id005
+              result: *id021
+              evidence: *id007
+            else:
+            - id: boundary_denialPrincipalValue
+              kind: ACTION
+              action: COMPUTE
+              target: Non-null projected value
+              with: *id005
+              result:
+                value:
+                  type: String
+                  from: *id059
+              evidence: *id007
+            evidence: *id007
+          else:
+          - id: boundary_denialPrincipalFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Acquisition failure fold.onFailure literal
+            with: *id005
+            result: *id021
+            evidence: *id007
+          evidence: *id007
+      - id: boundary_denialLog
+        kind: ACTION
+        action: SYNC_CALL
+        target: Source denial logger then servlet sendError in source order
+        with: &id060
+          principal:
+            ref: $steps.boundary_denialPrincipal.result.value
+        result: &id062
+          sent403:
+            type: Boolean
+            literal: true
+        evidence: &id061
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle denial
+          lines:
+            start: 21
+            end: 25
+        onFailure: *id006
+        flow:
+        - id: boundary_denialLogInfo
+          kind: ACTION
+          action: SYNC_CALL
+          target: logger.info denial with separately read principal
+          with: *id060
+          result:
+            logged:
+              type: Unit
+          evidence: *id061
+          onFailure:
+          - when: &id063
+              predicate: This actual source operation throws, not a propagated child error
+              args: *id006
+              evidence: *id061
+            handling: PROPAGATE
+            handlerEvidence: *id061
+            result:
+              http: *id008
+              business: *id012
+              background: *id013
+              failures:
+              - kind: TECHNICAL
+                reason: Actual logger.info denial with separately read principal operation fails; earlier diagnostic occurrence
+                  retained
+                step: boundary_denialLogInfo
+                exception: Throwable; exact SDK/library type UNKNOWN
+                propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                evidence: *id061
+              failureCollections: *id009
+              effectDisposition: *id006
+            control: *id010
+        - id: boundary_denialLogSendError
+          kind: ACTION
+          action: SYNC_CALL
+          target: response.sendError403 with Bruker har ikke tilgang
+          with:
+            status: &id101
+              literal: 403
+            message:
+              literal: Bruker har ikke tilgang
+          result: *id062
+          evidence: *id061
+          onFailure:
+          - when: *id063
+            handling: PROPAGATE
+            handlerEvidence: *id061
+            result:
+              http: *id008
+              business: *id012
+              background: *id013
+              failures:
+              - kind: TECHNICAL
+                reason: Actual response.sendError403 with Bruker har ikke tilgang operation fails; earlier diagnostic occurrence
+                  retained
+                step: boundary_denialLogSendError
+                exception: Throwable; exact SDK/library type UNKNOWN
+                propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                evidence: *id061
+              failureCollections: *id009
+              effectDisposition: *id006
+            control: *id010
+      - id: boundary_reject
+        kind: END
+        result:
+          http:
+            status: 403
+            bodyPresent: UNKNOWN
+          business:
+            status: BUSINESS_FAILURE
+            code: null
+            meaning: preHandle sends 403 then returns false; handler and remote call do not run
+          background: *id015
+          failures: *id006
+          effectDisposition: *id006
+          failureCollections: *id009
+        evidence: *id046
+      else:
+      - id: boundary_superPreHandle
+        kind: ACTION
+        action: SYNC_CALL
+        target: HandlerInterceptor.super.preHandle actual source call; default implementation/SDK behavior UNKNOWN
+        with: *id005
+        result:
+          allowed:
+            type: Boolean
+        evidence: &id064
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/http/interceptor/RolletilgangInterceptor.kt
+          handler: preHandle super
+          lines:
+            start: 17
+            end: 20
+        onFailure:
+        - when:
+            predicate: This actual source operation throws, not a propagated child error
+            args: *id006
+            evidence: *id064
+          handling: PROPAGATE
+          handlerEvidence: *id064
+          result:
+            http: *id008
+            business: *id012
+            background: *id013
+            failures:
+            - kind: TECHNICAL
+              reason: Actual source SYNC_CALL operation failed at boundary_superPreHandle
+              step: boundary_superPreHandle
+              exception: Throwable; exact SDK/library type UNKNOWN
+              propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+              evidence: *id064
+            failureCollections: *id009
+            effectDisposition: *id006
+          control: *id010
+      - id: boundary_superGate
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.boundary_superPreHandle.result.allowed
+          - literal: false
+        then:
+        - id: boundary_superStopped
+          kind: END
+          result:
+            http: *id008
+            business:
+              status: UNKNOWN
+              code: null
+              meaning: Superclass returned false; source handler gate stops, no source-defined 403 sendError in this branch
+            background: *id015
+            failures: *id006
+            effectDisposition: *id006
+            failureCollections: *id009
+          evidence: *id064
+        else: *id006
+        evidence: *id064
+      evidence: *id046
+    result:
+      allowed:
+        type: Boolean
+        literal: true
+        availableWhen: Source non-denied branch and superclass true completed; false branch ended root
+  - id: role
+    kind: ACTION
+    action: READ
+    target: TilgangService.verifiserHarTilgangTilHandling; highest role then source minimum comparison, name evaluation before
+      denial throw
+    with:
+      minimumBehandlerRolle: &id082
+        literal: SAKSBEHANDLER
+      handling: &id092
+        literal: ferdigstill oppgave
+    evidence: &id084
+    - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+      handler: verifiserHarTilgangTilHandling
+      lines:
+        start: 33
+        end: 42
+    flow:
+    - id: role_principal
+      kind: ACTION
+      action: COMPUTE
+      target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+      with: *id005
+      result:
+        value:
+          type: String
+          bindings:
+          - when: *id023
+            from:
+              ref: $steps.role_principalFallback.result.value
+          - when: *id024
+            from:
+              ref: $steps.role_principalNullValue.result.value
+          - when: *id025
+            from:
+              ref: $steps.role_principalValue.result.value
+      evidence: *id007
+      flow:
+      - id: role_principalAcquire
+        kind: ACTION
+        action: COMPUTE
+        target: Result.runCatching ONLY holder construction and tokenValidationContext access
+        with: *id005
+        result:
+          succeeded:
+            type: Boolean
+            bindings:
+            - *id026
+            - when: *id027
+              from:
+                ref: $steps.role_principalCaught.result.succeeded
+          context:
+            type: TokenValidationContext
+            availableWhen: Acquisition succeeded only
+            from:
+              ref: $steps.role_principalRead.result.context
+        evidence: *id007
+        flow:
+        - id: role_principalRead
+          kind: ACTION
+          action: READ
+          target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+          with: *id005
+          result:
+            context:
+              type: TokenValidationContext
+              from:
+                ref: $steps.role_principalReadContext.result.context
+          evidence: *id007
+          onFailure: *id048
+          flow:
+          - id: role_principalReadHolder
+            kind: ACTION
+            action: COMPUTE
+            target: SpringTokenValidationContextHolder actual constructor
+            with: *id005
+            result: *id029
+            evidence: *id007
+            onFailure:
+            - when: *id011
+              handling: PROPAGATE
+              handlerEvidence: *id007
+              result:
+                http: *id008
+                business: *id012
+                background: &id065
+                  status: UNKNOWN
+                  continuationRefs:
+                  - task.behandle-fodselshendelse
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual holder constructor acquisition failure
+                  step: role_principalReadHolder
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id007
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_principalReadContext
+            kind: ACTION
+            action: READ
+            target: holder.tokenValidationContext actual property access
+            with:
+              holder:
+                ref: $steps.role_principalReadHolder.result.holder
+            result: *id030
+            evidence: *id007
+            onFailure:
+            - when: *id011
+              handling: PROPAGATE
+              handlerEvidence: *id007
+              result:
+                http: *id008
+                business: *id012
+                background: *id065
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual tokenValidationContext access acquisition failure
+                  step: role_principalReadContext
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id007
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+        onFailure:
+        - when: *id049
+          handling: SOURCE_CATCH
+          handlerEvidence: *id007
+          result: *id014
+          flow:
+          - id: role_principalCaught
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onFailure fallback state; no claim projection
+            with: *id005
+            result: *id032
+            evidence: *id007
+          control: *id033
+      - id: role_principalProjected
+        kind: DECISION
+        condition:
+          eq:
+          - ref: $steps.role_principalAcquire.result.succeeded
+          - *id034
+        then:
+        - id: role_principalProject
+          kind: ACTION
+          action: COMPUTE
+          target: fold.onSuccess getClaims azuread then get NAVident then nullable toString; preserve blank/non-null values
+          with: &id066
+            context:
+              ref: $steps.role_principalAcquire.result.context
+          result:
+            nullable:
+              type: String?
+              bindings:
+              - when: *id050
+                from:
+                  ref: $steps.role_principalProjectNullClaim.result.nullable
+              - when: *id051
+                from:
+                  ref: $steps.role_principalProjectText.result.nullable
+          evidence: *id007
+          onFailure: *id052
+          flow:
+          - id: role_principalProjectClaims
+            kind: ACTION
+            action: READ
+            target: context.getClaims azuread outside acquisition runCatching
+            with: *id066
+            result: *id037
+            evidence: *id007
+            onFailure:
+            - when: *id011
+              handling: PROPAGATE
+              handlerEvidence: *id007
+              result:
+                http: *id008
+                business: *id012
+                background: *id065
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual getClaims failure outside acquisition capture
+                  step: role_principalProjectClaims
+                  exception: Throwable; exact SDK/library type UNKNOWN
+                  propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                  evidence: *id007
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_principalProjectRaw
+            kind: ACTION
+            action: COMPUTE
+            target: Source safe-navigation raw claim merge
+            with: *id005
+            flow:
+            - id: role_principalProjectClaimsNull
+              kind: DECISION
+              condition:
+                eq:
+                - &id067
+                  ref: $steps.role_principalProjectClaims.result.claims
+                - *id018
+              then:
+              - id: role_principalProjectAbsentClaims
+                kind: ACTION
+                action: COMPUTE
+                target: Safe-navigation null claims yields nullable claim; no getter invoked
+                with: *id005
+                result: *id038
+                evidence: *id007
+              else:
+              - id: role_principalProjectClaim
+                kind: ACTION
+                action: READ
+                target: claims.get exact NAVident claim
+                with:
+                  claims: *id067
+                  name: *id055
+                result: *id040
+                evidence: *id007
+                onFailure:
+                - when: *id011
+                  handling: PROPAGATE
+                  handlerEvidence: *id007
+                  result:
+                    http: *id008
+                    business: *id012
+                    background: *id065
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual NAVident claim lookup failure outside acquisition capture
+                      step: role_principalProjectClaim
+                      exception: Throwable; exact SDK/library type UNKNOWN
+                      propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                      evidence: *id007
+                    failureCollections: *id009
+                    effectDisposition: *id006
+                  control: *id010
+              evidence: *id007
+            result:
+              raw:
+                type: Any?
+                bindings:
+                - when: *id041
+                  from:
+                    ref: $steps.role_principalProjectAbsentClaims.result.raw
+                - when: *id042
+                  from:
+                    ref: $steps.role_principalProjectClaim.result.raw
+            evidence: *id007
+          - id: role_principalProjectRawNull
+            kind: DECISION
+            condition:
+              eq:
+              - &id068
+                ref: $steps.role_principalProjectRaw.result.raw
+              - *id018
+            then:
+            - id: role_principalProjectNullClaim
+              kind: ACTION
+              action: COMPUTE
+              target: Safe-navigation null raw claim, no toString call
+              with: *id005
+              result: *id056
+              evidence: *id007
+            else:
+            - id: role_principalProjectText
+              kind: ACTION
+              action: COMPUTE
+              target: Actual nonnull claim.toString; blank/false text preserved
+              with:
+                raw: *id068
+              result: *id058
+              evidence: *id007
+              onFailure:
+              - when: *id011
+                handling: PROPAGATE
+                handlerEvidence: *id007
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id065
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual claim.toString fails outside acquisition capture
+                    step: role_principalProjectText
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id007
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            evidence: *id007
+        - id: role_principalNull
+          kind: DECISION
+          condition:
+            eq:
+            - &id069
+              ref: $steps.role_principalProject.result.nullable
+            - *id018
+          then:
+          - id: role_principalNullValue
+            kind: ACTION
+            action: COMPUTE
+            target: Normal-null Elvis fallback
+            with: *id005
+            result: *id021
+            evidence: *id007
+          else:
+          - id: role_principalValue
+            kind: ACTION
+            action: COMPUTE
+            target: Non-null projected value
+            with: *id005
+            result:
+              value:
+                type: String
+                from: *id069
+            evidence: *id007
+          evidence: *id007
+        else:
+        - id: role_principalFallback
+          kind: ACTION
+          action: COMPUTE
+          target: Acquisition failure fold.onFailure literal
+          with: *id005
+          result: *id021
+          evidence: *id007
+        evidence: *id007
+    - id: role_system
+      kind: DECISION
+      condition:
+        eq:
+        - ref: $steps.role_principal.result.value
+        - *id070
+      then:
+      - id: role_systemRole
+        kind: ACTION
+        action: COMPUTE
+        target: Use BehandlerRolle.SYSTEM
+        with: *id005
+        evidence: &id080
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentHøyesteRolletilgangForInnloggetBruker / hentGrupper
+          lines:
+            start: 71
+            end: 91
+        result:
+          role:
+            literal: SYSTEM
+      else:
+      - id: role_groups
+        kind: ACTION
+        action: COMPUTE
+        target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+        with: *id005
+        result:
+          groups:
+            type: List<String>
+            bindings:
+            - when: *id023
+              from:
+                ref: $steps.role_groupsFallback.result.value
+            - when: *id024
+              from:
+                ref: $steps.role_groupsNullValue.result.value
+            - when: *id025
+              from:
+                ref: $steps.role_groupsValue.result.value
+        evidence: *id028
+        flow:
+        - id: role_groupsAcquire
+          kind: ACTION
+          action: COMPUTE
+          target: Result.runCatching ONLY holder construction and tokenValidationContext access
+          with: *id005
+          result:
+            succeeded:
+              type: Boolean
+              bindings:
+              - *id026
+              - when: *id027
+                from:
+                  ref: $steps.role_groupsCaught.result.succeeded
+            context:
+              type: TokenValidationContext
+              availableWhen: Acquisition succeeded only
+              from:
+                ref: $steps.role_groupsRead.result.context
+          evidence: *id028
+          flow:
+          - id: role_groupsRead
+            kind: ACTION
+            action: READ
+            target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+            with: *id005
+            result:
+              context:
+                type: TokenValidationContext
+                from:
+                  ref: $steps.role_groupsReadContext.result.context
+            evidence: *id028
+            onFailure: *id071
+            flow:
+            - id: role_groupsReadHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder actual constructor
+              with: *id005
+              result: *id029
+              evidence: *id028
+              onFailure:
+              - when: *id031
+                handling: PROPAGATE
+                handlerEvidence: *id028
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id065
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual holder constructor acquisition failure
+                    step: role_groupsReadHolder
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id028
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            - id: role_groupsReadContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext actual property access
+              with:
+                holder:
+                  ref: $steps.role_groupsReadHolder.result.holder
+              result: *id030
+              evidence: *id028
+              onFailure:
+              - when: *id031
+                handling: PROPAGATE
+                handlerEvidence: *id028
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id065
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual tokenValidationContext access acquisition failure
+                    step: role_groupsReadContext
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id028
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+          onFailure:
+          - when: *id072
+            handling: SOURCE_CATCH
+            handlerEvidence: *id028
+            result: *id014
+            flow:
+            - id: role_groupsCaught
+              kind: ACTION
+              action: COMPUTE
+              target: fold.onFailure fallback state; no claim projection
+              with: *id005
+              result: *id032
+              evidence: *id028
+            control: *id033
+        - id: role_groupsProjected
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.role_groupsAcquire.result.succeeded
+            - *id034
+          then:
+          - id: role_groupsProject
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onSuccess getClaims azuread then get groups; unsafe nullable List<String> cast
+            with: &id074
+              context:
+                ref: $steps.role_groupsAcquire.result.context
+            result:
+              nullable:
+                type: List<String>?
+                from:
+                  ref: $steps.role_groupsProjectCast.result.nullable
+            evidence: *id028
+            onFailure: *id073
+            flow:
+            - id: role_groupsProjectClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside acquisition runCatching
+              with: *id074
+              result: *id037
+              evidence: *id028
+              onFailure:
+              - when: *id031
+                handling: PROPAGATE
+                handlerEvidence: *id028
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id065
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual getClaims failure outside acquisition capture
+                    step: role_groupsProjectClaims
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id028
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            - id: role_groupsProjectRaw
+              kind: ACTION
+              action: COMPUTE
+              target: Source safe-navigation raw claim merge
+              with: *id005
+              flow:
+              - id: role_groupsProjectClaimsNull
+                kind: DECISION
+                condition:
+                  eq:
+                  - &id075
+                    ref: $steps.role_groupsProjectClaims.result.claims
+                  - *id018
+                then:
+                - id: role_groupsProjectAbsentClaims
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Safe-navigation null claims yields nullable claim; no getter invoked
+                  with: *id005
+                  result: *id038
+                  evidence: *id028
+                else:
+                - id: role_groupsProjectClaim
+                  kind: ACTION
+                  action: READ
+                  target: claims.get exact groups claim
+                  with:
+                    claims: *id075
+                    name: *id076
+                  result: *id040
+                  evidence: *id028
+                  onFailure:
+                  - when: *id031
+                    handling: PROPAGATE
+                    handlerEvidence: *id028
+                    result:
+                      http: *id008
+                      business: *id012
+                      background: *id065
+                      failures:
+                      - kind: TECHNICAL
+                        reason: Actual groups claim lookup failure outside acquisition capture
+                        step: role_groupsProjectClaim
+                        exception: Throwable; exact SDK/library type UNKNOWN
+                        propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                        evidence: *id028
+                      failureCollections: *id009
+                      effectDisposition: *id006
+                    control: *id010
+                evidence: *id028
+              result:
+                raw:
+                  type: Any?
+                  bindings:
+                  - when: *id041
+                    from:
+                      ref: $steps.role_groupsProjectAbsentClaims.result.raw
+                  - when: *id042
+                    from:
+                      ref: $steps.role_groupsProjectClaim.result.raw
+              evidence: *id028
+            - id: role_groupsProjectCast
+              kind: ACTION
+              action: COMPUTE
+              target: Actual unchecked nullable List<String> cast, no element type validation
+              with:
+                raw:
+                  ref: $steps.role_groupsProjectRaw.result.raw
+              result: *id077
+              evidence: *id028
+              onFailure:
+              - when: *id031
+                handling: PROPAGATE
+                handlerEvidence: *id028
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id065
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual unchecked groups cast fails outside acquisition capture
+                    step: role_groupsProjectCast
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id028
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+          - id: role_groupsNull
+            kind: DECISION
+            condition:
+              eq:
+              - &id078
+                ref: $steps.role_groupsProject.result.nullable
+              - *id018
+            then:
+            - id: role_groupsNullValue
+              kind: ACTION
+              action: COMPUTE
+              target: Normal-null Elvis fallback
+              with: *id005
+              result: *id044
+              evidence: *id028
+            else:
+            - id: role_groupsValue
+              kind: ACTION
+              action: COMPUTE
+              target: Non-null projected value
+              with: *id005
+              result:
+                value:
+                  type: List<String>
+                  from: *id078
+              evidence: *id028
+            evidence: *id028
+          else:
+          - id: role_groupsFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Acquisition failure fold.onFailure literal
+            with: *id005
+            result: *id044
+            evidence: *id028
+          evidence: *id028
+      - id: role_highestUserRole
+        kind: SWITCH
+        select: &id079
+          ref: $steps.role_groups.result.groups
+        cases:
+        - when:
+            predicate: groups contains configured BESLUTTER_ROLLE
+            args: &id081
+            - *id079
+            evidence: *id080
+          flow:
+          - id: role_BESLUTTER
+            kind: ACTION
+            action: COMPUTE
+            target: Select highest matching source role
+            with: *id005
+            evidence: *id080
+            result:
+              role:
+                literal: BESLUTTER
+        - when:
+            predicate: groups contains configured SAKSBEHANDLER_ROLLE
+            args: *id081
+            evidence: *id080
+          flow:
+          - id: role_SAKSBEHANDLER
+            kind: ACTION
+            action: COMPUTE
+            target: Select highest matching source role
+            with: *id005
+            evidence: *id080
+            result:
+              role: *id082
+        - when:
+            predicate: groups contains configured VEILEDER_ROLLE
+            args: *id081
+            evidence: *id080
+          flow:
+          - id: role_VEILEDER
+            kind: ACTION
+            action: COMPUTE
+            target: Select highest matching source role
+            with: *id005
+            evidence: *id080
+            result:
+              role:
+                literal: VEILEDER
+        default:
+          flow:
+          - id: role_unknownRole
+            kind: ACTION
+            action: COMPUTE
+            target: No configured group matched
+            with: *id005
+            evidence: *id080
+            result:
+              role: *id083
+        evidence: *id080
+      merge: Normal selected branch returns to next sibling; propagated exception skips remaining siblings.
+    - id: role_selectedRole
+      kind: ACTION
+      action: COMPUTE
+      target: Merge the selected system/user role only; do not evaluate unselected branch values
+      with: *id005
+      evidence: *id080
+      result:
+        role:
+          type: BehandlerRolle
+          bindings:
+          - when:
+              predicate: system branch was selected
+              args: *id006
+              evidence: *id080
+            from:
+              ref: $steps.role_systemRole.result.role
+          - when:
+              predicate: highestUserRole selected BESLUTTER
+              args: *id006
+              evidence: *id080
+            from:
+              ref: $steps.role_BESLUTTER.result.role
+          - when:
+              predicate: highestUserRole selected SAKSBEHANDLER
+              args: *id006
+              evidence: *id080
+            from:
+              ref: $steps.role_SAKSBEHANDLER.result.role
+          - when:
+              predicate: highestUserRole selected VEILEDER
+              args: *id006
+              evidence: *id080
+            from:
+              ref: $steps.role_VEILEDER.result.role
+          - when:
+              predicate: highestUserRole default selected
+              args: *id006
+              evidence: *id080
+            from:
+              ref: $steps.role_unknownRole.result.role
+    - id: role_denied
+      kind: DECISION
+      condition:
+        predicate: minimumBehandlerRolle.nivå > selectedRole.nivå
+        args:
+        - *id082
+        - ref: $steps.role_selectedRole.result.role
+        evidence: *id084
+      then:
+      - id: role_denialName
+        kind: ACTION
+        action: COMPUTE
+        target: Source context helper; acquisition catch precedes uncaught fold.onSuccess projection
+        with: *id005
+        result:
+          value:
+            type: String
+            bindings:
+            - when: *id023
+              from:
+                ref: $steps.role_denialNameFallback.result.value
+            - when: *id024
+              from:
+                ref: $steps.role_denialNameNullValue.result.value
+            - when: *id025
+              from:
+                ref: $steps.role_denialNameValue.result.value
+        evidence: &id085
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/SikkerhetContext.kt
+          handler: hentSaksbehandlerNavn
+          lines:
+            start: 41
+            end: 47
+        flow:
+        - id: role_denialNameAcquire
+          kind: ACTION
+          action: COMPUTE
+          target: Result.runCatching ONLY holder construction and tokenValidationContext access
+          with: *id005
+          result:
+            succeeded:
+              type: Boolean
+              bindings:
+              - *id026
+              - when: *id027
+                from:
+                  ref: $steps.role_denialNameCaught.result.succeeded
+            context:
+              type: TokenValidationContext
+              availableWhen: Acquisition succeeded only
+              from:
+                ref: $steps.role_denialNameRead.result.context
+          evidence: *id085
+          flow:
+          - id: role_denialNameRead
+            kind: ACTION
+            action: READ
+            target: Construct SpringTokenValidationContextHolder and access tokenValidationContext
+            with: *id005
+            result:
+              context:
+                type: TokenValidationContext
+                from:
+                  ref: $steps.role_denialNameReadContext.result.context
+            evidence: *id085
+            onFailure:
+            - when:
+                predicate: Holder construction or tokenValidationContext access raises Throwable inside acquisition only
+                args: *id006
+                evidence: *id085
+              handling: PROPAGATE
+              handlerEvidence: *id085
+              result: *id014
+              control: *id010
+            flow:
+            - id: role_denialNameReadHolder
+              kind: ACTION
+              action: COMPUTE
+              target: SpringTokenValidationContextHolder actual constructor
+              with: *id005
+              result: *id029
+              evidence: *id085
+              onFailure:
+              - when: &id086
+                  predicate: This actual source operation throws, not a propagated child error
+                  args: *id006
+                  evidence: *id085
+                handling: PROPAGATE
+                handlerEvidence: *id085
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id065
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual holder constructor acquisition failure
+                    step: role_denialNameReadHolder
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id085
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            - id: role_denialNameReadContext
+              kind: ACTION
+              action: READ
+              target: holder.tokenValidationContext actual property access
+              with:
+                holder:
+                  ref: $steps.role_denialNameReadHolder.result.holder
+              result: *id030
+              evidence: *id085
+              onFailure:
+              - when: *id086
+                handling: PROPAGATE
+                handlerEvidence: *id085
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id065
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual tokenValidationContext access acquisition failure
+                    step: role_denialNameReadContext
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id085
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+          onFailure:
+          - when:
+              predicate: Throwable escapes acquisition block only
+              args: *id006
+              evidence: *id085
+            handling: SOURCE_CATCH
+            handlerEvidence: *id085
+            result: *id014
+            flow:
+            - id: role_denialNameCaught
+              kind: ACTION
+              action: COMPUTE
+              target: fold.onFailure fallback state; no claim projection
+              with: *id005
+              result: *id032
+              evidence: *id085
+            control: *id033
+        - id: role_denialNameProjected
+          kind: DECISION
+          condition:
+            eq:
+            - ref: $steps.role_denialNameAcquire.result.succeeded
+            - *id034
+          then:
+          - id: role_denialNameProject
+            kind: ACTION
+            action: COMPUTE
+            target: fold.onSuccess getClaims azuread then get name then nullable toString; preserve blank/non-null values
+            with: &id087
+              context:
+                ref: $steps.role_denialNameAcquire.result.context
+            result:
+              nullable:
+                type: String?
+                bindings:
+                - when: *id050
+                  from:
+                    ref: $steps.role_denialNameProjectNullClaim.result.nullable
+                - when: *id051
+                  from:
+                    ref: $steps.role_denialNameProjectText.result.nullable
+            evidence: *id085
+            onFailure:
+            - when:
+                predicate: Claim lookup/toString/cast throws outside runCatching
+                args: *id006
+                evidence: *id085
+              handling: PROPAGATE
+              handlerEvidence: *id085
+              result: *id035
+              control: *id010
+            flow:
+            - id: role_denialNameProjectClaims
+              kind: ACTION
+              action: READ
+              target: context.getClaims azuread outside acquisition runCatching
+              with: *id087
+              result: *id037
+              evidence: *id085
+              onFailure:
+              - when: *id086
+                handling: PROPAGATE
+                handlerEvidence: *id085
+                result:
+                  http: *id008
+                  business: *id012
+                  background: *id065
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual getClaims failure outside acquisition capture
+                    step: role_denialNameProjectClaims
+                    exception: Throwable; exact SDK/library type UNKNOWN
+                    propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                    evidence: *id085
+                  failureCollections: *id009
+                  effectDisposition: *id006
+                control: *id010
+            - id: role_denialNameProjectRaw
+              kind: ACTION
+              action: COMPUTE
+              target: Source safe-navigation raw claim merge
+              with: *id005
+              flow:
+              - id: role_denialNameProjectClaimsNull
+                kind: DECISION
+                condition:
+                  eq:
+                  - &id088
+                    ref: $steps.role_denialNameProjectClaims.result.claims
+                  - *id018
+                then:
+                - id: role_denialNameProjectAbsentClaims
+                  kind: ACTION
+                  action: COMPUTE
+                  target: Safe-navigation null claims yields nullable claim; no getter invoked
+                  with: *id005
+                  result: *id038
+                  evidence: *id085
+                else:
+                - id: role_denialNameProjectClaim
+                  kind: ACTION
+                  action: READ
+                  target: claims.get exact name claim
+                  with:
+                    claims: *id088
+                    name:
+                      literal: name
+                  result: *id040
+                  evidence: *id085
+                  onFailure:
+                  - when: *id086
+                    handling: PROPAGATE
+                    handlerEvidence: *id085
+                    result:
+                      http: *id008
+                      business: *id012
+                      background: *id065
+                      failures:
+                      - kind: TECHNICAL
+                        reason: Actual name claim lookup failure outside acquisition capture
+                        step: role_denialNameProjectClaim
+                        exception: Throwable; exact SDK/library type UNKNOWN
+                        propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                        evidence: *id085
+                      failureCollections: *id009
+                      effectDisposition: *id006
+                    control: *id010
+                evidence: *id085
+              result:
+                raw:
+                  type: Any?
+                  bindings:
+                  - when: *id041
+                    from:
+                      ref: $steps.role_denialNameProjectAbsentClaims.result.raw
+                  - when: *id042
+                    from:
+                      ref: $steps.role_denialNameProjectClaim.result.raw
+              evidence: *id085
+            - id: role_denialNameProjectRawNull
+              kind: DECISION
+              condition:
+                eq:
+                - &id089
+                  ref: $steps.role_denialNameProjectRaw.result.raw
+                - *id018
+              then:
+              - id: role_denialNameProjectNullClaim
+                kind: ACTION
+                action: COMPUTE
+                target: Safe-navigation null raw claim, no toString call
+                with: *id005
+                result: *id056
+                evidence: *id085
+              else:
+              - id: role_denialNameProjectText
+                kind: ACTION
+                action: COMPUTE
+                target: Actual nonnull claim.toString; blank/false text preserved
+                with:
+                  raw: *id089
+                result: *id058
+                evidence: *id085
+                onFailure:
+                - when: *id086
+                  handling: PROPAGATE
+                  handlerEvidence: *id085
+                  result:
+                    http: *id008
+                    business: *id012
+                    background: *id065
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual claim.toString fails outside acquisition capture
+                      step: role_denialNameProjectText
+                      exception: Throwable; exact SDK/library type UNKNOWN
+                      propagation: Original occurrence propagates; no same-handler retry or new event on rethrow
+                      evidence: *id085
+                    failureCollections: *id009
+                    effectDisposition: *id006
+                  control: *id010
+              evidence: *id085
+          - id: role_denialNameNull
+            kind: DECISION
+            condition:
+              eq:
+              - &id090
+                ref: $steps.role_denialNameProject.result.nullable
+              - *id018
+            then:
+            - id: role_denialNameNullValue
+              kind: ACTION
+              action: COMPUTE
+              target: Normal-null Elvis fallback
+              with: *id005
+              result: &id091
+                value:
+                  type: String
+                  literal: System
+              evidence: *id085
+            else:
+            - id: role_denialNameValue
+              kind: ACTION
+              action: COMPUTE
+              target: Non-null projected value
+              with: *id005
+              result:
+                value:
+                  type: String
+                  from: *id090
+              evidence: *id085
+            evidence: *id085
+          else:
+          - id: role_denialNameFallback
+            kind: ACTION
+            action: COMPUTE
+            target: Acquisition failure fold.onFailure literal
+            with: *id005
+            result: *id091
+            evidence: *id085
+          evidence: *id085
+      - id: role_deniedConstruct
+        kind: ACTION
+        action: COMPUTE
+        target: Construct RolleTilgangskontrollFeil after exact name/highest-role reads; source defaults other properties
+        with:
+          name:
+            ref: $steps.role_denialName.result.value
+          highestRole: null
+          ref: $steps.role_selectedRole.result.role
+          minimum: *id082
+          handling: *id092
+          frontendFeilmelding:
+            literal: Du har ikke tilgang til å ferdigstill oppgave.
+        result:
+          exception:
+            type: RolleTilgangskontrollFeil
+        evidence: &id093
+        - path: src/main/kotlin/no/nav/familie/ba/sak/sikkerhet/TilgangService.kt
+          handler: actual denial exception construction and throw
+          lines:
+            start: 35
+            end: 41
+        onFailure:
+        - when:
+            predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+            args: *id006
+            evidence: *id093
+          handling: PROPAGATE
+          handlerEvidence: *id093
+          result:
+            http: *id008
+            business: &id097
+              status: UNKNOWN
+              code: null
+              meaning: Actual current source operation failure plus prior source/catch prefix retained; source handler/mapper
+                decides propagation
+            background: *id015
+            failures:
+            - kind: TECHNICAL
+              reason: Actual source operation role_deniedConstruct fails
+              step: role_deniedConstruct
+              exception: Throwable; exact API type UNKNOWN
+              propagation: Original source occurrence; no extra event for rethrow/mapping
+              evidence: *id093
+            failureCollections: *id009
+            effectDisposition: *id006
+          control: *id010
+      - id: role_raiseDenied
+        kind: ACTION
+        action: COMPUTE
+        target: throw RolleTilgangskontrollFeil; remaining synchronous steps are not executed
+        with: &id094
+          exception: &id098
+            ref: $steps.role_deniedConstruct.result.exception
+        evidence: *id084
+        onFailure:
+        - when:
+            predicate: This source throw is reached
+            args: *id006
+            evidence: *id084
+          handling: FRAMEWORK_HANDLER
+          handlerEvidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+            handler: handleRolleTilgangskontrollFeil
+            lines:
+              start: 43
+              end: 45
+          result:
+            http: &id109
+              status: 403
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Source exception aborts this synchronous execution; no normal no-op return.
+            background: *id015
+            failures:
+            - kind: BUSINESS
+              reason: RolleTilgangskontrollFeil
+              step: role_raiseDenied
+              exception: RolleTilgangskontrollFeil
+              propagation: PROPAGATE through actual enclosing catches/transactions; preserve earlier failures and effects.
+              evidence: *id084
+            effectDisposition: *id006
+            failureCollections: *id009
+          control: &id157
+            kind: END
+          flow:
+          - id: role_mapperFields
+            kind: ACTION
+            action: READ
+            target: Read source constructed role failure melding/frontendFeilmelding before logs and response
+            with: *id094
+            result:
+              melding: &id095
+                type: String
+              frontend: *id095
+            evidence: &id096
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+              handler: rolleTilgangResponse exception property reads
+              lines:
+                start: 34
+                end: 44
+            onFailure:
+            - when:
+                predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                args: *id006
+                evidence: *id096
+              handling: PROPAGATE
+              handlerEvidence: *id096
+              result:
+                http: *id008
+                business: *id097
+                background: *id015
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual source operation role_mapperFields fails
+                  step: role_mapperFields
+                  exception: Throwable; exact API type UNKNOWN
+                  propagation: Original source occurrence; no extra event for rethrow/mapping
+                  evidence: *id096
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_mapperSecure
+            kind: ACTION
+            action: SYNC_CALL
+            target: secureLogger.warn frontendFeilmelding and source exception
+            with:
+              frontend: &id105
+                ref: $steps.role_mapperFields.result.frontend
+              throwable: *id098
+            result: *id005
+            evidence: &id099
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+              handler: role secure warning
+              lines:
+                start: 35
+                end: 38
+            onFailure:
+            - when:
+                predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                args: *id006
+                evidence: *id099
+              handling: PROPAGATE
+              handlerEvidence: *id099
+              result:
+                http: *id008
+                business: *id097
+                background: *id015
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual source operation role_mapperSecure fails
+                  step: role_mapperSecure
+                  exception: Throwable; exact API type UNKNOWN
+                  propagation: Original source occurrence; no extra event for rethrow/mapping
+                  evidence: *id099
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_mapperWarn
+            kind: ACTION
+            action: SYNC_CALL
+            target: logger.warn source role melding
+            with: &id103
+              melding:
+                ref: $steps.role_mapperFields.result.melding
+            result: *id005
+            evidence: &id100
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+              handler: role warning
+              lines:
+                start: 39
+                end: 39
+            onFailure:
+            - when:
+                predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                args: *id006
+                evidence: *id100
+              handling: PROPAGATE
+              handlerEvidence: *id100
+              result:
+                http: *id008
+                business: *id097
+                background: *id015
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual source operation role_mapperWarn fails
+                  step: role_mapperWarn
+                  exception: Throwable; exact API type UNKNOWN
+                  propagation: Original source occurrence; no extra event for rethrow/mapping
+                  evidence: *id100
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_mapperStatus
+            kind: ACTION
+            action: COMPUTE
+            target: ResponseEntity.status(FORBIDDEN)
+            with:
+              status: *id101
+            result: &id150
+              builder:
+                type: ResponseEntity.BodyBuilder
+            evidence: &id102
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+              handler: role response receiver
+              lines:
+                start: 40
+                end: 40
+            onFailure:
+            - when:
+                predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                args: *id006
+                evidence: *id102
+              handling: PROPAGATE
+              handlerEvidence: *id102
+              result:
+                http: *id008
+                business: *id097
+                background: *id015
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual source operation role_mapperStatus fails
+                  step: role_mapperStatus
+                  exception: Throwable; exact API type UNKNOWN
+                  propagation: Original source occurrence; no extra event for rethrow/mapping
+                  evidence: *id102
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_mapperBody
+            kind: ACTION
+            action: COMPUTE
+            target: Ressurs.ikkeTilgang source melding
+            with: *id103
+            result: &id106
+              body:
+                type: Ressurs
+            evidence: &id104
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+              handler: role error body
+              lines:
+                start: 42
+                end: 42
+            onFailure:
+            - when:
+                predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                args: *id006
+                evidence: *id104
+              handling: PROPAGATE
+              handlerEvidence: *id104
+              result:
+                http: *id008
+                business: *id097
+                background: *id015
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual source operation role_mapperBody fails
+                  step: role_mapperBody
+                  exception: Throwable; exact API type UNKNOWN
+                  propagation: Original source occurrence; no extra event for rethrow/mapping
+                  evidence: *id104
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_mapperFrontend
+            kind: ACTION
+            action: COMPUTE
+            target: Actual source ifBlank fallback then copy frontend message; source nonblank known message remains
+            with:
+              body:
+                ref: $steps.role_mapperBody.result.body
+              frontend: *id105
+              default:
+                literal: Mangler tilgang
+            result: *id106
+            evidence: &id107
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+              handler: role error copy
+              lines:
+                start: 43
+                end: 43
+            onFailure:
+            - when:
+                predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                args: *id006
+                evidence: *id107
+              handling: PROPAGATE
+              handlerEvidence: *id107
+              result:
+                http: *id008
+                business: *id097
+                background: *id015
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual source operation role_mapperFrontend fails
+                  step: role_mapperFrontend
+                  exception: Throwable; exact API type UNKNOWN
+                  propagation: Original source occurrence; no extra event for rethrow/mapping
+                  evidence: *id107
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_mapperResponse
+            kind: ACTION
+            action: COMPUTE
+            target: Actual source status403 builder.body copied denial body
+            with:
+              builder:
+                ref: $steps.role_mapperStatus.result.builder
+              body:
+                ref: $steps.role_mapperFrontend.result.body
+            result: &id155
+              response:
+                type: ResponseEntity
+            evidence: &id108
+            - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+              handler: role mapper response
+              lines:
+                start: 40
+                end: 44
+            onFailure:
+            - when:
+                predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                args: *id006
+                evidence: *id108
+              handling: PROPAGATE
+              handlerEvidence: *id108
+              result:
+                http: *id008
+                business: *id097
+                background: *id015
+                failures:
+                - kind: TECHNICAL
+                  reason: Actual source operation role_mapperResponse fails
+                  step: role_mapperResponse
+                  exception: Throwable; exact API type UNKNOWN
+                  propagation: Original source occurrence; no extra event for rethrow/mapping
+                  evidence: *id108
+                failureCollections: *id009
+                effectDisposition: *id006
+              control: *id010
+          - id: role_mapperEnd
+            kind: END
+            result:
+              http: *id109
+              business:
+                status: BUSINESS_FAILURE
+                code: null
+                meaning: Actual role denial403 after known role mapper completed; no task fetch/assignment entered
+              background: *id015
+              failures: *id006
+              failureCollections: *id009
+              effectDisposition: *id006
+              return:
+                value:
+                  ref: $steps.role_mapperResponse.result.response
+                evidence: *id108
+            evidence: *id108
+      else: *id006
+      merge: Normal selected branch returns to next sibling; propagated exception skips remaining siblings.
+  - id: get
+    kind: ACTION
+    action: SYNC_CALL
+    target: Actual IntegrasjonClient finnOppgaveMedId URI, pre-log, callback, unwrapping/log and source mapper chain
+    with:
+      oppgaveId: *id110
+    evidence: &id111
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+      handler: finnOppgaveMedId
+      lines: &id113
+        start: 315
+        end: 325
+    result:
+      data:
+        type: Oppgave
+        from:
+          ref: $steps.getTry.result.data
+    flow:
+    - id: getBase
+      kind: ACTION
+      action: READ
+      target: 'Read actual injected IntegrasjonClient.integrasjonUri: URI (source constructor parameter), before URI interpolation'
+      with: *id005
+      result: &id160
+        base: &id112
+          type: URI
+      evidence: *id111
+    - id: getBaseUri
+      kind: ACTION
+      action: COMPUTE
+      target: URI.create interpolated /oppgave/id
+      with:
+        base:
+          ref: $steps.getBase.result.base
+        oppgaveId: *id110
+      result: &id162
+        uri: *id112
+      evidence: *id111
+      onFailure:
+      - when: &id122
+          predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+          args: *id006
+          evidence: *id111
+        handling: PROPAGATE
+        handlerEvidence: *id111
+        result:
+          http: *id008
+          business: *id097
+          background: *id015
+          failures:
+          - kind: TECHNICAL
+            reason: Actual source operation getBaseUri fails
+            step: getBaseUri
+            exception: Throwable; exact API type UNKNOWN
+            propagation: Original source occurrence; no extra event for rethrow/mapping
+            evidence: *id111
+          failureCollections: *id009
+          effectDisposition: &id119
+          - effectRef: &id115
+              definitionRef: op.http.oppgave-controller.ferdigstill-oppgave
+              effectId: getRequest
+              iterations: *id006
+            sourceStep: getWire
+            evidence: &id114
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+              handler: IntegrasjonClient
+              lines: *id113
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+            state: NOT_EXECUTED
+            when:
+              predicate: getWire real wire callback was not entered
+              args: *id006
+              evidence: *id114
+            reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+          - &id193
+            effectRef: *id115
+            sourceStep: getWire
+            evidence: *id114
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+            state: RETAINED
+            when:
+              predicate: getWire real wire callback returned; request observation retained, no invented business completion
+              args: *id006
+              evidence: *id114
+            reason: Local transaction exit does not reverse confirmed remote operation
+          - effectRef: *id115
+            sourceStep: getWire
+            evidence: *id114
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+            state: UNKNOWN
+            when:
+              predicate: getWire real wire callback entered without normal return; partial outcome unconfirmed
+              args: *id006
+              evidence: *id114
+            reason: Do not infer remote nonapplication or compensation
+          - effectRef: &id117
+              definitionRef: op.http.oppgave-controller.ferdigstill-oppgave
+              effectId: completeRemote
+              iterations: *id006
+            sourceStep: completeWire
+            evidence: &id116
+            - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+              handler: IntegrasjonClient
+              lines: &id159
+                start: 181
+                end: 190
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+            state: NOT_EXECUTED
+            when:
+              predicate: completeWire real wire callback was not entered
+              args: *id006
+              evidence: *id116
+            reason: Conditional branch, prior failure or zero/unreached operation; does not invent future execution
+          - &id194
+            effectRef: *id117
+            sourceStep: completeWire
+            evidence: *id116
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+            state: RETAINED
+            when:
+              predicate: completeWire real wire callback returned; request observation retained, no invented business completion
+              args: *id006
+              evidence: *id116
+            reason: Local transaction exit does not reverse confirmed remote operation
+          - effectRef: *id117
+            sourceStep: completeWire
+            evidence: *id116
+            sourceTransactionContext: No enclosing explicit transaction node at this source call; consult source-specific
+              service boundary/caller and unresolved. Repository/managed entity writes do not imply encompassing transaction.
+            state: UNKNOWN
+            when:
+              predicate: completeWire real wire callback entered without normal return; partial outcome unconfirmed
+              args: *id006
+              evidence: *id116
+            reason: Do not infer remote nonapplication or compensation
+        control: *id010
+    - id: getEntryLog
+      kind: ACTION
+      action: SYNC_CALL
+      target: loggEksternKall -> logger.info BEFORE try; no callback catch on entry-log failure
+      with: &id120
+        uri: &id121
+          ref: $steps.getBaseUri.result.uri
+        tjeneste: &id126
+          literal: oppgave
+        formål: &id127
+          transform: SourceFinnOppgaveLogPurpose
+          args:
+          - *id110
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+            handler: finnOppgaveMedId formål string interpolation
+            lines:
+              start: 321
+              end: 321
+      result: *id005
+      evidence: &id118
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+        handler: loggEksternKall
+        lines:
+          start: 74
+          end: 80
+      onFailure:
+      - when:
+          predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+          args: *id006
+          evidence: *id118
+        handling: PROPAGATE
+        handlerEvidence: *id118
+        result:
+          http: *id008
+          business: *id097
+          background: *id015
+          failures:
+          - kind: TECHNICAL
+            reason: Actual source operation getEntryLog fails
+            step: getEntryLog
+            exception: Throwable; exact API type UNKNOWN
+            propagation: Original source occurrence; no extra event for rethrow/mapping
+            evidence: *id118
+          failureCollections: *id009
+          effectDisposition: *id119
+        control: *id010
+    - id: getTry
+      kind: ACTION
+      action: SYNC_CALL
+      target: Source callback, getDataOrThrow and success log try; Exception only, Error bypasses catch
+      with: *id120
+      flow:
+      - id: getWire
+        kind: ACTION
+        action: SYNC_CALL
+        target: AbstractRestClient.getForEntity(uri)
+        with:
+          uri: *id121
+        result:
+          resource:
+            type: Ressurs<Oppgave>
+        evidence: *id111
+        onFailure:
+        - when: *id122
+          handling: PROPAGATE
+          handlerEvidence: *id111
+          result:
+            http: *id008
+            business: *id097
+            background: *id015
+            failures:
+            - kind: TECHNICAL
+              reason: Actual source operation getWire fails
+              step: getWire
+              exception: Throwable; exact API type UNKNOWN
+              propagation: Original source occurrence; no extra event for rethrow/mapping
+              evidence: *id111
+            failureCollections: *id009
+            effectDisposition: *id119
+          control: *id010
+        externalEffects:
+        - id: getRequest
+          target: familie-integrasjoner oppgave
+          action: GET
+          when:
+            predicate: Reached GET
+            args: *id006
+            evidence: *id114
+          evidence: *id114
+          confirmation: Remote read only; remote data snapshot
+      - id: getData
+        kind: ACTION
+        action: SYNC_CALL
+        target: Returned Ressurs.getDataOrThrow inside real callback try
+        with:
+          ressurs:
+            ref: $steps.getWire.result.resource
+        result:
+          data:
+            type: Oppgave
+        evidence: &id123
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: kallEksternTjenesteRessurs callback unwrap
+          lines:
+            start: 43
+            end: 44
+        onFailure:
+        - when:
+            predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+            args: *id006
+            evidence: *id123
+          handling: PROPAGATE
+          handlerEvidence: *id123
+          result:
+            http: *id008
+            business: *id097
+            background: *id015
+            failures:
+            - kind: TECHNICAL
+              reason: Actual source operation getData fails
+              step: getData
+              exception: Throwable; exact API type UNKNOWN
+              propagation: Original source occurrence; no extra event for rethrow/mapping
+              evidence: *id123
+            failureCollections: *id009
+            effectDisposition: *id119
+          control: *id010
+      - id: getSuccessLog
+        kind: ACTION
+        action: SYNC_CALL
+        target: external logger.info Kall ok AFTER wire and getDataOrThrow; failure remains inside catch
+        with: *id120
+        result: *id005
+        evidence: &id124
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: kallEksternTjenesteRessurs success log
+          lines:
+            start: 44
+            end: 45
+        onFailure:
+        - when:
+            predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+            args: *id006
+            evidence: *id124
+          handling: PROPAGATE
+          handlerEvidence: *id124
+          result:
+            http: *id008
+            business: *id097
+            background: *id015
+            failures:
+            - kind: TECHNICAL
+              reason: Actual source operation getSuccessLog fails
+              step: getSuccessLog
+              exception: Throwable; exact API type UNKNOWN
+              propagation: Original source occurrence; no extra event for rethrow/mapping
+              evidence: *id124
+            failureCollections: *id009
+            effectDisposition: *id119
+          control: *id010
+      result:
+        data:
+          type: Oppgave
+          from:
+            ref: $steps.getData.result.data
+          availableWhen: Entire protected callback and success log completed normally
+      onFailure:
+      - when:
+          predicate: Exception escapes callback/header/wire/unwrap/success-log inside real35-49 try; excludes Error
+          args: *id006
+          evidence: &id125
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+            handler: 'actual catch(exception: Exception)'
+            lines:
+              start: 47
+              end: 49
+        handling: SOURCE_CATCH
+        handlerEvidence: *id125
+        flow:
+        - id: getCaught
+          kind: ACTION
+          action: READ
+          target: Read actual catch parameter exception object, before mapper property reads
+          with: &id170
+            exception:
+              sourceLocal: exception
+          result: &id171
+            exception:
+              type: Exception
+              nullable: false
+          evidence: *id125
+        - id: getMap
+          kind: ACTION
+          action: COMPUTE
+          target: Actual handleException ordered RessursException, HttpClientErrorException, else integration wrapper
+          with:
+            uri: *id121
+            tjeneste: *id126
+            formål: *id127
+            exception: &id128
+              ref: $steps.getCaught.result.exception
+          flow:
+          - id: getResourceType
+            kind: DECISION
+            condition:
+              predicate: Actual exception is RessursException
+              args: &id133
+              - *id128
+              evidence: &id175
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                handler: handleException RessursException
+                lines:
+                  start: 88
+                  end: 89
+            then:
+            - id: getResourceDetails
+              kind: ACTION
+              action: READ
+              target: RessursException.ressurs.melding then exception.cause for secure interpolation
+              with: &id134
+                exception: *id128
+              result: &id176
+                message: *id129
+                cause:
+                  type: Throwable?
+                  nullable: true
+              evidence: &id130
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                handler: handleException resource details
+                lines:
+                  start: 89
+                  end: 98
+              onFailure:
+              - when: &id177
+                  predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                  args: *id006
+                  evidence: *id130
+                handling: PROPAGATE
+                handlerEvidence: *id130
+                result:
+                  http: *id008
+                  business: *id097
+                  background: *id015
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual source operation getResourceDetails fails
+                    step: getResourceDetails
+                    exception: Throwable; exact API type UNKNOWN
+                    propagation: Original source occurrence; no extra event for rethrow/mapping
+                    evidence: *id130
+                  failureCollections: *id009
+                  effectDisposition: *id119
+                control: *id010
+            - id: getResourceInfo
+              kind: ACTION
+              action: SYNC_CALL
+              target: secureLogger.info resource error details and cause
+              with:
+                uri: *id121
+                tjeneste: *id126
+                formål: *id127
+                message:
+                  ref: $steps.getResourceDetails.result.message
+                cause:
+                  ref: $steps.getResourceDetails.result.cause
+              result: *id005
+              evidence: &id131
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                handler: handleException secure info
+                lines:
+                  start: 90
+                  end: 98
+              onFailure:
+              - when: &id178
+                  predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                  args: *id006
+                  evidence: *id131
+                handling: PROPAGATE
+                handlerEvidence: *id131
+                result:
+                  http: *id008
+                  business: *id097
+                  background: *id015
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual source operation getResourceInfo fails
+                    step: getResourceInfo
+                    exception: Throwable; exact API type UNKNOWN
+                    propagation: Original source occurrence; no extra event for rethrow/mapping
+                    evidence: *id131
+                  failureCollections: *id009
+                  effectDisposition: *id119
+                control: *id010
+            - id: getResourceWarn
+              kind: ACTION
+              action: SYNC_CALL
+              target: external logger.warn resource error after secure info
+              with: *id120
+              result: *id005
+              evidence: &id132
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                handler: handleException warning
+                lines:
+                  start: 99
+                  end: 106
+              onFailure:
+              - when: &id179
+                  predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                  args: *id006
+                  evidence: *id132
+                handling: PROPAGATE
+                handlerEvidence: *id132
+                result:
+                  http: *id008
+                  business: *id097
+                  background: *id015
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual source operation getResourceWarn fails
+                    step: getResourceWarn
+                    exception: Throwable; exact API type UNKNOWN
+                    propagation: Original source occurrence; no extra event for rethrow/mapping
+                    evidence: *id132
+                  failureCollections: *id009
+                  effectDisposition: *id119
+                control: *id010
+            else:
+            - id: getHttpType
+              kind: DECISION
+              condition:
+                predicate: Actual non-Ressurs exception is HttpClientErrorException
+                args: *id133
+                evidence: &id181
+                - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                  handler: handleException HttpClientErrorException
+                  lines:
+                    start: 110
+                    end: 111
+              then: *id006
+              else:
+              - id: getOtherMessage
+                kind: ACTION
+                action: READ
+                target: Non-Ressurs branch reads actual exception.message
+                with: *id134
+                result: &id183
+                  message: *id129
+                evidence: &id135
+                - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                  handler: opprettIntegrasjonsException message
+                  lines:
+                    start: 120
+                    end: 125
+                onFailure:
+                - when: &id184
+                    predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                    args: *id006
+                    evidence: *id135
+                  handling: PROPAGATE
+                  handlerEvidence: *id135
+                  result:
+                    http: *id008
+                    business: *id097
+                    background: *id015
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual source operation getOtherMessage fails
+                      step: getOtherMessage
+                      exception: Throwable; exact API type UNKNOWN
+                      propagation: Original source occurrence; no extra event for rethrow/mapping
+                      evidence: *id135
+                    failureCollections: *id009
+                    effectDisposition: *id119
+                  control: *id010
+              - id: getIntegrationException
+                kind: ACTION
+                action: COMPUTE
+                target: Construct IntegrasjonException with message/uri/original throwable; wrapper mapping retains active
+                  source occurrence
+                with:
+                  uri: *id121
+                  tjeneste: *id126
+                  formål: *id127
+                  message:
+                    ref: $steps.getOtherMessage.result.message
+                  throwable: *id128
+                result: &id185
+                  exception:
+                    type: IntegrasjonException
+                evidence: &id136
+                - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                  handler: opprettIntegrasjonsException constructor
+                  lines:
+                    start: 126
+                    end: 135
+                onFailure:
+                - when: &id186
+                    predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+                    args: *id006
+                    evidence: *id136
+                  handling: PROPAGATE
+                  handlerEvidence: *id136
+                  result:
+                    http: *id008
+                    business: *id097
+                    background: *id015
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual source operation getIntegrationException fails
+                      step: getIntegrationException
+                      exception: Throwable; exact API type UNKNOWN
+                      propagation: Original source occurrence; no extra event for rethrow/mapping
+                      evidence: *id136
+                    failureCollections: *id009
+                    effectDisposition: *id119
+                  control: *id010
+              evidence: &id137
+              - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+                handler: handleException type order
+                lines:
+                  start: 88
+                  end: 112
+            evidence: *id137
+          result:
+            exception:
+              type: Exception
+              bindings:
+              - when: &id187
+                  predicate: RessursException logs completed OR non-Ressurs HttpClientErrorException branch completed
+                  args: *id006
+                from: *id128
+              - when: &id188
+                  predicate: Neither exception type and wrapper construction completed
+                  args: *id006
+                from:
+                  ref: $steps.getIntegrationException.result.exception
+          evidence: &id189
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+            handler: handleException
+            lines:
+              start: 82
+              end: 136
+        - id: getRethrow
+          kind: ACTION
+          action: COMPUTE
+          target: 'throw mapped exception: pure repropagation of active occurrence, not a new failure source'
+          with:
+            exception:
+              ref: $steps.getMap.result.exception
+          evidence: *id125
+        result: &id190
+          http: *id008
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Captured original provider/unwrap/log Exception plus actual mapper failure retained; rethrow does not
+              clear prefix
+          background: *id015
+          failures: *id006
+          failureCollections: *id009
+          effectDisposition: *id119
+        control: *id010
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+        handler: kallEksternTjenesteRessurs
+        lines:
+          start: 35
+          end: 49
+  - id: remoteId
+    kind: ACTION
+    action: READ
+    target: Read fetched Oppgave.id for source require; no input-ID equality or status check
+    with: &id158
+      oppgave:
+        ref: $steps.get.result.data
+    result:
+      id:
+        type: Long?
+        nullable: true
+    evidence: &id138
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveService.kt
+      handler: ferdigstillOppgave require and callback
+      lines:
+        start: 328
+        end: 330
+    onFailure:
+    - when: &id139
+        predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+        args: *id006
+        evidence: *id138
+      handling: PROPAGATE
+      handlerEvidence: *id138
+      result:
+        http: *id008
+        business: *id097
+        background: *id015
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source operation remoteId fails
+          step: remoteId
+          exception: Throwable; exact API type UNKNOWN
+          propagation: Original source occurrence; no extra event for rethrow/mapping
+          evidence: *id138
+        failureCollections: *id009
+        effectDisposition: *id119
+      control: *id010
+  - id: missingRemoteId
+    kind: DECISION
+    condition:
+      eq:
+      - ref: $steps.remoteId.result.id
+      - *id018
+    then:
+    - id: requireException
+      kind: ACTION
+      action: COMPUTE
+      target: Construct actual source require IllegalArgumentException lazy message only after null guard
+      with:
+        message:
+          literal: Oppgaven må ha en id for å kunne ferdigstilles
+      result:
+        exception:
+          type: IllegalArgumentException
+      evidence: *id138
+      onFailure:
+      - when: *id139
+        handling: PROPAGATE
+        handlerEvidence: *id138
+        result:
+          http: *id008
+          business: *id097
+          background: *id015
+          failures:
+          - kind: TECHNICAL
+            reason: Actual source operation requireException fails
+            step: requireException
+            exception: Throwable; exact API type UNKNOWN
+            propagation: Original source occurrence; no extra event for rethrow/mapping
+            evidence: *id138
+          failureCollections: *id009
+          effectDisposition: *id119
+        control: *id010
+    - id: badRemote
+      kind: ACTION
+      action: COMPUTE
+      target: Actual source require false throws constructed IllegalArgumentException, not normal500 or business no-op
+      with: &id140
+        exception:
+          ref: $steps.requireException.result.exception
+      evidence: *id138
+      onFailure:
+      - when:
+          predicate: Actual null-ID require throws new source IllegalArgumentException; corresponding generic Exception advice
+            selected
+          args: *id006
+          evidence: *id138
+        handling: FRAMEWORK_HANDLER
+        handlerEvidence: &id141
+        - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+          handler: handleException generic source mapping
+          lines:
+            start: 49
+            end: 53
+        result:
+          http: *id008
+          business:
+            status: UNKNOWN
+            code: null
+            meaning: Actual require IllegalArgumentException mapped by generic source advice when selected
+          background: *id015
+          failures:
+          - kind: TECHNICAL
+            reason: Fetched task.id null violates actual require
+            step: badRemote
+            exception: IllegalArgumentException
+            propagation: Original occurrence enters generic source advice; new helper failures retain both
+            evidence: *id138
+          failureCollections: *id009
+          effectDisposition: *id119
+        flow:
+        - id: requireMostCause
+          kind: ACTION
+          action: SYNC_CALL
+          target: NestedExceptionUtils.getMostSpecificCause exact new IllegalArgumentException with no cause
+          with: *id140
+          result:
+            cause:
+              type: Throwable
+          evidence: *id141
+          onFailure:
+          - when: &id142
+              predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+              args: *id006
+              evidence: *id141
+            handling: PROPAGATE
+            handlerEvidence: *id141
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireMostCause fails
+                step: requireMostCause
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id141
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireCauseMessage
+          kind: ACTION
+          action: COMPUTE
+          target: mostSpecificCause.message.toString source before illegalState
+          with:
+            cause: &id143
+              ref: $steps.requireMostCause.result.cause
+          result:
+            message: *id095
+          evidence: *id141
+          onFailure:
+          - when: *id142
+            handling: PROPAGATE
+            handlerEvidence: *id141
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireCauseMessage fails
+                step: requireCauseMessage
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id141
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireErrorClass
+          kind: ACTION
+          action: COMPUTE
+          target: Read actual throwable::class.java.name and construct source bracketed className
+          with: &id148
+            throwable: *id143
+          result:
+            className: *id095
+          evidence: &id144
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: errorResponse class read
+            lines:
+              start: 52
+              end: 52
+          onFailure:
+          - when:
+              predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+              args: *id006
+              evidence: *id144
+            handling: PROPAGATE
+            handlerEvidence: *id144
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireErrorClass fails
+                step: requireErrorClass
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id144
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireErrorSecure
+          kind: ACTION
+          action: SYNC_CALL
+          target: secureLogger.warn source className/errorMessage with exact throwable
+          with:
+            className: &id146
+              ref: $steps.requireErrorClass.result.className
+            errorMessage: &id152
+              ref: $steps.requireCauseMessage.result.message
+            throwable: *id143
+          result: *id005
+          evidence: &id145
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: errorResponse secure warning
+            lines:
+              start: 54
+              end: 54
+          onFailure:
+          - when:
+              predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+              args: *id006
+              evidence: *id145
+            handling: PROPAGATE
+            handlerEvidence: *id145
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireErrorSecure fails
+                step: requireErrorSecure
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id145
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireErrorWarn
+          kind: ACTION
+          action: SYNC_CALL
+          target: logger.warn source className message
+          with:
+            className: *id146
+          result: *id005
+          evidence: &id147
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: errorResponse warning
+            lines:
+              start: 55
+              end: 55
+          onFailure:
+          - when:
+              predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+              args: *id006
+              evidence: *id147
+            handling: PROPAGATE
+            handlerEvidence: *id147
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireErrorWarn fails
+                step: requireErrorWarn
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id147
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireErrorSentry
+          kind: ACTION
+          action: SYNC_CALL
+          target: Sentry.captureException same original throwable
+          with: *id148
+          result: *id005
+          evidence: &id149
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: errorResponse telemetry
+            lines:
+              start: 57
+              end: 57
+          onFailure:
+          - when:
+              predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+              args: *id006
+              evidence: *id149
+            handling: PROPAGATE
+            handlerEvidence: *id149
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireErrorSentry fails
+                step: requireErrorSentry
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id149
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireErrorStatus
+          kind: ACTION
+          action: COMPUTE
+          target: ResponseEntity.status fixed source error status
+          with:
+            httpStatus:
+              literal: 500
+          result: *id150
+          evidence: &id151
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: errorResponse status receiver
+            lines: &id153
+              start: 58
+              end: 58
+          onFailure:
+          - when:
+              predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+              args: *id006
+              evidence: *id151
+            handling: PROPAGATE
+            handlerEvidence: *id151
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireErrorStatus fails
+                step: requireErrorStatus
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id151
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireErrorBody
+          kind: ACTION
+          action: COMPUTE
+          target: Ressurs.failure exact source errorMessage
+          with:
+            errorMessage: *id152
+          result: *id106
+          evidence: &id154
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: errorResponse failure body
+            lines: *id153
+          onFailure:
+          - when:
+              predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+              args: *id006
+              evidence: *id154
+            handling: PROPAGATE
+            handlerEvidence: *id154
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireErrorBody fails
+                step: requireErrorBody
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id154
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireErrorResponse
+          kind: ACTION
+          action: COMPUTE
+          target: status builder.body real error body
+          with:
+            builder:
+              ref: $steps.requireErrorStatus.result.builder
+            body:
+              ref: $steps.requireErrorBody.result.body
+          result: *id155
+          evidence: &id156
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/RessursUtils.kt
+            handler: errorResponse return
+            lines: *id153
+          onFailure:
+          - when:
+              predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+              args: *id006
+              evidence: *id156
+            handling: PROPAGATE
+            handlerEvidence: *id156
+            result:
+              http: *id008
+              business: *id097
+              background: *id015
+              failures:
+              - kind: TECHNICAL
+                reason: Actual source operation requireErrorResponse fails
+                step: requireErrorResponse
+                exception: Throwable; exact API type UNKNOWN
+                propagation: Original source occurrence; no extra event for rethrow/mapping
+                evidence: *id156
+              failureCollections: *id009
+              effectDisposition: *id119
+            control: *id010
+        - id: requireErrorEnd
+          kind: END
+          result:
+            http:
+              status: 500
+              bodyPresent: true
+            business:
+              status: BUSINESS_FAILURE
+              code: null
+              meaning: Actual source error response after class/log/telemetry/response flow completed; no task success
+            background: *id015
+            failures: *id006
+            failureCollections: *id009
+            effectDisposition: *id119
+            return:
+              value:
+                ref: $steps.requireErrorResponse.result.response
+              evidence: *id141
+          evidence: *id141
+        control: *id157
+    else: *id006
+    merge: Next sibling when selected branch completes normally
+  - id: completedId
+    kind: ACTION
+    action: COMPUTE
+    target: Actual second Oppgave.id read and source !! after require; fetched ID used, not input ID
+    with: *id158
+    result:
+      id:
+        type: Long
+    evidence: *id138
+    onFailure:
+    - when: *id139
+      handling: PROPAGATE
+      handlerEvidence: *id138
+      result:
+        http: *id008
+        business: *id097
+        background: *id015
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source operation completedId fails
+          step: completedId
+          exception: Throwable; exact API type UNKNOWN
+          propagation: Original source occurrence; no extra event for rethrow/mapping
+          evidence: *id138
+        failureCollections: *id009
+        effectDisposition: *id119
+      control: *id010
+  - id: complete
+    kind: ACTION
+    action: SYNC_CALL
+    target: 'Actual IntegrasjonClient.ferdigstillOppgave -> kallEksternTjenesteUtenRespons: no getDataOrThrow'
+    with:
+      oppgaveId: &id161
+        ref: $steps.completedId.result.id
+    evidence:
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+      handler: ferdigstillOppgave current source expansion
+      lines: *id159
+    flow:
+    - id: completeBase
+      kind: ACTION
+      action: READ
+      target: 'Read actual injected IntegrasjonClient.integrasjonUri: URI (source constructor parameter), before URI interpolation'
+      with: *id005
+      result: *id160
+      evidence: &id163
+      - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/familieintegrasjoner/IntegrasjonClient.kt
+        handler: ferdigstillOppgave
+        lines: *id159
+    - id: completeBaseUri
+      kind: ACTION
+      action: COMPUTE
+      target: URI.create actual /oppgave/fetchedId/ferdigstill
+      with:
+        base:
+          ref: $steps.completeBase.result.base
+        oppgaveId: *id161
+      result: *id162
+      evidence: *id163
+      onFailure:
+      - when: &id167
+          predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+          args: *id006
+          evidence: *id163
+        handling: PROPAGATE
+        handlerEvidence: *id163
+        result:
+          http: *id008
+          business: *id097
+          background: *id015
+          failures:
+          - kind: TECHNICAL
+            reason: Actual source operation completeBaseUri fails
+            step: completeBaseUri
+            exception: Throwable; exact API type UNKNOWN
+            propagation: Original source occurrence; no extra event for rethrow/mapping
+            evidence: *id163
+          failureCollections: *id009
+          effectDisposition: *id119
+        control: *id010
+    - id: completeEntryLog
+      kind: ACTION
+      action: SYNC_CALL
+      target: loggEksternKall -> logger.info BEFORE try; no callback catch on entry-log failure
+      with: &id165
+        uri: &id166
+          ref: $steps.completeBaseUri.result.uri
+        tjeneste: *id126
+        formål: &id173
+          literal: Ferdigstill oppgave
+      result: *id005
+      evidence: &id164
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+        handler: loggEksternKall actual before try
+        lines: *id153
+      onFailure:
+      - when:
+          predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+          args: *id006
+          evidence: *id164
+        handling: PROPAGATE
+        handlerEvidence: *id164
+        result:
+          http: *id008
+          business: *id097
+          background: *id015
+          failures:
+          - kind: TECHNICAL
+            reason: Actual source operation completeEntryLog fails
+            step: completeEntryLog
+            exception: Throwable; exact API type UNKNOWN
+            propagation: Original source occurrence; no extra event for rethrow/mapping
+            evidence: *id164
+          failureCollections: *id009
+          effectDisposition: *id119
+        control: *id010
+    - id: completeTry
+      kind: ACTION
+      action: SYNC_CALL
+      target: Actual UtenRespons try includes only callback and success log, catches Exception not Error
+      with: *id165
+      flow:
+      - id: completeWire
+        kind: ACTION
+        action: SYNC_CALL
+        target: AbstractRestClient.patchForEntity<Ressurs<OppgaveResponse>>(uri, empty String); wrapper business data deliberately
+          not unwrapped
+        with:
+          uri: *id166
+          body:
+            literal: ''
+        result:
+          resource:
+            type: Ressurs<OppgaveResponse>
+        evidence: *id163
+        onFailure:
+        - when: *id167
+          handling: PROPAGATE
+          handlerEvidence: *id163
+          result:
+            http: *id008
+            business: *id097
+            background: *id015
+            failures:
+            - kind: TECHNICAL
+              reason: Actual source operation completeWire fails
+              step: completeWire
+              exception: Throwable; exact API type UNKNOWN
+              propagation: Original source occurrence; no extra event for rethrow/mapping
+              evidence: *id163
+            failureCollections: *id009
+            effectDisposition: *id119
+          control: *id010
+        externalEffects:
+        - id: completeRemote
+          target: Remote task
+          action: PATCH complete
+          when:
+            predicate: Returned task id nonnull
+            args: *id006
+            evidence: *id116
+          evidence: *id116
+          confirmation: Transport return; response business wrapper ignored; timeoutUNKNOWN
+      - id: completeSuccessLog
+        kind: ACTION
+        action: SYNC_CALL
+        target: Source UtenRespons success logger after callback; no data unwrapping
+        with: *id165
+        result: *id005
+        evidence: &id168
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: UtenRespons callback success log
+          lines:
+            start: 61
+            end: 62
+        onFailure:
+        - when:
+            predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+            args: *id006
+            evidence: *id168
+          handling: PROPAGATE
+          handlerEvidence: *id168
+          result:
+            http: *id008
+            business: *id097
+            background: *id015
+            failures:
+            - kind: TECHNICAL
+              reason: Actual source operation completeSuccessLog fails
+              step: completeSuccessLog
+              exception: Throwable; exact API type UNKNOWN
+              propagation: Original source occurrence; no extra event for rethrow/mapping
+              evidence: *id168
+            failureCollections: *id009
+            effectDisposition: *id119
+          control: *id010
+      result:
+        unit:
+          type: Unit
+          availableWhen: Callback and success log normal
+      onFailure:
+      - when:
+          predicate: Exception escapes actual52-67 callback or success log; excludes Error; no getDataOrThrow
+          args: *id006
+          evidence:
+          - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+            handler: kallEksternTjenesteUtenRespons catch
+            lines: &id169
+              start: 64
+              end: 66
+        handling: SOURCE_CATCH
+        handlerEvidence: &id172
+        - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+          handler: 'actual catch(exception: Exception)'
+          lines: *id169
+        flow:
+        - id: completeCaught
+          kind: ACTION
+          action: READ
+          target: Read actual catch parameter exception object, before mapper property reads
+          with: *id170
+          result: *id171
+          evidence: *id172
+        - id: completeMap
+          kind: ACTION
+          action: COMPUTE
+          target: Actual handleException ordered RessursException, HttpClientErrorException, else integration wrapper
+          with:
+            uri: *id166
+            tjeneste: *id126
+            formål: *id173
+            exception: &id174
+              ref: $steps.completeCaught.result.exception
+          flow:
+          - id: completeResourceType
+            kind: DECISION
+            condition:
+              predicate: Actual exception is RessursException
+              args: &id180
+              - *id174
+              evidence: *id175
+            then:
+            - id: completeResourceDetails
+              kind: ACTION
+              action: READ
+              target: RessursException.ressurs.melding then exception.cause for secure interpolation
+              with: &id182
+                exception: *id174
+              result: *id176
+              evidence: *id130
+              onFailure:
+              - when: *id177
+                handling: PROPAGATE
+                handlerEvidence: *id130
+                result:
+                  http: *id008
+                  business: *id097
+                  background: *id015
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual source operation completeResourceDetails fails
+                    step: completeResourceDetails
+                    exception: Throwable; exact API type UNKNOWN
+                    propagation: Original source occurrence; no extra event for rethrow/mapping
+                    evidence: *id130
+                  failureCollections: *id009
+                  effectDisposition: *id119
+                control: *id010
+            - id: completeResourceInfo
+              kind: ACTION
+              action: SYNC_CALL
+              target: secureLogger.info resource error details and cause
+              with:
+                uri: *id166
+                tjeneste: *id126
+                formål: *id173
+                message:
+                  ref: $steps.completeResourceDetails.result.message
+                cause:
+                  ref: $steps.completeResourceDetails.result.cause
+              result: *id005
+              evidence: *id131
+              onFailure:
+              - when: *id178
+                handling: PROPAGATE
+                handlerEvidence: *id131
+                result:
+                  http: *id008
+                  business: *id097
+                  background: *id015
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual source operation completeResourceInfo fails
+                    step: completeResourceInfo
+                    exception: Throwable; exact API type UNKNOWN
+                    propagation: Original source occurrence; no extra event for rethrow/mapping
+                    evidence: *id131
+                  failureCollections: *id009
+                  effectDisposition: *id119
+                control: *id010
+            - id: completeResourceWarn
+              kind: ACTION
+              action: SYNC_CALL
+              target: external logger.warn resource error after secure info
+              with: *id165
+              result: *id005
+              evidence: *id132
+              onFailure:
+              - when: *id179
+                handling: PROPAGATE
+                handlerEvidence: *id132
+                result:
+                  http: *id008
+                  business: *id097
+                  background: *id015
+                  failures:
+                  - kind: TECHNICAL
+                    reason: Actual source operation completeResourceWarn fails
+                    step: completeResourceWarn
+                    exception: Throwable; exact API type UNKNOWN
+                    propagation: Original source occurrence; no extra event for rethrow/mapping
+                    evidence: *id132
+                  failureCollections: *id009
+                  effectDisposition: *id119
+                control: *id010
+            else:
+            - id: completeHttpType
+              kind: DECISION
+              condition:
+                predicate: Actual non-Ressurs exception is HttpClientErrorException
+                args: *id180
+                evidence: *id181
+              then: *id006
+              else:
+              - id: completeOtherMessage
+                kind: ACTION
+                action: READ
+                target: Non-Ressurs branch reads actual exception.message
+                with: *id182
+                result: *id183
+                evidence: *id135
+                onFailure:
+                - when: *id184
+                  handling: PROPAGATE
+                  handlerEvidence: *id135
+                  result:
+                    http: *id008
+                    business: *id097
+                    background: *id015
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual source operation completeOtherMessage fails
+                      step: completeOtherMessage
+                      exception: Throwable; exact API type UNKNOWN
+                      propagation: Original source occurrence; no extra event for rethrow/mapping
+                      evidence: *id135
+                    failureCollections: *id009
+                    effectDisposition: *id119
+                  control: *id010
+              - id: completeIntegrationException
+                kind: ACTION
+                action: COMPUTE
+                target: Construct IntegrasjonException with message/uri/original throwable; wrapper mapping retains active
+                  source occurrence
+                with:
+                  uri: *id166
+                  tjeneste: *id126
+                  formål: *id173
+                  message:
+                    ref: $steps.completeOtherMessage.result.message
+                  throwable: *id174
+                result: *id185
+                evidence: *id136
+                onFailure:
+                - when: *id186
+                  handling: PROPAGATE
+                  handlerEvidence: *id136
+                  result:
+                    http: *id008
+                    business: *id097
+                    background: *id015
+                    failures:
+                    - kind: TECHNICAL
+                      reason: Actual source operation completeIntegrationException fails
+                      step: completeIntegrationException
+                      exception: Throwable; exact API type UNKNOWN
+                      propagation: Original source occurrence; no extra event for rethrow/mapping
+                      evidence: *id136
+                    failureCollections: *id009
+                    effectDisposition: *id119
+                  control: *id010
+              evidence: *id137
+            evidence: *id137
+          result:
+            exception:
+              type: Exception
+              bindings:
+              - when: *id187
+                from: *id174
+              - when: *id188
+                from:
+                  ref: $steps.completeIntegrationException.result.exception
+          evidence: *id189
+        - id: completeRethrow
+          kind: ACTION
+          action: COMPUTE
+          target: 'throw mapped exception: pure repropagation of active occurrence, not a new failure source'
+          with:
+            exception:
+              ref: $steps.completeMap.result.exception
+          evidence: *id172
+        result: *id190
+        control: *id010
+      evidence:
+      - path: src/main/kotlin/no/nav/familie/ba/sak/common/EksternTjenesteKaller.kt
+        handler: kallEksternTjenesteUtenRespons
+        lines:
+          start: 52
+          end: 67
+    result:
+      unit:
+        type: Unit
+        from:
+          ref: $steps.completeTry.result.unit
+  - id: okBody
+    kind: ACTION
+    action: COMPUTE
+    target: Ressurs.success actual source data/message
+    with:
+      data:
+        literal: Oppgaven lukket
+    result: *id106
+    evidence: &id191
+    - path: src/main/kotlin/no/nav/familie/ba/sak/integrasjoner/oppgave/OppgaveController.kt
+      handler: ferdigstillOppgave exact source return
+      lines:
+        start: 139
+        end: 139
+    onFailure:
+    - when: &id192
+        predicate: Actual operation throws at this source boundary; excludes descendant repropagation
+        args: *id006
+        evidence: *id191
+      handling: PROPAGATE
+      handlerEvidence: *id191
+      result:
+        http: *id008
+        business: *id097
+        background: *id015
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source operation okBody fails
+          step: okBody
+          exception: Throwable; exact API type UNKNOWN
+          propagation: Original source occurrence; no extra event for rethrow/mapping
+          evidence: *id191
+        failureCollections: *id009
+        effectDisposition: *id119
+      control: *id010
+  - id: okResponse
+    kind: ACTION
+    action: COMPUTE
+    target: ResponseEntity.ok(Ressurs.success body) source one-argument constructor
+    with:
+      body:
+        ref: $steps.okBody.result.body
+    result: *id155
+    evidence: *id191
+    onFailure:
+    - when: *id192
+      handling: PROPAGATE
+      handlerEvidence: *id191
+      result:
+        http: *id008
+        business: *id097
+        background: *id015
+        failures:
+        - kind: TECHNICAL
+          reason: Actual source operation okResponse fails
+          step: okResponse
+          exception: Throwable; exact API type UNKNOWN
+          propagation: Original source occurrence; no extra event for rethrow/mapping
+          evidence: *id191
+        failureCollections: *id009
+        effectDisposition: *id119
+      control: *id010
+  - id: ok
+    kind: END
+    result:
+      http:
+        status: 200
+        bodyPresent: true
+      business:
+        status: SUCCESS
+        code: null
+        meaning: Oppgaven lukket
+      background: *id015
+      failures: *id006
+      effectDisposition:
+      - *id193
+      - *id194
+      return:
+        value:
+          ref: $steps.okResponse.result.response
+        evidence: *id191
+      failureCollections: *id009
+  collect:
+    sourceFailures:
+      type: FailureCollection
+      sources:
+      - boundary_principalReadHolder
+      - boundary_principalReadContext
+      - boundary_principalProjectClaims
+      - boundary_principalProjectClaim
+      - boundary_principalProjectText
+      - boundary_groupsReadHolder
+      - boundary_groupsReadContext
+      - boundary_groupsProjectClaims
+      - boundary_groupsProjectClaim
+      - boundary_groupsProjectCast
+      - boundary_denialPrincipalReadHolder
+      - boundary_denialPrincipalReadContext
+      - boundary_denialPrincipalProjectClaims
+      - boundary_denialPrincipalProjectClaim
+      - boundary_denialPrincipalProjectText
+      - boundary_denialLogInfo
+      - boundary_denialLogSendError
+      - boundary_superPreHandle
+      - role_principalReadHolder
+      - role_principalReadContext
+      - role_principalProjectClaims
+      - role_principalProjectClaim
+      - role_principalProjectText
+      - role_groupsReadHolder
+      - role_groupsReadContext
+      - role_groupsProjectClaims
+      - role_groupsProjectClaim
+      - role_groupsProjectCast
+      - role_denialNameReadHolder
+      - role_denialNameReadContext
+      - role_denialNameProjectClaims
+      - role_denialNameProjectClaim
+      - role_denialNameProjectText
+      - role_deniedConstruct
+      - role_raiseDenied
+      - role_mapperFields
+      - role_mapperSecure
+      - role_mapperWarn
+      - role_mapperStatus
+      - role_mapperBody
+      - role_mapperFrontend
+      - role_mapperResponse
+      - getBaseUri
+      - getEntryLog
+      - getWire
+      - getData
+      - getSuccessLog
+      - getResourceDetails
+      - getResourceInfo
+      - getResourceWarn
+      - getOtherMessage
+      - getIntegrationException
+      - remoteId
+      - requireException
+      - badRemote
+      - requireMostCause
+      - requireCauseMessage
+      - requireErrorClass
+      - requireErrorSecure
+      - requireErrorWarn
+      - requireErrorSentry
+      - requireErrorStatus
+      - requireErrorBody
+      - requireErrorResponse
+      - completedId
+      - completeBaseUri
+      - completeEntryLog
+      - completeWire
+      - completeSuccessLog
+      - completeResourceDetails
+      - completeResourceInfo
+      - completeResourceWarn
+      - completeOtherMessage
+      - completeIntegrationException
+      - okBody
+      - okResponse
+      availability: REACHED_PREFIX
+  result:
+    sourceFailures:
+      type: FailureCollection
+      nullable: false
+      availability: REACHED_PREFIX
+  evidence: *id195
+  onFailure:
+  - when:
+      predicate: Unmatched actual operation/source-handler/framework-handler failure escapes actual root; propagated descendants
+        do not emit a new source event
+      args: *id006
+      evidence: *id195
+    handling: PROPAGATE
+    handlerEvidence: *id195
+    result:
+      http: *id008
+      business:
+        status: UNKNOWN
+        code: null
+        meaning: Unmatched actual source failure; relevant source framework mapping depends on exact exception type and deployed
+          resolver, prior failures/effects retained
+      background: *id015
+      failures: *id006
+      failureCollections: *id009
+      effectDisposition: *id119
+    control: *id010
+continuations: *id006
+review:
+  extraction: SOURCE_TRACED
+  structure: PASS
+  semantics: NEEDS_REVIEW
+  external:
+    status: NOT_REQUESTED
+    evidence: null
+  semanticEvidence: reviews/stage-2-batch-1.yaml
+  effectInstanceEvidence: reviews/stage-1-root-effect-instance-check.yaml
+  sourceSemanticCheck:
+    status: COMPLETED_WITH_BOUNDED_UNKNOWNS
+    date: '2026-10-23'
+    evidence: reviews/stage-1-D-final.yaml
+    meaning: Required visible source chains and per-batch control/output/effect checks completed; remaining per-definition
+      runtime/wire issues retained, not complete semantic clearance
+unresolved:
+- id: WIRE
+  question: External wrapper/DTO declaration or pinned serializer behavior unavailable
+  evidenceBoundary: Source constructor and return type visible, external libraries/build metadata absent
+  blocking: true
+  scope: Downstream JSON binding and complete wire field/null omission
+  next: Pinned contract source or actual wire evidence
+  status: OPEN
+- id: RUNTIME
+  question: Framework binding/proxy/cache/exception/serialization version-specific behavior unavailable
+  evidenceBoundary: All necessary repository-visible code traced; no build metadata
+  blocking: false
+  scope: Source facts only; no exact runtime guarantee
+  next: Pinned runtime/dependency evidence
+  status: OPEN
+failureBoundary:
+  source: No source catch unless specifically recorded; exception advice handles. Runtime Exception generic500, Feil/FunksjonellFeil
+    default200 error envelope; matched subtypes preserve specific status.
+  evidence:
+  - path: src/main/kotlin/no/nav/familie/ba/sak/config/ApiExceptionHandler.kt
+    handler: ApiExceptionHandler
+    lines:
+      start: 38
+      end: 135
+  - path: src/main/kotlin/no/nav/familie/ba/sak/common/Feil.kt
+    handler: Feil
+    lines:
+      start: 10
+      end: 25
+transactionBoundary:
+  scope: No controller/service @Transactional in this chain; readrepositories ownframework behavior; remoteeffects not atomic
+    with localDB
+  evidence: *id002

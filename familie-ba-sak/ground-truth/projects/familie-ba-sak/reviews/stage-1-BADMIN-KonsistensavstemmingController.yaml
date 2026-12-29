@@ -1,0 +1,36 @@
+batchId: BADMIN_KONSISTENS
+status: EXTRACTED_PENDING_STRUCTURAL_CHECK
+endpointIds:
+- op.http.konsistensavstemming-controller.kjor-konsistensavstemming
+- op.http.konsistensavstemming-controller.kjor-konsistensavstemming-uten-sending-til-okonomi
+continuationIds:
+- task.konsistensavstem-start
+- task.konsistensavstem-find-periods
+- task.konsistensavstem-data
+- task.konsistensavstem-close
+checks:
+  HTTP: Jakarta transaction on both controllers; private helper no new proxy; request time/no date guard vs dry-run
+    now; two now calls can differ; response UUID/callId embedded in string only
+  start: Actual reconciliation date recomputed in worker. Finished Batch return. Any existing DataChunk suppresses
+    START, not remote ack. Distinct sorted IDs chunk500, trigger3s*index, create-if-absent, per-chunk REQUIRES_NEW.
+    Closing task created even zero chunks.
+  finder: Skip only erSendt true; chunk1000 reads tom>=month and nonzero amount, no fom<=month guard; group source
+    treatment, active FNR and period offsets required; nullable TSS allowed; empty result still data task
+  data: Existing chunk required, sent skip, optional remote DATA then local sent mark. Dry-run also marks sent.
+    Remote effect can precede marker failure.
+  close: Unsent any check precedes Batch finished check; empty chunks passes; requested requeue now+15min, max-error
+    annotation10 not invented generic retry. Optional remote CLOSE then Batch marker save; no atomic remote/local
+    guarantee
+  loops: Zero/first/middle/last/intermediate failure across chunk500, chunk1000, source groups, offsets; earlier
+    independent tasks/remote stages retained
+  external: Finance methods have no @Retryable; simulation retry does not apply; common Ressurs helper getDataOrThrow
+    traced
+findings:
+- Start restart after remote START before first chunk may resend START
+- Payload requested date is replaced by worker now; resume can use different date with same transactionUUID
+- Dry-run performs local writes and sent markers but no finance POST
+- HTTP body no generated Batch.id or structured transaction/call fields
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null
+next: Forvalter remaining8; TestVerktøy10; VedtakOmOvergangsstønad

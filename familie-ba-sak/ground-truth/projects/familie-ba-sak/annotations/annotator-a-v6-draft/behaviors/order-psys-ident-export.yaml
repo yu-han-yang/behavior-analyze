@@ -1,0 +1,116 @@
+schemaVersion: '2.4'
+projectRef: familie-ba-sak
+annotationStatus: ANNOTATOR_A_V6_DRAFT_UNREVIEWED_COMPLETE
+behavior:
+  id: gt.familie-ba-sak.order-psys-ident-export
+  projectRef: familie-ba-sak
+  name: Order export of benefit recipients to the pension system
+  goal: Accept a valid calendar year and persist a HentAlleIdenterTilPsys task whose later execution can export matching recipient identifiers.
+  triggers:
+  - operationRef: op.http.pensjon-controller.bestill-personer-med-barnetrygd-for-gitt-ar-pa-kafka
+    role: PRIMARY
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  scenarios:
+  - id: valid-year-enqueues-export-task
+    kind: MAIN
+    stateBindings:
+      exportTask:
+        aggregateRef: PersistentTask
+        instanceRef: hentAlleIdenterTilPsysTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      exportTask: NON_EXISTENT
+    steps:
+    - id: persist-export-task
+      kind: TRANSITION
+      stateRef: exportTask
+      stateMutationRef: sm.hent-alle-identer-til-psys-task.persist
+      from: NON_EXISTENT
+      to: PERSISTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+    - id: enqueue-export-task
+      kind: CREATE_TASK
+      interactionRef: oi.hent-alle-identer-til-psys-task.enqueue
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+    - id: return-request-id
+      kind: RETURN
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+    finalState:
+      exportTask: PERSISTED
+    outcome:
+      kind: ACCEPTED
+      commitDisposition: ASYNC_ACCEPTED
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+  - id: invalid-year-rejected-before-task-write
+    kind: FAILURE
+    stateBindings:
+      exportTask:
+        aggregateRef: PersistentTask
+        instanceRef: hentAlleIdenterTilPsysTask
+        stateDimension: persistenceLifecycle
+    initialState:
+      exportTask: NON_EXISTENT
+    steps:
+    - id: reject-year-outside-range
+      kind: VALIDATE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+    finalState:
+      exportTask: NON_EXISTENT
+    outcome:
+      kind: BUSINESS_FAILURE
+      commitDisposition: NO_CHANGE
+      evidence:
+      - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  branchCoverage:
+  - id: year-within-supported-range
+    condition: Requested year is between 1970 and 2300 inclusive
+    sourceCondition:
+      kind: PREDICATE
+      expression: år in minÅr..maxÅr
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt:148
+    expectedInitialState:
+      exportTask: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs:
+      - sm.hent-alle-identer-til-psys-task.persist
+      interactionRefs:
+      - oi.hent-alle-identer-til-psys-task.enqueue
+    disposition: SCENARIO
+    scenarioRefs:
+    - valid-year-enqueues-export-task
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  - id: year-outside-supported-range
+    condition: Requested year is outside 1970 through 2300
+    sourceCondition:
+      kind: ELSE
+      expression: else
+      sourceLocation: src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt:150
+    expectedInitialState:
+      exportTask: NON_EXISTENT
+    effectRefs:
+      stateMutationRefs: []
+      interactionRefs: []
+    disposition: SCENARIO
+    scenarioRefs:
+    - invalid-year-rejected-before-task-write
+    evidence:
+    - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  evidence:
+  - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonController.kt#bestillPersonerMedBarnetrygdForGittÅrPåKafka
+  - src/main/kotlin/no/nav/familie/ba/sak/ekstern/pensjon/PensjonService.kt#lagTaskForHentingAvIdenterTilPensjon
+  review:
+    status: UNREVIEWED
+    contaminationStatus: CLEAN

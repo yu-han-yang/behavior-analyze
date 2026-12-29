@@ -1,0 +1,178 @@
+artifactKind: SOURCE_TRACE_EVIDENCE
+status: SOURCE_TRACED_FOR_LISTED_SUBCHAINS
+scope: BehandlingsresultatService+application/change/cessation/matrix utils and exact comparison helpers
+reads: Required currenttreatment; latestdecided bycase; optionalactiveapplication decodedJSON; prior/currentgrants,
+  prior/currentchangedpayments; required currentassessment+basis; priorbasis ifpreviousnonnull required. Then claimants
+  ->explicitrefusalguard ->applicationresult ->ifprevious change result ->cessation ->30rowmatrix.
+claimants:
+  SØKNAD: Application included&&registeredchildren hentAktør(lagre=false) +caseactor ifDTOextended; nullapplication->[];
+    distinct
+  FØDSELSHENDELSE: Currentbasis children notfound among priorbasis childactors (priorbasis missing nullableempty);
+    actorlistdistinct
+  manualMigrationOrKlage: All currentbasis.personer (inclotherparent), distinct
+  default: '[]'
+rejectionGuard: Onlyclaimed actor OR personResultat.erSøkersResultater allowed explicitrejection. erSøkersResultater
+  =no UNDER18condition OR caseBARN_ENSLIG/INSTITUSJON, notstrictpersonTypeSØKER. Anyviolator→Funks.
+application:
+  enabled: Manualmigration ORcauseSØKNAD/BIRTH/KLAGE; else null
+  iteration: Eachclaimant ×unionprior/currentbenefittypes; filtergrants actor/type, all changedpayments foractor(no
+    benefitfilter); monthcombine3timelines
+  orderedCases:
+  - currentamountnull→INGEN_RELEVANTE_ENDRINGER
+  - 'prioramountnull&&current0: change.reasonnull→ifdiffamountnonnull INNVILGET elseFeil; DELT_BOSTED→INNVILGET;
+    alreadyPaid/changeRecipient/3Years→AVSLÅTT'
+  - prioramount!=currentamount&&current>0→INNVILGET
+  - elseINGEN_RELEVANTE_ENDRINGER
+  rejectionAdds: AnycurrentpersonResultat explicitrefusal amongclaimed/applicant OR birthcause anycondition IKKE_OPPFYLT/IKKE_VURDERT
+    OR applicationunregisteredchildren =>add AVSLÅTT; distinct
+  combine: Empty->Funks (klage-specificmessage); size1return; ignoreNOCHANGE, exactly1remainingreturn; exactly{INNVILGET,AVSLÅTT}->DELVIS_INNVILGET;
+    other->Feil
+change:
+  previousAbsent: INGEN_ENDRING; skip priorassessment/competencequeries
+  previousPresent: Requiredpriorassessment; readcurrent+priorcompetences. Evaluate ALL four booleans (amount,competence,condition,changedpayment)
+    in order BEFORE final ORshortcircuit.
+  amount: 'Currentcessationdate fallback (seecessation) null->false; each unionactor×unionbenefittype any. Claimedperson:
+    only previousamount>0 andcurrent0/null counts; unclaimedperson anyamount!= counts; crop timeline beforecessationdate
+    (through priorMonth); anytrue.'
+  competence: Perunionchildactor compareonlyoverlapnonnull monthperiods. Prior mandatory fields(activityapplicant,otherparentactivity,applicantcountry,childcountry,result,nonemptychildren)
+    mustallset; then any of6 fielddifferences activity/applicantcountry/otheractivity/othercountry/childcountry/result.
+    Start/end differences notcompared directly; missingone side producesno comparison.
+  condition: 'Perunionassessmentactor ×allVilkår; person lookup singleOrNull (multiple=>null), keepfulfilledonly,
+    shifttomonths; nonemptyUNDER18requiresbirthdate elseFeil; cropage. Month requirespreviouslast+currentfirst fulfilled;
+    BOR_MED_SØKER sharedResidence currentfirst returnspreviouslast elsecurrentfirst. Compareonlybothnonnull: (prior
+    mandatory elaboration set &&elaborationSETSdiffer) OR lawdiff OR originalFOMdiff. Elaborationrequired only nonnational
+    BOSATT/BOR_MED. Added/removedconditions not directlycomparedwhenone sideempty.'
+  changedPayment: 'Perunionnonnull personactor; sourceEndretTidslinje requiresnonnullfom/tom elseFeil; compareonlyoverlapnonnull:
+    agreementdate OR reason ORapplicationdate differs. Percentage/justification are not compared in this method.
+    Anytrue timeline=>change.'
+cessation:
+  filter: Peractor/type combinegrants withactorchangedpayments; absentgrant→null, absentchange reason→keep; ALREADYPAID/CHANGE_RECIPIENT/3YEARS
+    +grantamount0→drop, otherwisekeep; DELT_BOSTED alwayskeep; timeline split copies preserve period.
+  current: Maxretained TOM+1month; fallback rawprior minFOM; bothnone→null
+  previous: Maxretainedprior TOM+1month else todayYearMonth+1
+  ordered:
+  - currentnull→IKKE_OPPHØRT
+  - current<=nextMonth &&previous>current→OPPHØRT
+  - current<=nextMonth &&current==previous→FORTSATT_OPPHØRT
+  - elseIKKE_OPPHØRT
+matrix:
+- condition: Søknadsresultat.INGEN_RELEVANTE_ENDRINGER, Endringsresultat.ENDRING, Opphørsresultat.OPPHØRT
+  result: throw ugyldigBehandlingsresultatFeil("Endret og opphørt")
+- condition: Søknadsresultat.INGEN_RELEVANTE_ENDRINGER, Endringsresultat.ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: throw ugyldigBehandlingsresultatFeil("Endret og fortsatt opphørt")
+- condition: Søknadsresultat.INGEN_RELEVANTE_ENDRINGER, Endringsresultat.ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.ENDRET_OG_FORTSATT_INNVILGET
+- condition: Søknadsresultat.INGEN_RELEVANTE_ENDRINGER, Endringsresultat.INGEN_ENDRING, Opphørsresultat.OPPHØRT
+  result: throw ugyldigBehandlingsresultatFeil("Opphørt")
+- condition: Søknadsresultat.INGEN_RELEVANTE_ENDRINGER, Endringsresultat.INGEN_ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: throw ugyldigBehandlingsresultatFeil("Fortsatt opphørt")
+- condition: Søknadsresultat.INGEN_RELEVANTE_ENDRINGER, Endringsresultat.INGEN_ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.FORTSATT_INNVILGET
+- condition: Søknadsresultat.INNVILGET, Endringsresultat.ENDRING, Opphørsresultat.OPPHØRT
+  result: Behandlingsresultat.INNVILGET_ENDRET_OG_OPPHØRT
+- condition: Søknadsresultat.INNVILGET, Endringsresultat.ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: Behandlingsresultat.INNVILGET_OG_ENDRET
+- condition: Søknadsresultat.INNVILGET, Endringsresultat.ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.INNVILGET_OG_ENDRET
+- condition: Søknadsresultat.INNVILGET, Endringsresultat.INGEN_ENDRING, Opphørsresultat.OPPHØRT
+  result: Behandlingsresultat.INNVILGET_OG_OPPHØRT
+- condition: Søknadsresultat.INNVILGET, Endringsresultat.INGEN_ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: Behandlingsresultat.INNVILGET
+- condition: Søknadsresultat.INNVILGET, Endringsresultat.INGEN_ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.INNVILGET
+- condition: Søknadsresultat.AVSLÅTT, Endringsresultat.ENDRING, Opphørsresultat.OPPHØRT
+  result: Behandlingsresultat.AVSLÅTT_ENDRET_OG_OPPHØRT
+- condition: Søknadsresultat.AVSLÅTT, Endringsresultat.ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: Behandlingsresultat.AVSLÅTT_OG_ENDRET
+- condition: Søknadsresultat.AVSLÅTT, Endringsresultat.ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.AVSLÅTT_OG_ENDRET
+- condition: Søknadsresultat.AVSLÅTT, Endringsresultat.INGEN_ENDRING, Opphørsresultat.OPPHØRT
+  result: Behandlingsresultat.AVSLÅTT_OG_OPPHØRT
+- condition: Søknadsresultat.AVSLÅTT, Endringsresultat.INGEN_ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: Behandlingsresultat.AVSLÅTT
+- condition: Søknadsresultat.AVSLÅTT, Endringsresultat.INGEN_ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.AVSLÅTT
+- condition: Søknadsresultat.DELVIS_INNVILGET, Endringsresultat.ENDRING, Opphørsresultat.OPPHØRT
+  result: Behandlingsresultat.DELVIS_INNVILGET_ENDRET_OG_OPPHØRT
+- condition: Søknadsresultat.DELVIS_INNVILGET, Endringsresultat.ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: Behandlingsresultat.DELVIS_INNVILGET_OG_ENDRET
+- condition: Søknadsresultat.DELVIS_INNVILGET, Endringsresultat.ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.DELVIS_INNVILGET_OG_ENDRET
+- condition: Søknadsresultat.DELVIS_INNVILGET, Endringsresultat.INGEN_ENDRING, Opphørsresultat.OPPHØRT
+  result: Behandlingsresultat.DELVIS_INNVILGET_OG_OPPHØRT
+- condition: Søknadsresultat.DELVIS_INNVILGET, Endringsresultat.INGEN_ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: Behandlingsresultat.DELVIS_INNVILGET
+- condition: Søknadsresultat.DELVIS_INNVILGET, Endringsresultat.INGEN_ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.DELVIS_INNVILGET
+- condition: null, Endringsresultat.ENDRING, Opphørsresultat.OPPHØRT
+  result: Behandlingsresultat.ENDRET_OG_OPPHØRT
+- condition: null, Endringsresultat.ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: Behandlingsresultat.ENDRET_UTBETALING
+- condition: null, Endringsresultat.ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.ENDRET_UTBETALING
+- condition: null, Endringsresultat.INGEN_ENDRING, Opphørsresultat.OPPHØRT
+  result: Behandlingsresultat.OPPHØRT
+- condition: null, Endringsresultat.INGEN_ENDRING, Opphørsresultat.FORTSATT_OPPHØRT
+  result: Behandlingsresultat.FORTSATT_OPPHØRT
+- condition: null, Endringsresultat.INGEN_ENDRING, Opphørsresultat.IKKE_OPPHØRT
+  result: Behandlingsresultat.FORTSATT_INNVILGET
+matrixDefault: Unmatched→Feil;30rows cover enumcrossproduct. Four NOCHANGEapplication with cessation/opphør combos
+  throwFunks; NOCHANGE+change+notceased givesENDRET_OG_FORTSATT_INNVILGET, NOCHANGE+nochange+notceased givesFORTSATT_INNVILGET.
+effects: Reads+purecopiedtimelines; claimant hentAktør(false) maymanagedidentitymutate/PDLrequest per sharedpersonident.
+  No source catch or generic compensation. Overlap/date/JSON/null/explicitFeil abort before final result write.
+evidence:
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatService.kt
+  handler: utledBehandlingsresultat
+  lines:
+    start: 57
+    end: 134
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatSøknadUtils.kt
+  handler: BehandlingsresultatSøknadUtils
+  lines:
+    start: 1
+    end: 168
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatEndringUtils.kt
+  handler: BehandlingsresultatEndringUtils
+  lines:
+    start: 1
+    end: 174
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatOpphørUtils.kt
+  handler: BehandlingsresultatOpphørUtils
+  lines:
+    start: 1
+    end: 111
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatUtils.kt
+  handler: BehandlingsresultatUtils
+  lines:
+    start: 1
+    end: 117
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/behandlingsresultat/BehandlingsresultatValideringUtils.kt
+  handler: BehandlingsresultatValideringUtils
+  lines:
+    start: 1
+    end: 56
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/forrigebehandling/EndringIEndretUtbetalingAndelUtil.kt
+  handler: EndringIEndretUtbetalingAndelUtil
+  lines:
+    start: 1
+    end: 63
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/forrigebehandling/EndringIKompetanseUtil.kt
+  handler: EndringIKompetanseUtil
+  lines:
+    start: 1
+    end: 68
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/forrigebehandling/EndringIVilkårsvurderingUtil.kt
+  handler: EndringIVilkårsvurderingUtil
+  lines:
+    start: 1
+    end: 126
+- path: src/main/kotlin/no/nav/familie/ba/sak/kjerne/vilkårsvurdering/VilkårsvurderingForskyvningUtils.kt
+  handler: VilkårsvurderingForskyvningUtils
+  lines:
+    start: 1
+    end: 159
+runtimeUnknown: External JSON/pinnedLocalDateTimeline vs repository's ownmonthtimeline; ownTidslinje sorted/overlap/lazy
+  failures sourceverified; no externalimplementation guarantee.
+externalReview:
+  status: NOT_REQUESTED
+  evidence: null
